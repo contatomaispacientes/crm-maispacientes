@@ -3,6 +3,7 @@ import { EnvValidationError, loadEnvOrExit, parseEnv } from './env';
 
 const VALID = {
   DATABASE_URL: 'postgresql://crm_app:segredo-db@127.0.0.1:5434/crmsociais',
+  DATABASE_SYSTEM_URL: 'postgresql://crm_system:segredo-sys@127.0.0.1:5434/crmsociais',
   REDIS_URL: 'redis://127.0.0.1:6381',
 };
 
@@ -31,7 +32,7 @@ describe('[FND-01.4] variáveis de ambiente', () => {
 
   it('[FND-01.4] lista todas as obrigatórias que faltam', () => {
     const names = problemsOf({}).map((p) => p.name);
-    expect(names).toEqual(expect.arrayContaining(['DATABASE_URL', 'REDIS_URL']));
+    expect(names).toEqual(expect.arrayContaining(['DATABASE_URL', 'DATABASE_SYSTEM_URL', 'REDIS_URL']));
   });
 
   it('[FND-01.4] valores inválidos são apontados pelo nome', () => {
@@ -48,9 +49,10 @@ describe('[FND-01.4] variáveis de ambiente', () => {
   it('[FND-01.4] DATABASE_URL precisa ser postgresql:// e REDIS_URL redis:// ou rediss://', () => {
     const names = problemsOf({
       DATABASE_URL: 'mysql://u:p@h/db',
+      DATABASE_SYSTEM_URL: 'sqlserver://h/db',
       REDIS_URL: 'http://127.0.0.1:6379',
     }).map((p) => p.name);
-    expect(names.sort()).toEqual(['DATABASE_URL', 'REDIS_URL']);
+    expect(names.sort()).toEqual(['DATABASE_SYSTEM_URL', 'DATABASE_URL', 'REDIS_URL']);
     expect(parseEnv({ ...VALID, REDIS_URL: 'rediss://cache:6380' }).REDIS_URL).toBe('rediss://cache:6380');
   });
 

@@ -13,6 +13,7 @@ O `stack.md` pede a última versão estável de cada pacote no scaffold. Nem tod
 | --- | --- | --- |
 | `typescript` | **6.0.3** (não 7.0) | O `typescript-eslint` 8.74 exige `typescript >=4.8.4 <6.1.0`; o suporte ao 7 ainda é só para builds `dev`/`beta` do compilador nativo. Reavaliar quando houver versão estável compatível. |
 | `@types/node` | **24.x** (não 26) | Acompanha a major do Node em uso (24 LTS). |
+| `prisma`, `@prisma/client`, `@prisma/adapter-pg` | **7.10.1** | A tag `latest` do `prisma` aponta para `8.0.0-rc.36` (release candidate, proibido pelo `stack.md`); os três ficam na mesma versão estável. |
 
 As próximas exceções (ex.: Prisma, se a tag `latest` apontar para um release candidate) entram nesta tabela, na tarefa em que o pacote for instalado.
 

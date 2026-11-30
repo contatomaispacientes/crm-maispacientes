@@ -7,7 +7,9 @@
     "node": ">=24.0.0 <25"
   },
   "scripts": {
-    "postinstall": "pnpm --filter @crmsociais/shared build",
+    "postinstall": "pnpm --filter @crmsociais/shared build && pnpm --filter @crmsociais/server db:generate",
+    "db:migrate": "pnpm --filter @crmsociais/server db:migrate",
+    "db:status": "pnpm --filter @crmsociais/server db:status",
     "dev": "pnpm -r --parallel --if-present dev",
     "build": "pnpm -r --if-present build",
     "lint": "eslint .",

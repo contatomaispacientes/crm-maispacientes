@@ -1,8 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type Redis from 'ioredis';
-import type { Pool } from 'pg';
-import { PG_POOL } from '../../infra/database/database.module';
 import { REDIS, whenRedisReady } from '../../infra/redis/redis.module';
+import { SystemPrismaService } from '../../prisma/system-prisma.service';
 
 export type CheckResult = 'ok' | 'error';
 
@@ -29,13 +28,14 @@ function probe(task: () => Promise<unknown>): Promise<CheckResult> {
 @Injectable()
 export class HealthService {
   constructor(
-    @Inject(PG_POOL) private readonly pool: Pool,
+    // Cliente de sistema (permitido em modules/health): o health não tem tenant.
+    private readonly system: SystemPrismaService,
     @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
   async check(): Promise<HealthReport> {
     const [database, redis] = await Promise.all([
-      probe(() => this.pool.query('SELECT 1')),
+      probe(() => this.system.$queryRaw`SELECT 1`),
       // Logo após subir (ou reconectando) a conexão ainda não está pronta: espera dentro do mesmo prazo.
       probe(async () => {
         await whenRedisReady(this.redis);

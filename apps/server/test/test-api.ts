@@ -11,6 +11,7 @@ export function testEnv(overrides: Record<string, string> = {}): Record<string, 
     NODE_ENV: 'test',
     APP_URL: TEST_APP_URL,
     DATABASE_URL: inject('databaseUrl'),
+    DATABASE_SYSTEM_URL: inject('systemDatabaseUrl'),
     REDIS_URL: inject('redisUrl'),
     ...overrides,
   };

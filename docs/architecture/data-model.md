@@ -37,10 +37,12 @@ Sem `app.location_id`/`app.agency_id` definidos, as políticas comparam com `NUL
 | --- | --- | --- |
 | id | uuid PK | |
 | agency_id | uuid FK → agencies | |
-| name | text | 2–120 caracteres; único por agência entre as ativas |
+| name | text | 2–120 caracteres; único por agência entre as ativas, sem diferenciar maiúsculas (índice parcial `locations_agency_active_name_key` em `(agency_id, lower(name)) WHERE status = 'ACTIVE'`) |
 | timezone | text | IANA; padrão `America/Sao_Paulo` |
 | status | enum `ACTIVE`, `ARCHIVED` | Arquivar esconde a sub-conta; não apaga dados |
 | created_at, updated_at | timestamptz | |
+
+Único `(id, agency_id)`: alvo da FK composta de `location_users`.
 
 ### users — classe Sistema (consultas sempre filtram por `agency_id` no service)
 | Coluna | Tipo | Regra |
@@ -60,10 +62,10 @@ Sem `app.location_id`/`app.agency_id` definidos, as políticas comparam com `NUL
 ### location_users — classe Agência (via join) · PK (`location_id`, `user_id`)
 | Coluna | Tipo | Regra |
 | --- | --- | --- |
-| location_id | uuid FK → locations | |
+| location_id | uuid | FK composta `(location_id, agency_id) → locations (id, agency_id)`, cascata |
 | user_id | uuid FK → users | Só usuários `MEMBER` (OWNER/ADMIN já têm acesso total) |
 | role | enum `MANAGER`, `EDITOR`, `VIEWER` | |
-| agency_id | uuid | Desnormalizado para a política RLS |
+| agency_id | uuid | Desnormalizado para a política RLS; a FK composta garante que é a agência da sub-conta |
 | created_at | timestamptz | |
 
 ### user_invites — classe Sistema
@@ -76,8 +78,17 @@ Sem `app.location_id`/`app.agency_id` definidos, as políticas comparam com `NUL
 | used_at | timestamptz nulo | Uso único |
 | created_by | uuid FK → users | |
 
-### refresh_tokens, auth_lockouts — classe Sistema
-Portadas do SisteminhaFinanceiro sem mudança de regra (rotação, detecção de reuso, inatividade, bloqueio por e-mail em hash).
+### refresh_tokens — classe Sistema
+Portada do SisteminhaFinanceiro sem mudança de regra (refresh opaco guardado como HMAC, rotação, detecção de reuso, inatividade).
+
+### auth_lockouts — classe Sistema
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| email_hash | text PK | HMAC do e-mail digitado (exista a conta ou não) |
+| failed_count | int | Falhas dentro da janela atual |
+| window_started_at | timestamptz | Início da janela de 15 min (FND-02.5: 10 falhas em 15 min); o Financeiro contava falhas seguidas, sem janela |
+| locked_until | timestamptz nulo | Bloqueio de 15 min |
+| updated_at | timestamptz | |
 
 ### audit_logs — classe Agência
 | Coluna | Tipo | Regra |
@@ -113,3 +124,4 @@ Portadas do SisteminhaFinanceiro sem mudança de regra (rotação, detecção de
 | Data | Mudança |
 | --- | --- |
 | 30/11/2026 | Versão inicial (spec 00). |
+| 30/11/2026 | Tarefa 5 (migrations `20261130000000_roles_and_rls` e `20261130000100_fundacao`): `auth_lockouts.window_started_at` (janela de 15 min do FND-02.5); FK composta `location_users → locations (id, agency_id)`; índice parcial do nome único entre ativas, sem diferenciar maiúsculas; extensão `citext`. `users` fica sem RLS por decisão (classe Sistema) e consta da lista justificada do teste `rls-coverage`. |

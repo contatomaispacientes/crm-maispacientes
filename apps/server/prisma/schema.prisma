@@ -1,0 +1,212 @@
+// Espelho de docs/architecture/data-model.md (fonte da verdade). Toda tabela nova com
+// location_id ou agency_id precisa de política RLS na migration (ADR-002); o teste
+// test/security/rls-coverage.int-spec.ts falha se faltar.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────── Tenancy ─────────
+
+enum LocationStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+/// Classe Agência (RLS por id = app.agency_id).
+model Agency {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  locations Location[]
+  users     User[]
+
+  @@map("agencies")
+}
+
+/// Sub-conta = um cliente. Classe Agência (RLS por agency_id).
+/// Nome único entre as ativas da agência: índice parcial na migration (Prisma não expressa).
+model Location {
+  id        String         @id @default(uuid()) @db.Uuid
+  agencyId  String         @map("agency_id") @db.Uuid
+  name      String
+  timezone  String         @default("America/Sao_Paulo")
+  status    LocationStatus @default(ACTIVE)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  agency  Agency         @relation(fields: [agencyId], references: [id])
+  members LocationUser[]
+  assets  Asset[]
+
+  // Alvo da FK composta de location_users: garante que o vínculo é da mesma agência.
+  @@unique([id, agencyId])
+  @@index([agencyId, status])
+  @@map("locations")
+}
+
+// ───────── Usuários e acesso ─────────
+
+enum AgencyRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum LocationRole {
+  MANAGER
+  EDITOR
+  VIEWER
+}
+
+/// Classe Sistema (sem RLS): o login precisa achar o usuário antes de saber a agência.
+/// Todo acesso fora do módulo auth filtra por agency_id no service.
+model User {
+  id            String     @id @default(uuid()) @db.Uuid
+  agencyId      String     @map("agency_id") @db.Uuid
+  name          String
+  email         String     @unique @db.Citext
+  passwordHash  String?    @map("password_hash")
+  agencyRole    AgencyRole @map("agency_role")
+  active        Boolean    @default(true)
+  totpSecret    String?    @map("totp_secret")
+  totpEnabledAt DateTime?  @map("totp_enabled_at") @db.Timestamptz
+  totpLastStep  Int?       @map("totp_last_step")
+  lastLoginAt   DateTime?  @map("last_login_at") @db.Timestamptz
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  agency         Agency         @relation(fields: [agencyId], references: [id])
+  memberships    LocationUser[]
+  invites        UserInvite[]   @relation("InviteUser")
+  invitesCreated UserInvite[]   @relation("InviteCreatedBy")
+  refreshTokens  RefreshToken[]
+  assetsCreated  Asset[]
+
+  @@index([agencyId])
+  @@map("users")
+}
+
+/// Vínculo de um MEMBER com uma sub-conta. Classe Agência (RLS por agency_id).
+model LocationUser {
+  locationId String       @map("location_id") @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  agencyId   String       @map("agency_id") @db.Uuid
+  role       LocationRole
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  location Location @relation(fields: [locationId, agencyId], references: [id, agencyId], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([locationId, userId])
+  @@index([userId])
+  @@map("location_users")
+}
+
+/// Classe Sistema. O token só existe no e-mail; aqui fica o SHA-256.
+model UserInvite {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  usedAt    DateTime? @map("used_at") @db.Timestamptz
+  createdBy String    @map("created_by") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user    User @relation("InviteUser", fields: [userId], references: [id], onDelete: Cascade)
+  creator User @relation("InviteCreatedBy", fields: [createdBy], references: [id])
+
+  @@index([userId])
+  @@map("user_invites")
+}
+
+/// Classe Sistema. Refresh opaco; guarda o HMAC (porte do SisteminhaFinanceiro).
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz
+  lastUsedAt DateTime  @default(now()) @map("last_used_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+/// Classe Sistema. Falhas de login por HMAC do e-mail (exista a conta ou não), FND-02.5.
+model AuthLockout {
+  emailHash       String    @id @map("email_hash")
+  failedCount     Int       @default(0) @map("failed_count")
+  windowStartedAt DateTime  @default(now()) @map("window_started_at") @db.Timestamptz
+  lockedUntil     DateTime? @map("locked_until") @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("auth_lockouts")
+}
+
+/// Classe Agência (RLS por agency_id).
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  agencyId   String   @map("agency_id") @db.Uuid
+  locationId String?  @map("location_id") @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  action     String
+  entity     String
+  entityId   String?  @map("entity_id")
+  data       Json?
+  ipHash     String?  @map("ip_hash")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([agencyId, createdAt(sort: Desc)])
+  @@index([entity, entityId])
+  @@map("audit_logs")
+}
+
+// ───────── Mídia ─────────
+
+enum AssetKind {
+  IMAGE
+  VIDEO
+  DOCUMENT
+}
+
+enum AssetStatus {
+  PENDING
+  READY
+}
+
+/// Classe Tenant (RLS por location_id).
+model Asset {
+  id         String      @id @default(uuid()) @db.Uuid
+  locationId String      @map("location_id") @db.Uuid
+  kind       AssetKind
+  fileName   String      @map("file_name")
+  storageKey String      @unique @map("storage_key")
+  mime       String
+  sizeBytes  BigInt      @map("size_bytes")
+  width      Int?
+  height     Int?
+  durationMs Int?        @map("duration_ms")
+  status     AssetStatus @default(PENDING)
+  createdBy  String      @map("created_by") @db.Uuid
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  location Location @relation(fields: [locationId], references: [id])
+  creator  User     @relation(fields: [createdBy], references: [id])
+
+  @@index([locationId, createdAt(sort: Desc)])
+  @@index([status, createdAt])
+  @@map("assets")
+}

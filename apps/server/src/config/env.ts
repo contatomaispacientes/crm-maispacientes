@@ -26,7 +26,10 @@ export const envSchema = z.object({
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'], required('um nível do pino'))
     .default('info'),
+  /** crm_app: api e worker, sujeito ao RLS (ADR-002). */
   DATABASE_URL: urlWithProtocol(['postgresql:', 'postgres:'], 'uma URL postgresql://'),
+  /** crm_system: scheduler e health, BYPASSRLS e só leitura (ADR-002). */
+  DATABASE_SYSTEM_URL: urlWithProtocol(['postgresql:', 'postgres:'], 'uma URL postgresql://'),
   REDIS_URL: urlWithProtocol(['redis:', 'rediss:'], 'uma URL redis:// ou rediss://'),
 });
 

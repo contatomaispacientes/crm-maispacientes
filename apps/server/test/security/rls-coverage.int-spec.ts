@@ -1,0 +1,68 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { PrismaClient } from '../../src/generated/prisma/client';
+import { superClient } from '../db';
+
+/**
+ * Tabelas com agency_id/location_id que, por decisão registrada, ficam SEM RLS (classe Sistema
+ * do data-model.md). Acrescentar uma tabela aqui exige justificativa no data-model.md.
+ */
+const SYSTEM_TABLES_WITHOUT_RLS: Record<string, string> = {
+  users: 'o login precisa achar o usuário antes de saber a agência; services filtram por agency_id',
+};
+
+interface TableInfo {
+  table: string;
+  rls: boolean;
+  forced: boolean;
+  policies: number;
+}
+
+let su: PrismaClient;
+let tables: TableInfo[];
+
+beforeAll(async () => {
+  su = superClient();
+  tables = await su.$queryRaw<TableInfo[]>`
+    SELECT c.relname AS "table",
+           c.relrowsecurity AS rls,
+           c.relforcerowsecurity AS forced,
+           (SELECT count(*)::int FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname) AS policies
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
+       AND c.relkind = 'r'
+       AND (c.relname = 'agencies' OR EXISTS (
+             SELECT 1 FROM information_schema.columns col
+              WHERE col.table_schema = 'public' AND col.table_name = c.relname
+                AND col.column_name IN ('agency_id', 'location_id')))
+     ORDER BY 1`;
+});
+
+afterAll(async () => {
+  await su.$disconnect();
+});
+
+describe('[FND-06.4] toda tabela com tenant tem RLS forçado', () => {
+  it('[FND-06.4] cada tabela com agency_id/location_id tem RLS + FORCE + política, ou está na lista justificada', () => {
+    const missing = tables
+      .filter((t) => !(t.table in SYSTEM_TABLES_WITHOUT_RLS))
+      .filter((t) => !(t.rls && t.forced && t.policies > 0))
+      .map((t) => t.table);
+    expect(missing).toEqual([]);
+  });
+
+  it('[FND-06.4] as tabelas de tenant conhecidas estão cobertas', () => {
+    const covered = tables.filter((t) => t.rls && t.forced && t.policies > 0).map((t) => t.table);
+    expect(covered).toEqual(
+      expect.arrayContaining(['agencies', 'assets', 'audit_logs', 'location_users', 'locations']),
+    );
+  });
+
+  it('[FND-06.4] a lista de exceções não esconde tabela que já tem RLS (lista sempre honesta)', () => {
+    for (const name of Object.keys(SYSTEM_TABLES_WITHOUT_RLS)) {
+      const info = tables.find((t) => t.table === name);
+      expect(info, `${name} não existe mais: tire da lista`).toBeDefined();
+      expect(info?.rls, `${name} já tem RLS: tire da lista`).toBe(false);
+    }
+  });
+});

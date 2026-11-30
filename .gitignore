@@ -6,6 +6,9 @@ coverage/
 .vite/
 *.tsbuildinfo
 
+# Cliente Prisma gerado (o postinstall roda `prisma generate`)
+apps/server/src/generated/
+
 # Segredos (o .env.example é versionado)
 .env
 .env.*

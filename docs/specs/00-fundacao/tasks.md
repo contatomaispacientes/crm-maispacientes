@@ -30,7 +30,7 @@
   - Testes: processo não sobe com env inválida e lista só os nomes; os três entrypoints sobem; `/health` 200 e 503 com Redis parado; corpo > 1 MB → 413 `PAYLOAD_TOO_LARGE`; logs não contêm `authorization`/`password`/`email`; Swagger ausente com `NODE_ENV=production`.
   - _Requisitos: FND-01.2, FND-01.3, FND-01.4, FND-12.1, FND-12.2 (health), FND-13.2, FND-13.3, FND-07.5, FND-08.1, FND-NF4 (helmet/CORS)_
 
-- [ ] 5. Prisma, roles e RLS
+- [x] 5. Prisma, roles e RLS
   - `schema.prisma` igual ao `data-model.md`; `prisma.config.ts` com `DATABASE_MIGRATE_URL`; migration `0000_roles_and_rls` (grants, `REVOKE CREATE`); migration das tabelas com `ENABLE` + `FORCE ROW LEVEL SECURITY` e políticas por classe.
   - `AppPrismaService` (role `crm_app`) com a extensão de tenant e `tenantTransaction()`; `SystemPrismaService` (role `crm_system`); `tenantContext` e `runInTenant()`; `enqueueForTenant()` tipado.
   - `test/setup-containers.ts` (Postgres com init de roles + Redis via Testcontainers).

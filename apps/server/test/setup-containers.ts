@@ -1,22 +1,63 @@
+import { execSync } from 'node:child_process';
+import path from 'node:path';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { RedisContainer } from '@testcontainers/redis';
 import type { TestProject } from 'vitest/node';
 
 declare module 'vitest' {
   export interface ProvidedContext {
+    /** crm_app: o que a api e o worker usam (sujeito ao RLS). */
     databaseUrl: string;
+    /** crm_system: scheduler e health (BYPASSRLS, só leitura). */
+    systemDatabaseUrl: string;
+    /** crm_owner: dono das tabelas, aplica as migrations. */
+    migrateDatabaseUrl: string;
+    /** Superusuário do container: só para montar e inspecionar dados nos testes. */
+    superDatabaseUrl: string;
     redisUrl: string;
   }
 }
 
-/** Postgres e Redis reais para a suíte de integração (mesmas imagens do Compose de dev). */
+const serverRoot = path.resolve(__dirname, '..');
+const PASSWORDS = { owner: 'test-owner-pw', app: 'test-app-pw', system: 'test-system-pw' };
+
+/**
+ * Postgres com os mesmos roles do Compose de dev (infra/postgres/init-roles.sh) e as migrations
+ * aplicadas como crm_owner — o mesmo caminho da produção. Redis real ao lado.
+ */
 export default async function setup(project: TestProject) {
   const [postgres, redis] = await Promise.all([
-    new PostgreSqlContainer('postgres:17-alpine').start(),
+    new PostgreSqlContainer('postgres:17-alpine')
+      .withEnvironment({
+        CRM_OWNER_PASSWORD: PASSWORDS.owner,
+        CRM_APP_PASSWORD: PASSWORDS.app,
+        CRM_SYSTEM_PASSWORD: PASSWORDS.system,
+      })
+      .withCopyFilesToContainer([
+        {
+          source: path.resolve(serverRoot, '../../infra/postgres/init-roles.sh'),
+          target: '/docker-entrypoint-initdb.d/10-init-roles.sh',
+          mode: 0o755,
+        },
+      ])
+      .start(),
     new RedisContainer('redis:7-alpine').start(),
   ]);
 
-  project.provide('databaseUrl', postgres.getConnectionUri());
+  const urlFor = (user: string, password: string) =>
+    `postgresql://${user}:${password}@${postgres.getHost()}:${postgres.getPort()}/${postgres.getDatabase()}`;
+
+  const migrateDatabaseUrl = urlFor('crm_owner', PASSWORDS.owner);
+  execSync('pnpm exec prisma migrate deploy', {
+    cwd: serverRoot,
+    env: { ...process.env, DATABASE_MIGRATE_URL: migrateDatabaseUrl },
+    stdio: 'pipe',
+  });
+
+  project.provide('databaseUrl', urlFor('crm_app', PASSWORDS.app));
+  project.provide('systemDatabaseUrl', urlFor('crm_system', PASSWORDS.system));
+  project.provide('migrateDatabaseUrl', migrateDatabaseUrl);
+  project.provide('superDatabaseUrl', postgres.getConnectionUri());
   project.provide('redisUrl', redis.getConnectionUrl());
 
   return async () => {

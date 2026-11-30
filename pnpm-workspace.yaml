@@ -5,6 +5,8 @@ packages:
 # Scripts de instalação de dependências: o pnpm bloqueia por padrão; cada um é decidido aqui.
 allowBuilds:
   esbuild: true # binário usado pelo tsx (teste do processo com env inválida)
+  '@prisma/engines': true # engine do Prisma (migrate/generate)
+  prisma: true # CLI do Prisma
   '@scarf/scarf': false # telemetria de dependência (swagger-ui-dist)
   protobufjs: false # opcional; dependência indireta do testcontainers
   ssh2: false # opcional (aceleração nativa); testcontainers usa só o socket local do Docker
