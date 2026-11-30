@@ -1,6 +1,9 @@
 # Configuração do Claude e skills: não são código do projeto (poluíram o grafo do PedidoAI)
 .claude/
 
+# Fixtures do lint: código de exemplo proposital (proibido/permitido), não é o sistema
+tooling/eslint-fixtures/
+
 # Dependências, builds e artefatos
 node_modules/
 .next/

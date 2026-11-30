@@ -2,23 +2,26 @@
 
 > Status: **Aprovado** · 30/11/2026
 
-## Topologia (VPS única)
+## Topologia (VPS compartilhada com o SisteminhaFinanceiro — ADR-010)
 
 ```
-                    Internet
-                       │ 443/80
-                 ┌─────▼─────┐
-                 │   Caddy   │  HTTPS automático · SPA estático · /api, /ws, /oauth → api
-                 └─────┬─────┘
-          ┌────────────┼──────────────┐
-     ┌────▼────┐  ┌────▼─────┐  ┌─────▼──────┐
-     │   api   │  │  worker  │  │ scheduler  │   mesma imagem, comandos diferentes
-     └────┬────┘  └────┬─────┘  └─────┬──────┘
-          └──────┬─────┴──────────────┘
-          ┌──────▼──────┐   ┌───────────┐
-          │ PostgreSQL  │   │   Redis   │   só na rede interna do Compose
-          └─────────────┘   └───────────┘
-  Externos: Cloudflare R2 (mídia e backups) · SMTP · Sentry · APIs das redes
+                              Internet
+                                 │ 443/80
+                   ┌─────────────▼──────────────┐
+                   │  Caddy de borda (/opt/edge) │  único com 80/443 · HTTPS automático
+                   │  roteia por subdomínio       │  rede Docker externa "edge"
+                   └──────┬───────────────┬───────┘
+          app.<dominio>   │               │   financeiro.<dominio>
+     ┌────────────────────▼───┐      ┌────▼──────────────────────┐
+     │ crmsociais (Compose)   │      │ SisteminhaFinanceiro       │
+     │  web  (SPA estático)   │      │  (Compose próprio, banco   │
+     │  api  ← /api /ws /oauth│      │   e Redis próprios)        │
+     │  worker · scheduler    │      └────────────────────────────┘
+     │  PostgreSQL · Redis    │  ← só na rede interna do projeto
+     └────────────────────────┘
+  web e api entram na rede "edge"; nenhum serviço do projeto publica portas.
+  api, worker e scheduler: mesma imagem, comandos diferentes (ADR-005).
+  Externos: Cloudflare R2 (mídia e backups) · SMTP Hostinger · Sentry · APIs das redes
 ```
 
 | Processo | Réplicas | Responsabilidade |
@@ -38,7 +41,7 @@ user ── pertence à agency; acesso a locations por location_users (ou a toda
 
 ## Fluxo de uma requisição autenticada
 
-1. O Caddy encaminha `/api/*` para a `api`.
+1. O Caddy de borda encaminha `app.<dominio>/api/*` para a `api` pela rede `edge` (em dev, o Vite faz esse proxy).
 2. `JwtAuthGuard` valida o access token e põe `userId`, `agencyId` e `agencyRole` no contexto (CLS).
 3. Em rotas `/api/v1/locations/:locationId/...`, o `LocationGuard`:
    - confere se o usuário tem acesso à sub-conta (OWNER/ADMIN sempre; MEMBER só com linha em `location_users`);
