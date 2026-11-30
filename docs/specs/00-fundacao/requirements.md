@@ -21,7 +21,7 @@ Base técnica de todo o produto: monorepo, processos api/worker/scheduler, tenan
 **História:** Como desenvolvedor, quero subir tudo com poucos comandos, para começar a trabalhar em minutos.
 
 - FND-01.1 — O repositório DEVE ter os workspaces `apps/server`, `apps/web` e `packages/shared` gerenciados por pnpm.
-- FND-01.2 — O Compose de dev DEVE subir PostgreSQL, Redis, MinIO e Mailpit com volumes nomeados.
+- FND-01.2 — O Compose de dev DEVE subir PostgreSQL, Redis, um storage compatível com S3 (RustFS, ADR-013) e Mailpit com volumes nomeados.
 - FND-01.3 — `pnpm dev` DEVE iniciar web, api, worker e scheduler com recarga automática.
 - FND-01.4 — SE uma variável de ambiente obrigatória faltar ou for inválida, ENTÃO o processo NÃO DEVE iniciar e DEVE listar as variáveis com problema (sem mostrar os valores).
 - FND-01.5 — `pnpm db:seed` DEVE criar a agência, um usuário OWNER, duas sub-contas de exemplo e usuários de exemplo com cada papel.
@@ -171,7 +171,7 @@ Base técnica de todo o produto: monorepo, processos api/worker/scheduler, tenan
 - [x] VPS — a mesma do SisteminhaFinanceiro (ADR-010).
 - [x] Repositório — no GitHub da empresa.
 - [x] E-mail transacional — SMTP da Hostinger, criado junto com o subdomínio. Até lá, Mailpit em dev.
-- [ ] Conta Cloudflare para o R2 — ainda não criada. Não bloqueia o MVP local (MinIO em dev); criar antes da tarefa de produção (FND-14).
+- [ ] Conta Cloudflare para o R2 — ainda não criada. Não bloqueia o MVP local (RustFS em dev); criar antes da tarefa de produção (FND-14).
 - [x] Limite de vídeo — 1 GB é suficiente (constante no `shared`).
 
 ## Changelog
@@ -180,3 +180,4 @@ Base técnica de todo o produto: monorepo, processos api/worker/scheduler, tenan
 | --- | --- |
 | 30/11/2026 | Versão inicial a partir do design aprovado no brainstorming. |
 | 30/11/2026 | Aprovado. Perguntas respondidas: MVP local primeiro (FND-14 fica para quando houver subdomínio), VPS compartilhada com o SisteminhaFinanceiro, repositório da empresa, SMTP da Hostinger, vídeo até 1 GB confirmado; conta Cloudflare ainda pendente. |
+| 30/11/2026 | FND-01.2: MinIO trocado por RustFS (a imagem `minio/minio` saiu do Docker Hub; ADR-013), aprovado por Gabriel durante a tarefa 4. |

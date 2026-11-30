@@ -40,7 +40,7 @@ Monorepo com **pnpm workspaces**, sem Turborepo (ADR-001).
 | Filas / jobs | BullMQ + Redis (`@nestjs/bullmq`) | Redis com `noeviction` + AOF |
 | Rate limit | `@nestjs/throttler` com storage Redis | Limites em `packages/shared/rate-limits.ts` (ADR-003) |
 | Auth | JWT de acesso 15 min + refresh rotativo em cookie httpOnly; argon2id; TOTP | Portado do SisteminhaFinanceiro |
-| Storage | S3 API: Cloudflare R2 em produção, MinIO em dev | Upload direto por URL pré-assinada (ADR-006) |
+| Storage | S3 API: Cloudflare R2 em produção, RustFS em dev e testes | Upload direto por URL pré-assinada (ADR-006, ADR-013) |
 | E-mail | Nodemailer (SMTP); Mailpit em dev | Convites e notificações |
 | Logs | `nestjs-pino`, JSON com `requestId`, `locationId`, `userId` | Mascarar e-mail, tokens, segredos |
 | Segurança HTTP | helmet, CORS só para `APP_URL` | |
@@ -84,7 +84,7 @@ Todo teste de critério cita o ID no nome: `it('[FND-06.3] usuário da sub-conta
 
 ```bash
 pnpm install
-docker compose -f infra/docker-compose.dev.yml up -d   # postgres, redis, minio, mailpit
+docker compose -f infra/docker-compose.dev.yml up -d   # postgres, redis, rustfs, mailpit
 pnpm db:migrate
 pnpm db:seed
 pnpm dev                 # web + api + worker + scheduler

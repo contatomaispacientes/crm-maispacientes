@@ -1,0 +1,82 @@
+import { z } from '@crmsociais/shared';
+
+/** Mensagem curta e sem o valor recebido: o valor pode ser um segredo (FND-01.4). */
+const required = (what: string) => ({
+  error: (issue: { input?: unknown }) => (issue.input === undefined ? 'obrigatória' : `precisa ser ${what}`),
+});
+
+const urlWithProtocol = (protocols: string[], what: string) =>
+  z.string(required(what)).refine(
+    (value) => {
+      try {
+        return protocols.includes(new URL(value).protocol);
+      } catch {
+        return false;
+      }
+    },
+    { error: `precisa ser ${what}` },
+  );
+
+export const envSchema = z.object({
+  NODE_ENV: z
+    .enum(['development', 'test', 'production'], required('development, test ou production'))
+    .default('development'),
+  PORT: z.coerce.number(required('uma porta (1-65535)')).int().min(1).max(65535).default(3000),
+  APP_URL: urlWithProtocol(['http:', 'https:'], 'uma URL http(s)').default('http://localhost:5173'),
+  LOG_LEVEL: z
+    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'], required('um nível do pino'))
+    .default('info'),
+  DATABASE_URL: urlWithProtocol(['postgresql:', 'postgres:'], 'uma URL postgresql://'),
+  REDIS_URL: urlWithProtocol(['redis:', 'rediss:'], 'uma URL redis:// ou rediss://'),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export interface EnvProblem {
+  name: string;
+  message: string;
+}
+
+export class EnvValidationError extends Error {
+  constructor(public readonly problems: EnvProblem[]) {
+    super(
+      ['Variáveis de ambiente inválidas:', ...problems.map((p) => `  - ${p.name}: ${p.message}`)].join('\n'),
+    );
+    this.name = 'EnvValidationError';
+  }
+}
+
+export function parseEnv(raw: Record<string, string | undefined>): Env {
+  const result = envSchema.safeParse(raw);
+  if (result.success) return result.data;
+  const problems = result.error.issues.map((issue) => ({
+    name: issue.path.map(String).join('.') || '(raiz)',
+    message: issue.message,
+  }));
+  throw new EnvValidationError(problems);
+}
+
+interface ExitHooks {
+  exit: (code: number) => never;
+  write: (text: string) => void;
+}
+
+/**
+ * Valida o ambiente antes de subir qualquer processo (api, worker, scheduler). Com problema,
+ * lista só os nomes das variáveis e encerra com código 1 (FND-01.4).
+ */
+export function loadEnvOrExit(
+  raw: Record<string, string | undefined> = process.env,
+  hooks: ExitHooks = {
+    exit: (code) => process.exit(code),
+    write: (text) => process.stderr.write(text),
+  },
+): Env {
+  try {
+    return parseEnv(raw);
+  } catch (error) {
+    if (!(error instanceof EnvValidationError)) throw error;
+    hooks.write(`${error.message}\n`);
+    return hooks.exit(1);
+  }
+}

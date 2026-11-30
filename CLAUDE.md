@@ -31,7 +31,7 @@ Cada módulo vive em `docs/specs/NN-modulo/` com `requirements.md` (o quê, EARS
 ## Stack (resumo — detalhes em stack.md)
 
 - Monorepo **pnpm workspaces**: `apps/server` (NestJS, entrypoints api/worker/scheduler), `apps/web` (React + Vite), `packages/shared` (zod, enums, permissões, rate limits).
-- **PostgreSQL 17** + **Prisma** com **RLS**. **Redis** + **BullMQ**. Mídia no **R2** (MinIO em dev).
+- **PostgreSQL 17** + **Prisma** com **RLS**. **Redis** + **BullMQ**. Mídia no **R2** (RustFS em dev e testes, ADR-013).
 - Front: React Router, TanStack Query, react-hook-form + zod, Tailwind + shadcn/ui.
 - Testes: Vitest + Supertest + Testcontainers (server), Vitest + Testing Library (web), Playwright (a partir da spec 03).
 - Produção: VPS Hostinger com Docker Compose + Caddy (ADR-007).

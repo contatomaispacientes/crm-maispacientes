@@ -1,0 +1,19 @@
+import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { HealthService } from './health.service';
+
+@ApiTags('health')
+@Controller('health')
+export class HealthController {
+  constructor(private readonly health: HealthService) {}
+
+  /** FND-12.2: 200 com banco e Redis no ar; 503 se algum falhar. Rota pública (FND-02.6). */
+  @Get()
+  @ApiOperation({ summary: 'Saúde do banco e do Redis' })
+  async check(@Res({ passthrough: true }) res: Response) {
+    const report = await this.health.check();
+    res.status(report.status === 'ok' ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
+    return report;
+  }
+}

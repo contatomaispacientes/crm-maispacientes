@@ -13,7 +13,7 @@ Plataforma da agência Mais Pacientes para agendar posts e acompanhar estatísti
 
 - Node 24 (`.nvmrc`)
 - pnpm 12 (`corepack enable` usa a versão do `packageManager`)
-- Docker (a partir da tarefa 4 da spec 00: Postgres, Redis, MinIO e Mailpit em dev; Testcontainers nos testes de integração)
+- Docker (a partir da tarefa 4 da spec 00: Postgres, Redis, RustFS e Mailpit em dev; Testcontainers nos testes de integração)
 
 ## Comandos
 

@@ -45,7 +45,7 @@ packages/shared/src/
 └── schemas/{auth, users, locations, media, audit, pagination}.ts
 
 infra/
-├── docker-compose.dev.yml   postgres (com init de roles), redis, minio (+ criação do bucket), mailpit   (FND-01.2)
+├── docker-compose.dev.yml   postgres (com init de roles), redis, rustfs (+ criação do bucket via aws-cli), mailpit   (FND-01.2)
 ├── docker-compose.yml       produção: web, api, worker, scheduler, postgres, redis, backup              (FND-14.1)
 ├── edge/{docker-compose.yml, Caddyfile}   proxy de borda compartilhado com o Financeiro (ADR-010)
 ├── postgres/init-roles.sh   cria crm_owner, crm_app, crm_system a partir de variáveis
@@ -363,7 +363,7 @@ Formato: `{ error: { code, message, details? } }` [porte].
 
 **Dev** (FND-01.1, 01.2, 01.3, 01.5)
 - Workspaces pnpm: `apps/server`, `apps/web`, `packages/shared` (`pnpm-workspace.yaml`), Node LTS em `.nvmrc` e `engines`.
-- `infra/docker-compose.dev.yml`: `postgres:17` (com `init-roles.sh` em `/docker-entrypoint-initdb.d`), `redis:7` (`noeviction`, AOF), `minio` + job `mc` que cria o bucket `crm-media` com leitura pública por chave, `mailpit`.
+- `infra/docker-compose.dev.yml`: `postgres:17` (com `init-roles.sh` em `/docker-entrypoint-initdb.d`), `redis:7` (`noeviction`, AOF), `rustfs` (ADR-013) + serviço `amazon/aws-cli` que cria o bucket `crm-media` com leitura pública por chave, `mailpit`. Portas publicadas só em `127.0.0.1` e diferentes das do SisteminhaFinanceiro, para os dois ambientes de dev coexistirem.
 - `pnpm dev` = `pnpm -r --parallel dev` (lição do Financeiro: `&` roda em série no Windows): web (Vite), server em 3 processos (`nest start --watch` com entrypoints diferentes).
 - `postinstall` na raiz compila o `shared` e roda `prisma generate`.
 - `pnpm db:seed`: agência "Mais Pacientes", OWNER `SEED_OWNER_EMAIL`/`SEED_OWNER_PASSWORD` (política aplicada), sub-contas "Clínica Exemplo A" e "Clínica Exemplo B", usuários `admin@`, `manager@`, `editor@`, `viewer@` (`*.crmsociais.local`) com vínculos. Idempotente.
@@ -417,3 +417,5 @@ Cada teste cita o ID: `it('[FND-06.7] toda rota de sub-conta tem caso de isolame
 | --- | --- |
 | 30/11/2026 | Versão inicial. |
 | 30/11/2026 | Aprovado. Confirmados: sem códigos de recuperação do TOTP nesta spec (reset por OWNER ou CLI) e EDITOR pode excluir mídia. |
+| 30/11/2026 | Tarefa 4: MinIO trocado por RustFS em dev e testes, bucket criado com `amazon/aws-cli` (as imagens `minio/minio` e `minio/mc` saíram do Docker Hub; ADR-013). Portas de dev só em 127.0.0.1, sem colidir com o Financeiro. |
+| 30/11/2026 | Tarefa 4: (a) logs não mascaram `*.code` (esconderia códigos de erro como `VALIDATION_ERROR`); o código TOTP não vaza porque o corpo não é logado e `req.body` é mascarado por garantia. (b) O 404 do Nest só cobre o prefixo `/api/v1`: um fallback registrado no bootstrap responde `NOT_FOUND` no formato da API em qualquer outro caminho. (c) CORS com a origem em lista, para o cabeçalho só sair quando a origem bate. (d) Health espera a conexão Redis ficar pronta dentro do prazo de 2 s (a conexão não tem fila offline, de propósito). (e) Até a tarefa 5, o health consulta o Postgres por um `pg.Pool` mínimo; depois passa ao cliente Prisma de sistema. (f) Server compilado com `tsc` (sem o CLI do Nest); `pnpm dev` = `tsc --watch` + `node --watch` por processo. |

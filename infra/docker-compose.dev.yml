@@ -1,0 +1,101 @@
+# Ambiente de desenvolvimento (FND-01.2). Uso:
+#   cp infra/.env.example infra/.env
+#   docker compose -f infra/docker-compose.dev.yml --env-file infra/.env up -d
+# Portas só em 127.0.0.1 e diferentes das do SisteminhaFinanceiro, para os dois rodarem juntos.
+name: crmsociais-dev
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-crmsociais}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD em infra/.env}
+      # Lidas por init-roles.sh na primeira inicialização do volume.
+      CRM_OWNER_PASSWORD: ${CRM_OWNER_PASSWORD:?defina CRM_OWNER_PASSWORD em infra/.env}
+      CRM_APP_PASSWORD: ${CRM_APP_PASSWORD:?defina CRM_APP_PASSWORD em infra/.env}
+      CRM_SYSTEM_PASSWORD: ${CRM_SYSTEM_PASSWORD:?defina CRM_SYSTEM_PASSWORD em infra/.env}
+    ports:
+      - '127.0.0.1:5434:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-init-roles.sh:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # noeviction + AOF: o BullMQ não pode perder jobs (ADR-005, seção 11.4 da referência).
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '127.0.0.1:6381:6379'
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Storage S3 de desenvolvimento (ADR-013). Em produção é o Cloudflare R2.
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    restart: unless-stopped
+    security_opt:
+      - 'no-new-privileges:true'
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: 'true'
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?defina S3_ACCESS_KEY em infra/.env}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?defina S3_SECRET_KEY em infra/.env}
+    ports:
+      - '127.0.0.1:9100:9000' # API S3
+      - '127.0.0.1:9101:9001' # console web
+    volumes:
+      - s3data:/data
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:9000/health']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Cria o bucket de mídia com leitura pública por chave (sem listagem) e o CORS do app.
+  s3-init:
+    image: amazon/aws-cli:2.42.7
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+      BUCKET: ${S3_BUCKET_MEDIA:-crm-media}
+      APP_URL: ${APP_URL:-http://localhost:5173}
+    volumes:
+      - ./s3/init-bucket.sh:/init-bucket.sh:ro
+    entrypoint: ['sh', '/init-bucket.sh']
+    restart: 'no'
+
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:1026:1025' # SMTP
+      - '127.0.0.1:8026:8025' # caixa de entrada web
+    volumes:
+      - maildata:/data
+    environment:
+      MP_DATABASE: /data/mailpit.db
+
+volumes:
+  pgdata:
+  redisdata:
+  s3data:
+  maildata:

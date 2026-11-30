@@ -1,0 +1,26 @@
+import type { INestApplication } from '@nestjs/common';
+import { inject } from 'vitest';
+import { createApi } from '../src/app/bootstrap';
+import { parseEnv } from '../src/config/env';
+
+export const TEST_APP_URL = 'http://localhost:5173';
+
+/** Variáveis de teste apontando para os containers da suíte. */
+export function testEnv(overrides: Record<string, string> = {}): Record<string, string> {
+  return {
+    NODE_ENV: 'test',
+    APP_URL: TEST_APP_URL,
+    DATABASE_URL: inject('databaseUrl'),
+    REDIS_URL: inject('redisUrl'),
+    ...overrides,
+  };
+}
+
+/** A mesma api do main.api (createApi + configureApi), inicializada e sem ocupar porta. */
+export async function createTestApi(overrides: Record<string, string> = {}): Promise<INestApplication> {
+  const vars = testEnv(overrides);
+  Object.assign(process.env, vars);
+  const app = await createApi(parseEnv(vars));
+  await app.init();
+  return app;
+}

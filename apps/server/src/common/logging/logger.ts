@@ -1,0 +1,40 @@
+import type { Options } from 'pino-http';
+import type { Env } from '../../config/env';
+import { resolveRequestId } from '../http/request-id';
+
+/**
+ * Nunca vão para o log (FND-13.3). O corpo das requisições não é logado; `req.body` fica na
+ * lista por garantia. `*.code` não entra de propósito: esconderia os códigos de erro
+ * (ex.: VALIDATION_ERROR); o código TOTP só existe no corpo, que não é logado.
+ */
+const SENSITIVE_KEYS = [
+  'password',
+  'passwordHash',
+  'token',
+  'accessToken',
+  'refreshToken',
+  'challengeToken',
+  'secret',
+  'totpSecret',
+  'email',
+];
+
+export const REDACT_PATHS = [
+  'req.headers.authorization',
+  'req.headers.cookie',
+  'res.headers["set-cookie"]',
+  'req.body',
+  ...SENSITIVE_KEYS,
+  ...SENSITIVE_KEYS.map((key) => `*.${key}`),
+  ...SENSITIVE_KEYS.map((key) => `*.*.${key}`),
+];
+
+export function buildPinoHttpOptions(env: Pick<Env, 'NODE_ENV' | 'LOG_LEVEL'>): Options {
+  return {
+    level: env.NODE_ENV === 'test' ? 'silent' : env.LOG_LEVEL,
+    transport:
+      env.NODE_ENV === 'development' ? { target: 'pino-pretty', options: { colorize: true } } : undefined,
+    genReqId: resolveRequestId,
+    redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
+  };
+}

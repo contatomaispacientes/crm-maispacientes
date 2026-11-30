@@ -1,6 +1,6 @@
 # ADR-006 — Mídia no Cloudflare R2 com upload direto; MinIO em dev
 
-**Status:** Aceito · 30/11/2026
+**Status:** Aceito · 30/11/2026 · O storage de dev/testes foi alterado pelo ADR-013 (RustFS no lugar do MinIO)
 
 ## Contexto
 Vídeos de Reels, TikTok e Shorts são grandes, e a VPS tem disco e banda limitados. O Instagram exige URL pública da mídia. Miniaturas linkadas no CDN das redes quebram (403 observado no original).

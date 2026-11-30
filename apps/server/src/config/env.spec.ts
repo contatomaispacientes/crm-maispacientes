@@ -1,0 +1,76 @@
+import { describe, expect, it, vi } from 'vitest';
+import { EnvValidationError, loadEnvOrExit, parseEnv } from './env';
+
+const VALID = {
+  DATABASE_URL: 'postgresql://crm_app:segredo-db@127.0.0.1:5434/crmsociais',
+  REDIS_URL: 'redis://127.0.0.1:6381',
+};
+
+function problemsOf(raw: Record<string, string | undefined>) {
+  try {
+    parseEnv(raw);
+  } catch (error) {
+    if (error instanceof EnvValidationError) return error.problems;
+    throw error;
+  }
+  throw new Error('esperava EnvValidationError');
+}
+
+describe('[FND-01.4] variáveis de ambiente', () => {
+  it('[FND-01.4] ambiente válido aplica os padrões', () => {
+    const env = parseEnv(VALID);
+    expect(env).toMatchObject({
+      NODE_ENV: 'development',
+      PORT: 3000,
+      APP_URL: 'http://localhost:5173',
+      LOG_LEVEL: 'info',
+      DATABASE_URL: VALID.DATABASE_URL,
+      REDIS_URL: VALID.REDIS_URL,
+    });
+  });
+
+  it('[FND-01.4] lista todas as obrigatórias que faltam', () => {
+    const names = problemsOf({}).map((p) => p.name);
+    expect(names).toEqual(expect.arrayContaining(['DATABASE_URL', 'REDIS_URL']));
+  });
+
+  it('[FND-01.4] valores inválidos são apontados pelo nome', () => {
+    const names = problemsOf({
+      ...VALID,
+      NODE_ENV: 'staging',
+      PORT: 'abc',
+      APP_URL: 'ftp://x',
+      LOG_LEVEL: 'verbose',
+    }).map((p) => p.name);
+    expect(names.sort()).toEqual(['APP_URL', 'LOG_LEVEL', 'NODE_ENV', 'PORT']);
+  });
+
+  it('[FND-01.4] DATABASE_URL precisa ser postgresql:// e REDIS_URL redis:// ou rediss://', () => {
+    const names = problemsOf({
+      DATABASE_URL: 'mysql://u:p@h/db',
+      REDIS_URL: 'http://127.0.0.1:6379',
+    }).map((p) => p.name);
+    expect(names.sort()).toEqual(['DATABASE_URL', 'REDIS_URL']);
+    expect(parseEnv({ ...VALID, REDIS_URL: 'rediss://cache:6380' }).REDIS_URL).toBe('rediss://cache:6380');
+  });
+
+  it('[FND-01.4] a mensagem de erro nunca mostra o valor recebido', () => {
+    const problems = problemsOf({ DATABASE_URL: 'senha-vazada-123', REDIS_URL: 'outro-segredo-456' });
+    const text = new EnvValidationError(problems).message;
+    expect(text).toContain('DATABASE_URL');
+    expect(text).not.toContain('senha-vazada-123');
+    expect(text).not.toContain('outro-segredo-456');
+  });
+
+  it('[FND-01.4] loadEnvOrExit escreve a lista no stderr e encerra com código 1', () => {
+    const exit = vi.fn() as unknown as (code: number) => never;
+    const write = vi.fn();
+    loadEnvOrExit({ DATABASE_URL: 'segredo-xyz' }, { exit, write });
+    expect(exit).toHaveBeenCalledWith(1);
+    const output = write.mock.calls.map((c) => String(c[0])).join('');
+    expect(output).toContain('Variáveis de ambiente inválidas');
+    expect(output).toContain('DATABASE_URL');
+    expect(output).toContain('REDIS_URL');
+    expect(output).not.toContain('segredo-xyz');
+  });
+});

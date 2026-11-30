@@ -23,8 +23,8 @@
   - Testes: o próprio pipeline verde no GitHub.
   - _Requisitos: FND-13.1_
 
-- [ ] 4. Compose de dev e scaffold do server
-  - `infra/docker-compose.dev.yml` (postgres 17 com `infra/postgres/init-roles.sh`, redis 7 `noeviction` + AOF, minio + criação do bucket `crm-media`, mailpit), `infra/.env.example`.
+- [x] 4. Compose de dev e scaffold do server
+  - `infra/docker-compose.dev.yml` (postgres 17 com `infra/postgres/init-roles.sh`, redis 7 `noeviction` + AOF, rustfs + criação do bucket `crm-media` via `amazon/aws-cli` (ADR-013), mailpit), `infra/.env.example`.
   - `apps/server` NestJS com `main.api.ts`, `main.worker.ts`, `main.scheduler.ts` e módulos raiz por processo; `env.schema.ts` (zod) validado no boot de cada processo; `nestjs-pino` com `redact` e `requestId`; `nestjs-cls`; helmet; CORS só `APP_URL`; prefixo `/api/v1`; `json({ limit: '1mb' })`; `ZodValidationPipe` global; `DomainException` + filtro `{ error: { code, message, details } }`; Swagger em `/api/docs` fora de produção; `GET /health` (db, redis).
   - Rodar `/graphify` pela primeira vez ao fim desta tarefa.
   - Testes: processo não sobe com env inválida e lista só os nomes; os três entrypoints sobem; `/health` 200 e 503 com Redis parado; corpo > 1 MB → 413 `PAYLOAD_TOO_LARGE`; logs não contêm `authorization`/`password`/`email`; Swagger ausente com `NODE_ENV=production`.
@@ -81,8 +81,8 @@
   - _Requisitos: FND-04.1, FND-04.2, FND-04.3, FND-04.4, FND-04.5, FND-05.5, FND-06.1, FND-06.2, FND-06.3, FND-06.7, FND-10.1 (sub-contas)_
 
 - [ ] 14. Biblioteca de mídia (server)
-  - `S3StorageAdapter` (MinIO em teste via Testcontainers): presign `PUT` com `Content-Type`/`Content-Length`, `HEAD`, `DELETE`; rotas `assets/uploads`, `complete` (idempotente), lista (tipo, busca literal, ordenação por enum, paginação), detalhe, `DELETE`; fila `media` com `delete-object`; throttler `upload`; `publicUrl`; auditoria. Casos novos na suíte de isolamento.
-  - Testes: MIME fora da lista e tamanho acima do limite → 422; upload real no MinIO + `complete` → `READY`; tamanho ou tipo divergente → `MEDIA_UPLOAD_MISMATCH` e objeto apagado; `complete` repetido devolve o mesmo asset; envio com tamanho diferente do assinado é recusado pelo storage; exclusão remove linha e objeto; asset da sub-conta B → 404.
+  - `S3StorageAdapter` (RustFS em teste via Testcontainers, ADR-013): presign `PUT` com `Content-Type`/`Content-Length`, `HEAD`, `DELETE`; rotas `assets/uploads`, `complete` (idempotente), lista (tipo, busca literal, ordenação por enum, paginação), detalhe, `DELETE`; fila `media` com `delete-object`; throttler `upload`; `publicUrl`; auditoria. Casos novos na suíte de isolamento.
+  - Testes: MIME fora da lista e tamanho acima do limite → 422; upload real no RustFS + `complete` → `READY`; tamanho ou tipo divergente → `MEDIA_UPLOAD_MISMATCH` e objeto apagado; `complete` repetido devolve o mesmo asset; envio com tamanho diferente do assinado é recusado pelo storage; exclusão remove linha e objeto; asset da sub-conta B → 404.
   - _Requisitos: FND-09.1, FND-09.2, FND-09.3, FND-09.4, FND-09.6, FND-08.2, FND-10.1 (mídia)_
 
 - [ ] 15. Scheduler

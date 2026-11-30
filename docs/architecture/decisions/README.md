@@ -9,10 +9,11 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [003](ADR-003-rate-limit.md) | Rate limit de entrada com @nestjs/throttler e Redis | Aceito |
 | [004](ADR-004-sql-injection.md) | Política contra SQL injection | Aceito |
 | [005](ADR-005-processos-api-worker-scheduler.md) | Uma imagem, três processos: api, worker e scheduler | Aceito |
-| [006](ADR-006-storage-r2.md) | Mídia no Cloudflare R2 com upload direto; MinIO em dev | Aceito |
+| [006](ADR-006-storage-r2.md) | Mídia no Cloudflare R2 com upload direto; MinIO em dev | Aceito (dev alterado pelo 013) |
 | [007](ADR-007-deploy-vps.md) | Produção em VPS única com Docker Compose e Caddy | Aceito (VPS alterada pelo 010) |
 | [008](ADR-008-frontend-react.md) | Frontend em React + Vite + shadcn/ui | Aceito |
 | [009](ADR-009-timescale-adiado.md) | TimescaleDB adiado até a spec de métricas | Aceito |
 | [010](ADR-010-vps-compartilhada.md) | VPS compartilhada com o SisteminhaFinanceiro e proxy de borda único | Aceito |
 | [011](ADR-011-dependencias-da-fundacao.md) | Dependências da fundação além da base do Financeiro | Aceito |
 | [012](ADR-012-versoes-fixadas.md) | Versões fixadas e exceções à "última estável" (TypeScript 6) | Aceito |
+| [013](ADR-013-rustfs-em-dev.md) | RustFS no lugar do MinIO como storage S3 de dev e testes | Aceito |

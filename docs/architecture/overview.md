@@ -69,7 +69,7 @@ Somente o `scheduler` precisa ver várias sub-contas de uma vez (ex.: "todos os 
 ```
 web ── POST /locations/:id/assets/uploads {fileName, mime, size} ─► api
 api ── valida tipo/tamanho, cria asset(status=pending, storage_key gerada no servidor) ─► URL pré-assinada (PUT, 15 min)
-web ── PUT arquivo ─────────────────────────────────────────────► R2 / MinIO
+web ── PUT arquivo ─────────────────────────────────────────────► R2 / RustFS (dev)
 web ── POST /locations/:id/assets/:assetId/complete ─────────────► api
 api ── HEAD no objeto: confere tamanho e content-type ─► asset(status=ready)
 worker ── job diário remove assets pending com mais de 24 h (e o objeto, se existir)
