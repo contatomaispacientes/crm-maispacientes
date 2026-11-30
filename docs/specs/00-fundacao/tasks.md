@@ -17,7 +17,7 @@
   - Testes Vitest: `can()` para cada célula da matriz; cada schema rejeita chave desconhecida e respeita limites; `validatePassword` (curta, contém e-mail, válida); classificação de MIME e limites por tipo; `sort` fora do enum é rejeitado; fuso inválido rejeitado.
   - _Requisitos: FND-05.6, FND-05.10, FND-08.1, FND-08.2, FND-09.2, FND-04.3, FND-07.1_
 
-- [ ] 3. CI
+- [x] 3. CI
   - `.github/workflows/ci.yml` em push e PR: `pnpm install --frozen-lockfile` → lint (inclui `test:lint-rules`) → typecheck → testes; actions fixadas por commit; Docker do runner disponível para Testcontainers nas próximas tarefas.
   - Badge do CI no `README.md` (criar com instruções de dev).
   - Testes: o próprio pipeline verde no GitHub.
