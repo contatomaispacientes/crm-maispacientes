@@ -1,0 +1,26 @@
+# Dependências e builds
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Segredos (o .env.example é versionado)
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Configuração local do Claude Code
+.claude/settings.local.json
+
+# Grafo do graphify (regenerado localmente)
+graphify-out/
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.idea/

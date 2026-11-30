@@ -1,0 +1,16 @@
+# Decisões de arquitetura (ADRs)
+
+Formato curto: contexto → decisão → consequências. Um ADR aceito só muda por outro ADR que o substitua.
+
+| ADR | Título | Status |
+| --- | --- | --- |
+| [001](ADR-001-monorepo-stack.md) | Monorepo pnpm com NestJS, React e pacote shared | Aceito |
+| [002](ADR-002-tenancy-rls.md) | Tenancy agência → sub-contas com RLS no Postgres | Aceito |
+| [003](ADR-003-rate-limit.md) | Rate limit de entrada com @nestjs/throttler e Redis | Aceito |
+| [004](ADR-004-sql-injection.md) | Política contra SQL injection | Aceito |
+| [005](ADR-005-processos-api-worker-scheduler.md) | Uma imagem, três processos: api, worker e scheduler | Aceito |
+| [006](ADR-006-storage-r2.md) | Mídia no Cloudflare R2 com upload direto; MinIO em dev | Aceito |
+| [007](ADR-007-deploy-vps.md) | Produção em VPS única com Docker Compose e Caddy | Aceito (VPS alterada pelo 010) |
+| [008](ADR-008-frontend-react.md) | Frontend em React + Vite + shadcn/ui | Aceito |
+| [009](ADR-009-timescale-adiado.md) | TimescaleDB adiado até a spec de métricas | Aceito |
+| [010](ADR-010-vps-compartilhada.md) | VPS compartilhada com o SisteminhaFinanceiro e proxy de borda único | Aceito |

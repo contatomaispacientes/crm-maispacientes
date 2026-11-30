@@ -1,0 +1,19 @@
+# Configuração do Claude e skills: não são código do projeto (poluíram o grafo do PedidoAI)
+.claude/
+
+# Dependências, builds e artefatos
+node_modules/
+.next/
+dist/
+build/
+coverage/
+*.log
+
+# Segredos e dados locais
+.env
+.env.*
+*.sqlite
+*.db
+
+# Migrations geradas (o schema já representa o modelo)
+**/migrations/**/*.sql
