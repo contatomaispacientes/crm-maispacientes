@@ -15,3 +15,4 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [009](ADR-009-timescale-adiado.md) | TimescaleDB adiado até a spec de métricas | Aceito |
 | [010](ADR-010-vps-compartilhada.md) | VPS compartilhada com o SisteminhaFinanceiro e proxy de borda único | Aceito |
 | [011](ADR-011-dependencias-da-fundacao.md) | Dependências da fundação além da base do Financeiro | Aceito |
+| [012](ADR-012-versoes-fixadas.md) | Versões fixadas e exceções à "última estável" (TypeScript 6) | Aceito |

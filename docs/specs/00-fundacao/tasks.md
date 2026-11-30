@@ -5,8 +5,8 @@
 
 ## Base
 
-- [ ] 1. Criar o monorepo
-  - `pnpm-workspace.yaml` (`apps/server`, `apps/web`, `packages/shared`), `package.json` raiz com `dev` (`pnpm -r --parallel dev`), `build`, `lint`, `typecheck`, `test`, `db:*`; `.nvmrc`, `engines`, `packageManager`, `.editorconfig`, Prettier, `tsconfig.base.json` com `strict`.
+- [x] 1. Criar o monorepo
+  - `pnpm-workspace.yaml` (`apps/server`, `apps/web`, `packages/shared`), `package.json` raiz com `dev` (`pnpm -r --parallel dev`), `build`, `lint`, `typecheck`, `test` (os scripts `db:*` entram nas tarefas 4–5, quando o server existir); `.nvmrc`, `engines`, `packageManager`, `.editorconfig`, Prettier, `tsconfig.base.json` com `strict`.
   - ESLint compartilhado com as regras de segurança: `no-restricted-properties` para `$queryRawUnsafe`/`$executeRawUnsafe`, `no-restricted-syntax` para `Prisma.raw`, `no-restricted-imports` do cliente de sistema fora de `modules/scheduling/**` e `modules/health/**`.
   - Versões estáveis atuais fixadas no lockfile.
   - Testes: arquivos de exemplo em `tooling/eslint-fixtures/` que **devem** falhar no lint (Unsafe, `Prisma.raw`, import proibido) e um que deve passar; script `pnpm test:lint-rules`.

@@ -1,0 +1,13 @@
+node_modules
+dist
+build
+coverage
+graphify-out
+pnpm-lock.yaml
+**/generated/**
+
+# Prettier formata só código e configuração. Markdown é editado à mão e
+# reformatar tabelas geraria diffs enormes nos documentos das specs.
+*.md
+# Gerado por ferramentas (graphify).
+.claude/
