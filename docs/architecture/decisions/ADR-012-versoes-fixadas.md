@@ -12,6 +12,7 @@ O `stack.md` pede a última versão estável de cada pacote no scaffold. Nem tod
 | Pacote | Fica em | Motivo |
 | --- | --- | --- |
 | `typescript` | **6.0.3** (não 7.0) | O `typescript-eslint` 8.74 exige `typescript >=4.8.4 <6.1.0`; o suporte ao 7 ainda é só para builds `dev`/`beta` do compilador nativo. Reavaliar quando houver versão estável compatível. |
+| `@types/node` | **24.x** (não 26) | Acompanha a major do Node em uso (24 LTS). |
 
 As próximas exceções (ex.: Prisma, se a tag `latest` apontar para um release candidate) entram nesta tabela, na tarefa em que o pacote for instalado.
 

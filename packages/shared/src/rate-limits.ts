@@ -1,0 +1,18 @@
+/**
+ * Limites de entrada nomeados (ADR-003, FND-07.1). A API registra um throttler por nome;
+ * `key` documenta o rastreador que cada um usa (implementado em common/throttling/trackers.ts).
+ */
+export const RATE_LIMITS = deepFreeze({
+  anonymous: { limit: 60, ttlMs: 60_000, key: 'ip' },
+  authenticated: { limit: 300, ttlMs: 60_000, key: 'user' },
+  auth: { limit: 5, ttlMs: 60_000, key: 'ip+email' },
+  invite: { limit: 5, ttlMs: 900_000, key: 'ip+token' },
+  upload: { limit: 60, ttlMs: 60_000, key: 'user+location' },
+} as const);
+
+export type RateLimitName = keyof typeof RATE_LIMITS;
+
+function deepFreeze<T extends Record<string, object>>(value: T): T {
+  for (const entry of Object.values(value)) Object.freeze(entry);
+  return Object.freeze(value);
+}

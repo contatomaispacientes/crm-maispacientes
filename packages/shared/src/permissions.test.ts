@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { can, effectiveLocationRole, PERMISSIONS, type Permission } from './permissions.js';
+
+// Cópia literal da matriz do design (docs/specs/00-fundacao/design.md, seção Permissões).
+// Colunas: OWNER, ADMIN, MANAGER, EDITOR, VIEWER. MANAGER/EDITOR/VIEWER = MEMBER com esse papel na sub-conta.
+const MATRIX: Record<Permission, [boolean, boolean, boolean, boolean, boolean]> = {
+  LOCATIONS_MANAGE: [true, true, false, false, false],
+  USERS_MANAGE: [true, true, false, false, false],
+  USERS_MANAGE_OWNERS: [true, false, false, false, false],
+  USERS_RESET_TOTP: [true, false, false, false, false],
+  AUDIT_VIEW: [true, true, false, false, false],
+  LOCATION_VIEW: [true, true, true, true, true],
+  MEDIA_VIEW: [true, true, true, true, true],
+  MEDIA_UPLOAD: [true, true, true, true, false],
+  MEDIA_DELETE: [true, true, true, true, false],
+};
+
+const SUBJECTS = [
+  { name: 'OWNER', subject: { agencyRole: 'OWNER' as const } },
+  { name: 'ADMIN', subject: { agencyRole: 'ADMIN' as const } },
+  { name: 'MANAGER', subject: { agencyRole: 'MEMBER' as const, locationRole: 'MANAGER' as const } },
+  { name: 'EDITOR', subject: { agencyRole: 'MEMBER' as const, locationRole: 'EDITOR' as const } },
+  { name: 'VIEWER', subject: { agencyRole: 'MEMBER' as const, locationRole: 'VIEWER' as const } },
+];
+
+describe('[FND-05.6] matriz de permissões', () => {
+  it('[FND-05.6] a matriz do código tem exatamente as permissões do design', () => {
+    expect(Object.keys(PERMISSIONS).sort()).toEqual(Object.keys(MATRIX).sort());
+  });
+
+  for (const [permission, row] of Object.entries(MATRIX) as [Permission, boolean[]][]) {
+    SUBJECTS.forEach(({ name, subject }, i) => {
+      it(`[FND-05.6] ${name} ${row[i] ? 'pode' : 'não pode'} ${permission}`, () => {
+        expect(can(subject, permission)).toBe(row[i]);
+      });
+    });
+  }
+
+  it('[FND-05.6] MEMBER sem vínculo com a sub-conta não tem nenhuma permissão de sub-conta', () => {
+    const member = { agencyRole: 'MEMBER' as const };
+    expect(can(member, 'LOCATION_VIEW')).toBe(false);
+    expect(can(member, 'MEDIA_VIEW')).toBe(false);
+  });
+
+  it('[FND-05.6] papel de sub-conta não concede permissão de agência', () => {
+    const manager = { agencyRole: 'MEMBER' as const, locationRole: 'MANAGER' as const };
+    expect(can(manager, 'USERS_MANAGE')).toBe(false);
+    expect(can(manager, 'AUDIT_VIEW')).toBe(false);
+  });
+});
+
+describe('[FND-05.6] papel efetivo na sub-conta', () => {
+  it('[FND-05.6] OWNER e ADMIN atuam como MANAGER em qualquer sub-conta', () => {
+    expect(effectiveLocationRole('OWNER', undefined)).toBe('MANAGER');
+    expect(effectiveLocationRole('ADMIN', 'VIEWER')).toBe('MANAGER');
+  });
+
+  it('[FND-05.6] MEMBER usa o papel do vínculo, ou nenhum', () => {
+    expect(effectiveLocationRole('MEMBER', 'EDITOR')).toBe('EDITOR');
+    expect(effectiveLocationRole('MEMBER', undefined)).toBeNull();
+  });
+});

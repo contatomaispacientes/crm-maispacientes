@@ -1,0 +1,11 @@
+// Primeiro: configura as mensagens do zod em pt-BR antes de qualquer schema.
+import './zod.js';
+
+export { z } from './zod.js';
+export * from './enums.js';
+export * from './permissions.js';
+export * from './rate-limits.js';
+export * from './media-limits.js';
+export * from './password.js';
+export * from './date.js';
+export * from './schemas/index.js';

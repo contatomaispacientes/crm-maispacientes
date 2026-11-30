@@ -12,7 +12,7 @@
   - Testes: arquivos de exemplo em `tooling/eslint-fixtures/` que **devem** falhar no lint (Unsafe, `Prisma.raw`, import proibido) e um que deve passar; script `pnpm test:lint-rules`.
   - _Requisitos: FND-01.1, FND-08.3, FND-06.6_
 
-- [ ] 2. Pacote `shared`
+- [x] 2. Pacote `shared`
   - `enums.ts`, `permissions.ts` (matriz do design + `can()`), `rate-limits.ts`, `media-limits.ts`, `password.ts` (`validatePassword`), `date.ts` (`isValidIanaTimezone`), `schemas/*` (todos os schemas zod do design, `strict()`), tipo `Paginated<T>`, mensagens de validação em pt-BR.
   - Testes Vitest: `can()` para cada célula da matriz; cada schema rejeita chave desconhecida e respeita limites; `validatePassword` (curta, contém e-mail, válida); classificação de MIME e limites por tipo; `sort` fora do enum é rejeitado; fuso inválido rejeitado.
   - _Requisitos: FND-05.6, FND-05.10, FND-08.1, FND-08.2, FND-09.2, FND-04.3, FND-07.1_
