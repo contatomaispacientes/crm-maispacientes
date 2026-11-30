@@ -14,3 +14,4 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [008](ADR-008-frontend-react.md) | Frontend em React + Vite + shadcn/ui | Aceito |
 | [009](ADR-009-timescale-adiado.md) | TimescaleDB adiado até a spec de métricas | Aceito |
 | [010](ADR-010-vps-compartilhada.md) | VPS compartilhada com o SisteminhaFinanceiro e proxy de borda único | Aceito |
+| [011](ADR-011-dependencias-da-fundacao.md) | Dependências da fundação além da base do Financeiro | Aceito |
