@@ -5,6 +5,7 @@ import { LoggerModule } from 'nestjs-pino';
 import { buildPinoHttpOptions } from '../common/logging/logger';
 import type { Env } from '../config/env';
 import { ENV, EnvModule } from '../config/env.module';
+import { QueueModule } from '../infra/queue/queue.module';
 import { RedisModule } from '../infra/redis/redis.module';
 import { PrismaModule } from '../prisma/prisma.module';
 
@@ -26,6 +27,7 @@ import { PrismaModule } from '../prisma/prisma.module';
       },
     }),
     RedisModule,
+    QueueModule,
     PrismaModule,
   ],
 })

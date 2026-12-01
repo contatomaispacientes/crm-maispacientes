@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { RedisContainer } from '@testcontainers/redis';
+import { GenericContainer, Wait } from 'testcontainers';
 import type { TestProject } from 'vitest/node';
 
 declare module 'vitest' {
@@ -15,6 +16,9 @@ declare module 'vitest' {
     /** Superusuário do container: só para montar e inspecionar dados nos testes. */
     superDatabaseUrl: string;
     redisUrl: string;
+    /** Mailpit: recebe os e-mails por SMTP e os mostra pela API HTTP. */
+    smtpUrl: string;
+    mailpitUrl: string;
   }
 }
 
@@ -26,7 +30,7 @@ const PASSWORDS = { owner: 'test-owner-pw', app: 'test-app-pw', system: 'test-sy
  * aplicadas como crm_owner — o mesmo caminho da produção. Redis real ao lado.
  */
 export default async function setup(project: TestProject) {
-  const [postgres, redis] = await Promise.all([
+  const [postgres, redis, mailpit] = await Promise.all([
     new PostgreSqlContainer('postgres:17-alpine')
       .withEnvironment({
         CRM_OWNER_PASSWORD: PASSWORDS.owner,
@@ -42,6 +46,11 @@ export default async function setup(project: TestProject) {
       ])
       .start(),
     new RedisContainer('redis:7-alpine').start(),
+    // A mesma imagem do Compose de dev.
+    new GenericContainer('axllent/mailpit:v1.34.0')
+      .withExposedPorts(1025, 8025)
+      .withWaitStrategy(Wait.forHttp('/api/v1/info', 8025))
+      .start(),
   ]);
 
   const urlFor = (user: string, password: string) =>
@@ -59,8 +68,10 @@ export default async function setup(project: TestProject) {
   project.provide('migrateDatabaseUrl', migrateDatabaseUrl);
   project.provide('superDatabaseUrl', postgres.getConnectionUri());
   project.provide('redisUrl', redis.getConnectionUrl());
+  project.provide('smtpUrl', `smtp://${mailpit.getHost()}:${mailpit.getMappedPort(1025)}`);
+  project.provide('mailpitUrl', `http://${mailpit.getHost()}:${mailpit.getMappedPort(8025)}`);
 
   return async () => {
-    await Promise.all([postgres.stop(), redis.stop()]);
+    await Promise.all([postgres.stop(), redis.stop(), mailpit.stop()]);
   };
 }

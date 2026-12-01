@@ -1,6 +1,8 @@
 import {
   type Paginated,
   type UserDto,
+  type UserInviteInput,
+  UserInviteSchema,
   type UserListQuery,
   UserListQuerySchema,
   type UserUpdateInput,
@@ -31,6 +33,25 @@ export class UsersController {
     @Query(new ZodValidationPipe(UserListQuerySchema)) query: UserListQuery,
   ): Promise<Paginated<UserDto>> {
     return this.users.list(auth.agencyId, query);
+  }
+
+  /** Convidar um OWNER exige também USERS_MANAGE_OWNERS; o service confere. */
+  @Requires('USERS_MANAGE')
+  @Post('invite')
+  @ApiOperation({ summary: 'Convidar por e-mail' })
+  invite(
+    @CurrentAuth() auth: AccessTokenPayload,
+    @Body(new ZodValidationPipe(UserInviteSchema)) body: UserInviteInput,
+  ): Promise<UserDto> {
+    return this.users.invite(auth, body);
+  }
+
+  @Requires('USERS_MANAGE')
+  @Post(':id/resend-invite')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Reenviar o convite (o anterior deixa de valer)' })
+  resendInvite(@CurrentAuth() auth: AccessTokenPayload, @Param('id', userId) id: string): Promise<void> {
+    return this.users.resendInvite(auth, id);
   }
 
   @Requires('USERS_MANAGE')

@@ -19,7 +19,8 @@ function runEntrypoint(file: string, env: Record<string, string>) {
   });
 }
 
-describe('[FND-01.4] processo não sobe com ambiente inválido', () => {
+// Cada caso sobe um processo Node com tsx: sob a carga da suíte passa dos 5 s padrão.
+describe('[FND-01.4] processo não sobe com ambiente inválido', { timeout: 60_000 }, () => {
   for (const file of ['main.api.ts', 'main.worker.ts', 'main.scheduler.ts']) {
     it(`[FND-01.4] ${file}: sai com código 1 listando só os nomes das variáveis`, () => {
       const result = runEntrypoint(file, {

@@ -26,6 +26,8 @@ const IMPLEMENTED_PUBLIC_ROUTES = [
   'POST /auth/login',
   'POST /auth/login/totp',
   'POST /auth/refresh',
+  'POST /invites/accept',
+  'POST /invites/inspect',
 ];
 
 /** Lista fechada do design (Regra 1): o que o token de configuração das 2 etapas alcança. */

@@ -31,6 +31,12 @@ const envShape = z.object({
   /** crm_system: scheduler e health, BYPASSRLS e só leitura (ADR-002). */
   DATABASE_SYSTEM_URL: urlWithProtocol(['postgresql:', 'postgres:'], 'uma URL postgresql://'),
   REDIS_URL: urlWithProtocol(['redis:', 'rediss:'], 'uma URL redis:// ou rediss://'),
+  /** Envio de e-mail pelo worker: SMTP da Hostinger em produção, Mailpit em dev. */
+  SMTP_URL: urlWithProtocol(['smtp:', 'smtps:'], 'uma URL smtp:// ou smtps://'),
+  /** Remetente: `Nome <endereco@dominio>` ou só o endereço. */
+  MAIL_FROM: z.string(required('um remetente')).regex(/^[^\r\n]*[^\s@<>]+@[^\s@<>]+>?$/, {
+    error: 'precisa ser um endereço de e-mail, com ou sem nome',
+  }),
   /** Só para HMAC (rastreadores do rate limit); nunca o mesmo valor de outra chave. */
   HASH_SECRET: z.string(required('um texto')).min(32, { error: 'precisa ter 32 caracteres ou mais' }),
   /** Assina o access token (FND-02.1). */

@@ -12,3 +12,4 @@ allowBuilds:
   protobufjs: false # opcional; dependência indireta do testcontainers
   ssh2: false # opcional (aceleração nativa); testcontainers usa só o socket local do Docker
   cpu-features: false # idem ssh2
+  msgpackr-extract: false # opcional (aceleração nativa do msgpackr, usado pelo BullMQ)

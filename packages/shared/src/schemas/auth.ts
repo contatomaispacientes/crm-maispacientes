@@ -31,6 +31,12 @@ export const InviteAcceptSchema = z.strictObject({
 });
 export type InviteAcceptInput = z.infer<typeof InviteAcceptSchema>;
 
+/** O que a tela de aceite mostra antes de pedir a senha (FND-05.2). */
+export interface InviteInspectResponse {
+  name: string;
+  email: string;
+}
+
 // Respostas das rotas de auth: o mesmo contrato na api e no front.
 
 export interface AuthUser {

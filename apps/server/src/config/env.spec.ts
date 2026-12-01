@@ -5,6 +5,8 @@ const VALID = {
   DATABASE_URL: 'postgresql://crm_app:segredo-db@127.0.0.1:5434/crmsociais',
   DATABASE_SYSTEM_URL: 'postgresql://crm_system:segredo-sys@127.0.0.1:5434/crmsociais',
   REDIS_URL: 'redis://127.0.0.1:6381',
+  SMTP_URL: 'smtp://127.0.0.1:1026',
+  MAIL_FROM: 'Mais Pacientes <nao-responda@crmsociais.local>',
   HASH_SECRET: 'segredo-de-hmac-so-para-testes-0001',
   JWT_SECRET: 'segredo-de-jwt-so-para-testes-000001',
   TOKEN_ENCRYPTION_KEY: 'a1'.repeat(32),
@@ -95,12 +97,26 @@ describe('[FND-01.4] variáveis de ambiente', () => {
       DATABASE_URL: 'mysql://u:p@h/db',
       DATABASE_SYSTEM_URL: 'sqlserver://h/db',
       REDIS_URL: 'http://127.0.0.1:6379',
+      SMTP_URL: VALID.SMTP_URL,
+      MAIL_FROM: VALID.MAIL_FROM,
       HASH_SECRET: VALID.HASH_SECRET,
       JWT_SECRET: VALID.JWT_SECRET,
       TOKEN_ENCRYPTION_KEY: VALID.TOKEN_ENCRYPTION_KEY,
     }).map((p) => p.name);
     expect(names.sort()).toEqual(['DATABASE_SYSTEM_URL', 'DATABASE_URL', 'REDIS_URL']);
     expect(parseEnv({ ...VALID, REDIS_URL: 'rediss://cache:6380' }).REDIS_URL).toBe('rediss://cache:6380');
+  });
+
+  it('[FND-01.4] SMTP_URL precisa ser smtp:// ou smtps:// e MAIL_FROM ter um endereço', () => {
+    const names = problemsOf({
+      ...VALID,
+      SMTP_URL: 'http://127.0.0.1:1026',
+      MAIL_FROM: 'Mais Pacientes',
+    }).map((p) => p.name);
+    expect(names.sort()).toEqual(['MAIL_FROM', 'SMTP_URL']);
+    expect(parseEnv({ ...VALID, MAIL_FROM: 'nao-responda@crmsociais.local' }).MAIL_FROM).toBe(
+      'nao-responda@crmsociais.local',
+    );
   });
 
   it('[FND-01.4] a mensagem de erro nunca mostra o valor recebido', () => {

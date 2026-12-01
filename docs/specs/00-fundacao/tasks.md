@@ -69,7 +69,7 @@
   - Testes: `LAST_OWNER` em rebaixar e desativar (inclusive duas requisições concorrentes); ADMIN não cria nem promove OWNER; mudança de papel derruba o refresh; reset de TOTP pela API e pela CLI com auditoria.
   - _Requisitos: FND-05.4, FND-05.7, FND-05.8, FND-05.9, FND-02.8, FND-03.6, FND-10.1 (usuários)_
 
-- [ ] 12. Convites e e-mail
+- [x] 12. Convites e e-mail
   - `SmtpMailAdapter` (Mailpit em dev); fila `mail` com job `invite-email` no worker (5 tentativas, backoff, `removeOnComplete`); `POST /users/invite`, `resend-invite`, `POST /invites/inspect`, `/invites/accept`; token 32 bytes no fragmento, SHA-256 no banco, 72 h, uso único; throttler `invite`.
   - Testes: convite cria usuário pendente e o e-mail chega ao Mailpit com link `#token=`; aceite define senha e invalida o link; expirado, usado e inexistente → mesmo `INVITE_INVALID`; reenvio invalida o anterior; `INVITE_NOT_PENDING`; `EMAIL_IN_USE`; política de senha.
   - _Requisitos: FND-05.1, FND-05.2, FND-05.3, FND-05.4, FND-05.10, FND-10.1 (convites)_
