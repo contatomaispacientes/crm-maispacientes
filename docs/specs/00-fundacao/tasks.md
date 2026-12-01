@@ -113,7 +113,7 @@
   - Testes de componente: formulários com os schemas do `shared`; erros `LOCATION_NAME_TAKEN`, `LAST_OWNER`, `EMAIL_IN_USE`; ADMIN não vê opção de OWNER.
   - _Requisitos: FND-11.7, FND-04.1, FND-05.4, FND-10.2_
 
-- [ ] 20. Telas da sub-conta
+- [x] 20. Telas da sub-conta
   - `/l/:locationId/midia`: grade com miniatura de imagem e ícone para vídeo/PDF, upload por arrastar ou botão com progresso (XHR), validação de tipo e tamanho antes de pedir a URL, filtro por tipo, busca, ordenação, excluir com confirmação. `/l/:locationId/configuracoes`: nome e fuso (edição só OWNER/ADMIN), membros (incluir, trocar papel, remover).
   - Testes de componente: upload com progresso e estado final; arquivo inválido barrado no cliente com a mesma regra do `shared`; VIEWER não vê upload nem excluir; sub-conta arquivada mostra aviso e bloqueia ações.
   - _Requisitos: FND-11.7, FND-09.4, FND-04.4, FND-05.5_

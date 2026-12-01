@@ -13,9 +13,10 @@ import { InvitePage } from '@/pages/auth/invite-page';
 import { LoginPage } from '@/pages/auth/login-page';
 import { TotpLoginPage } from '@/pages/auth/totp-login-page';
 import { TotpSetupPage } from '@/pages/auth/totp-setup-page';
-import { PlaceholderPage } from '@/pages/placeholder';
+import { MediaPage } from '@/pages/location/media-page';
+import { SettingsPage } from '@/pages/location/settings-page';
 
-/** Rotas da spec 00 (design, Front). As telas provisórias restantes são trocadas na tarefa 20. */
+/** Rotas da spec 00 (design, Front).  */
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: '/login/2fa', element: <TotpLoginPage /> },
@@ -61,7 +62,7 @@ export const routes: RouteObject[] = [
                 path: 'midia',
                 element: (
                   <RequirePermission permission="MEDIA_VIEW">
-                    <PlaceholderPage title="Mídia" />
+                    <MediaPage />
                   </RequirePermission>
                 ),
               },
@@ -69,7 +70,7 @@ export const routes: RouteObject[] = [
                 path: 'configuracoes',
                 element: (
                   <RequirePermission permission="LOCATION_VIEW">
-                    <PlaceholderPage title="Configurações" />
+                    <SettingsPage />
                   </RequirePermission>
                 ),
               },

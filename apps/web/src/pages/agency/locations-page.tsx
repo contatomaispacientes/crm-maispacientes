@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from 'react-router';
 import { Archive, Building2, Pencil, Plus, RotateCcw } from 'lucide-react';
@@ -17,6 +17,7 @@ import { Field, FormError, SubmitButton } from '@/components/auth/form-parts';
 import { PageHeader } from '@/components/page-header';
 import { Pagination } from '@/components/pagination';
 import { SearchBox } from '@/components/search-box';
+import { TimezoneField } from '@/components/timezone-field';
 import { EmptyState, QueryStates } from '@/components/states';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -27,7 +28,7 @@ import { Table, TBody, Td, Th, THead } from '@/components/ui/table';
 import { agencyApi } from '@/lib/agency-api';
 import { agencyErrorMessage } from '@/lib/agency-errors';
 import { hasCode } from '@/lib/auth-errors';
-import { formatDate, timezoneOptions } from '@/lib/format';
+import { formatDate } from '@/lib/format';
 import { pick, useListParams } from '@/lib/list-params';
 import { locationPath } from '@/layouts/navigation';
 
@@ -238,28 +239,6 @@ function LocationFormDialog({ target, onClose }: { target: LocationDto | 'new'; 
         </form>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function TimezoneField({ register, invalid }: { register: UseFormRegisterReturn; invalid: boolean }) {
-  const listId = 'fusos-horarios';
-  return (
-    <>
-      <Field
-        label="Fuso horário"
-        list={listId}
-        autoComplete="off"
-        spellCheck={false}
-        hint="Identificador IANA, como America/Sao_Paulo."
-        error={invalid ? 'Use um fuso válido, como America/Sao_Paulo.' : undefined}
-        {...register}
-      />
-      <datalist id={listId}>
-        {timezoneOptions().map((zone) => (
-          <option key={zone} value={zone} />
-        ))}
-      </datalist>
-    </>
   );
 }
 
