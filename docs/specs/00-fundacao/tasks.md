@@ -90,7 +90,7 @@
   - Testes: com duas instâncias, só uma faz heartbeat e a outra assume quando a primeira para; health 503 sem heartbeat; limpeza remove só pendentes antigos e respeita o tenant no worker.
   - _Requisitos: FND-12.2, FND-12.3, FND-09.5, FND-06.6_
 
-- [ ] 16. Suíte de injeção
+- [x] 16. Suíte de injeção
   - `test/security/injection.spec.ts`: payloads (`' OR 1=1 --`, `'; DROP TABLE users; --`, `%`, `_`, byte nulo, unicode, uuid malformado, JSON com chaves extras e `__proto__`) em todo `search`, `sort`, `action`, id de rota e corpo das rotas existentes.
   - Testes: resposta 400 ou busca literal; nenhum erro de banco no log; contagens das tabelas intactas depois da suíte.
   - _Requisitos: FND-08.1, FND-08.2, FND-08.4_

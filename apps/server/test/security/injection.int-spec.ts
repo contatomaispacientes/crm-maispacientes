@@ -1,0 +1,567 @@
+/**
+ * Suíte de injeção (FND-08.1, FND-08.2, FND-08.4): payloads em todo campo que o cliente controla.
+ * Cada resposta é 400 ou trata o texto como literal; nunca há 5xx nem erro no log, e no fim as
+ * tabelas continuam inteiras.
+ */
+import { randomUUID } from 'node:crypto';
+import { type INestApplication, Logger } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import Redis from 'ioredis';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import type { PrismaClient } from '../../src/generated/prisma/client';
+import { REDIS, whenRedisReady } from '../../src/infra/redis/redis.module';
+import { seedTenants, superClient, type TenantFixture } from '../db';
+import { listRoutes } from '../routes';
+import { createTestApi, TEST_JWT_SECRET } from '../test-api';
+
+const SQL_PAYLOADS = ["' OR 1=1 --", "'; DROP TABLE users; --", '1; SELECT pg_sleep(5)', '" OR ""="'];
+const LIKE_PAYLOADS = ['%', '_', '\\', '%%', "%' --"];
+const UNICODE_PAYLOADS = ['ʼ OR 1=1 －－', 'ａｄｍｉｎ＇', '💉 DROP', '‮gpj.exe'];
+const NULL_BYTE = 'abc\u0000def';
+const PAYLOADS = [...SQL_PAYLOADS, ...LIKE_PAYLOADS, ...UNICODE_PAYLOADS, NULL_BYTE];
+
+const BAD_UUIDS = [
+  ...SQL_PAYLOADS,
+  '%',
+  '_',
+  NULL_BYTE,
+  '💉',
+  'abc',
+  '00000000-0000-0000-0000-00000000000g',
+  `${'0'.repeat(8)}-0000-4000-8000-${'0'.repeat(12)}' --`,
+];
+
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
+/** Resposta aceita além do 400 `VALIDATION_ERROR`: o texto chegou ao domínio como literal. */
+type Outcome = [status: number, code?: string];
+
+let app: INestApplication;
+let redis: Redis;
+let db: PrismaClient;
+let ids: TenantFixture;
+let ownerId: string;
+let memberId: string;
+let baseline: Record<string, number>;
+let userEmails: string[];
+
+/** Tabelas que nenhuma tentativa pode esvaziar nem encher. */
+const countTables = async () => ({
+  agencies: await db.agency.count(),
+  locations: await db.location.count(),
+  users: await db.user.count(),
+  locationUsers: await db.locationUser.count(),
+  userInvites: await db.userInvite.count(),
+  refreshTokens: await db.refreshToken.count(),
+  assets: await db.asset.count(),
+});
+
+const errorLog = () => vi.spyOn(Logger.prototype, 'error');
+let logged: ReturnType<typeof errorLog>;
+
+interface Send {
+  body?: object | string;
+  query?: Record<string, string | string[]>;
+  anonymous?: boolean;
+  cookie?: string;
+}
+
+async function send(method: Method, path: string, { body, query, anonymous, cookie }: Send = {}) {
+  // Os limites de requisição têm suíte própria: aqui eles não podem esconder a resposta.
+  await redis.flushdb();
+  const req = request(app.getHttpServer())[method](`/api/v1${path}`);
+  if (!anonymous) {
+    const token = new JwtService().sign(
+      { sub: ownerId, agencyId: ids.agencyA, agencyRole: 'OWNER', scope: 'full' },
+      { secret: TEST_JWT_SECRET, expiresIn: 900 },
+    );
+    void req.set('Authorization', `Bearer ${token}`);
+  }
+  if (cookie) void req.set('Cookie', cookie);
+  if (query) void req.query(query);
+  if (typeof body === 'string') return req.set('Content-Type', 'application/json').send(body);
+  return body ? req.send(body) : req;
+}
+
+/** `field`: quando a recusa é do schema, ela tem de apontar o campo atacado, não outro. */
+function expectRefused(res: request.Response, context: string, also: Outcome[] = [], field?: string) {
+  const got = `${res.status} ${(res.body as { error?: { code?: string } }).error?.code ?? ''}`.trim();
+  const accepted = [[400, 'VALIDATION_ERROR'] as Outcome, ...also].map(([s, c]) => `${s} ${c ?? ''}`.trim());
+  expect(accepted, `${context} → ${got} ${JSON.stringify(res.body)}`).toContain(got);
+  const { code, details } = (res.body as { error: { code: string; details?: Array<{ path: string }> } })
+    .error;
+  if (field && code === 'VALIDATION_ERROR') {
+    expect(
+      details?.map((d) => d.path),
+      `${context} ${JSON.stringify(details)}`,
+    ).toContain(field);
+  }
+}
+
+beforeAll(async () => {
+  db = superClient();
+  redis = new Redis(inject('redisUrl'));
+  app = await createTestApi();
+  await whenRedisReady(app.get(REDIS));
+  ids = await seedTenants(db);
+  const suffix = ids.agencyA.slice(0, 8);
+  ownerId = (
+    await db.user.create({
+      data: {
+        agencyId: ids.agencyA,
+        agencyRole: 'OWNER',
+        name: 'Dona',
+        email: `dona-${suffix}@teste.local`,
+        passwordHash: 'hash-de-mentira',
+      },
+    })
+  ).id;
+  memberId = (await db.locationUser.findFirstOrThrow({ where: { locationId: ids.locationA1 } })).userId;
+  // Um nome com cada curinga do LIKE, para provar que a busca é literal.
+  await db.location.createMany({
+    data: [
+      { agencyId: ids.agencyA, name: 'Clínica 100% Saúde' },
+      { agencyId: ids.agencyA, name: 'Clínica sub_conta' },
+    ],
+  });
+  await db.user.create({
+    data: {
+      agencyId: ids.agencyA,
+      agencyRole: 'MEMBER',
+      name: '100% _ Literal',
+      email: `lit-${suffix}@teste.local`,
+    },
+  });
+  await db.asset.updateMany({
+    where: { id: ids.assetA1 },
+    data: { status: 'READY', fileName: '50%_off\\.jpg' },
+  });
+  userEmails = (await db.user.findMany({ select: { email: true } })).map((u) => u.email).sort();
+  baseline = await countTables();
+});
+
+beforeEach(() => {
+  logged = errorLog();
+});
+
+afterEach(() => {
+  // Um erro de banco vira 500 e passa pelo log de erro do filtro.
+  expect(logged.mock.calls).toEqual([]);
+  vi.restoreAllMocks();
+});
+
+afterAll(async () => {
+  await app.close();
+  await redis.flushdb();
+  redis.disconnect();
+  await db.$disconnect();
+});
+
+interface SearchCase {
+  path: () => string;
+  /** Todos os textos pesquisáveis que quem pede alcança nesta lista. */
+  haystack: () => Promise<Array<{ id: string; texts: string[] }>>;
+}
+
+const SEARCHES: Record<string, SearchCase> = {
+  'GET /locations': {
+    path: () => '/locations',
+    haystack: async () =>
+      (await db.location.findMany({ where: { agencyId: ids.agencyA, status: 'ACTIVE' } })).map((l) => ({
+        id: l.id,
+        texts: [l.name],
+      })),
+  },
+  'GET /users': {
+    path: () => '/users',
+    haystack: async () =>
+      (await db.user.findMany({ where: { agencyId: ids.agencyA } })).map((u) => ({
+        id: u.id,
+        texts: [u.name, u.email],
+      })),
+  },
+  'GET /locations/:locationId/assets': {
+    path: () => `/locations/${ids.locationA1}/assets`,
+    haystack: async () =>
+      (await db.asset.findMany({ where: { locationId: ids.locationA1, status: 'READY' } })).map((a) => ({
+        id: a.id,
+        texts: [a.fileName],
+      })),
+  },
+};
+
+describe('[FND-08.4] busca', () => {
+  it.each(Object.keys(SEARCHES))(
+    '[FND-08.2][FND-08.4] %s trata `search` como texto literal',
+    async (name) => {
+      const { path, haystack } = SEARCHES[name]!;
+      const rows = await haystack();
+      for (const payload of PAYLOADS) {
+        const res = await send('get', path(), { query: { search: payload, pageSize: '100' } });
+        if (payload === NULL_BYTE) {
+          expectRefused(res, `${name} search=byte nulo`);
+          continue;
+        }
+        expect(res.status, `${name} search=${payload} ${JSON.stringify(res.body)}`).toBe(200);
+        const expected = rows
+          .filter((row) =>
+            row.texts.some((text) => text.toLowerCase().includes(payload.trim().toLowerCase())),
+          )
+          .map((row) => row.id);
+        const found = (res.body as { items: Array<{ id: string }> }).items.map((item) => item.id);
+        expect(found.sort(), `${name} search=${payload}`).toEqual(expected.sort());
+      }
+    },
+  );
+
+  it('[FND-08.4] o curinga encontra só o nome que o contém de verdade', async () => {
+    const res = await send('get', '/locations', { query: { search: '%' } });
+    expect((res.body as { items: Array<{ name: string }> }).items.map((i) => i.name)).toEqual([
+      'Clínica 100% Saúde',
+    ]);
+  });
+});
+
+/** Todo campo de query que não é texto livre. */
+const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
+  'GET /locations': { path: () => '/locations', fields: ['status', 'page', 'pageSize'] },
+  'GET /users': { path: () => '/users', fields: ['agencyRole', 'status', 'sort', 'page', 'pageSize'] },
+  'GET /audit-logs': {
+    path: () => '/audit-logs',
+    fields: ['locationId', 'userId', 'action', 'from', 'to', 'page', 'pageSize'],
+  },
+  'GET /locations/:locationId/assets': {
+    path: () => `/locations/${ids.locationA1}/assets`,
+    fields: ['kind', 'sort', 'page', 'pageSize'],
+  },
+};
+
+describe('[FND-08.1] filtros, ordenação e paginação', () => {
+  it.each(Object.keys(QUERY_FIELDS))(
+    '[FND-08.2][FND-08.4] %s recusa payload em todo filtro',
+    async (name) => {
+      const { path, fields } = QUERY_FIELDS[name]!;
+      for (const field of fields) {
+        for (const payload of PAYLOADS) {
+          const res = await send('get', path(), { query: { [field]: payload } });
+          expectRefused(res, `${name} ${field}=${JSON.stringify(payload)}`, [], field);
+        }
+      }
+    },
+  );
+
+  it.each(Object.keys(QUERY_FIELDS))(
+    '[FND-08.1] %s recusa query com chave extra ou repetida',
+    async (name) => {
+      const path = QUERY_FIELDS[name]!.path();
+      const queries = [
+        'orderBy=passwordHash',
+        'where[agencyId]=x',
+        'search[contains]=a',
+        'sort=name_asc&sort=name_asc',
+        'page=1&page=2',
+        '__proto__=1',
+        '__proto__[polluted]=1',
+        'constructor=1',
+      ];
+      for (const query of queries) expectRefused(await send('get', `${path}?${query}`), `${name} ?${query}`);
+      expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
+    },
+  );
+});
+
+/** Cada id de rota, com os demais válidos. */
+const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => string; body?: object }> = [
+  ...(['get', 'delete'] as const).map((method) => ({
+    route: `${method.toUpperCase()} /locations/:locationId/assets/:assetId`,
+    method,
+    path: (bad: string) => `/locations/${ids.locationA1}/assets/${bad}`,
+  })),
+  {
+    route: 'POST /locations/:locationId/assets/:assetId/complete',
+    method: 'post',
+    path: (bad) => `/locations/${ids.locationA1}/assets/${bad}/complete`,
+  },
+  {
+    route: 'PUT /locations/:locationId/members/:userId',
+    method: 'put',
+    path: (bad) => `/locations/${ids.locationA1}/members/${bad}`,
+    body: { role: 'VIEWER' },
+  },
+  {
+    route: 'DELETE /locations/:locationId/members/:userId',
+    method: 'delete',
+    path: (bad) => `/locations/${ids.locationA1}/members/${bad}`,
+  },
+  { route: 'PATCH /users/:id', method: 'patch', path: (bad) => `/users/${bad}`, body: { name: 'Nome' } },
+  ...['resend-invite', 'deactivate', 'activate', 'reset-totp'].map((action) => ({
+    route: `POST /users/:id/${action}`,
+    method: 'post' as const,
+    path: (bad: string) => `/users/${bad}/${action}`,
+  })),
+];
+
+/** Rotas cujo único id é o da sub-conta. */
+const LOCATION_ONLY: Array<[Method, string]> = [
+  ['get', ''],
+  ['patch', ''],
+  ['post', '/archive'],
+  ['post', '/unarchive'],
+  ['get', '/members'],
+  ['get', '/assets'],
+  ['post', '/assets/uploads'],
+];
+
+describe('[FND-08.4] id de rota', () => {
+  it.each(ID_PARAMS)(
+    '[FND-08.1][FND-08.4] $route recusa id malformado',
+    async ({ route, method, path, body }) => {
+      for (const bad of BAD_UUIDS) {
+        const res = await send(method, path(encodeURIComponent(bad)), { body });
+        expectRefused(res, `${route} id=${JSON.stringify(bad)}`);
+      }
+    },
+  );
+
+  // A sub-conta que não existe responde 404 (FND-06.2), e um id malformado não existe.
+  it.each(LOCATION_ONLY)(
+    '[FND-08.4] %s /locations/<payload>%s → 404, sem erro de banco',
+    async (method, tail) => {
+      for (const bad of BAD_UUIDS) {
+        const res = await send(method, `/locations/${encodeURIComponent(bad)}${tail}`);
+        expect(res.status, `${method} ${JSON.stringify(bad)}${tail}`).toBe(404);
+        expect(res.body.error.code).toBe('LOCATION_NOT_FOUND');
+      }
+    },
+  );
+
+  it.each(['/users/%E0%A4%A', '/users/%', `/locations/%zz/assets`])(
+    '[FND-08.4] codificação quebrada em %s → 400 no formato da API',
+    async (path) => {
+      const res = await send('patch', path, { body: { name: 'Nome' } });
+      expectRefused(res, path);
+    },
+  );
+});
+
+interface BodyCase {
+  method: Method;
+  path: () => string;
+  valid: () => Record<string, unknown>;
+  anonymous?: boolean;
+  /** Campos de formato fechado: só 400. */
+  strict: string[];
+  /** Campos de texto que podem passar pelo schema, com a resposta do domínio aceita. */
+  literal?: Record<string, Outcome[]>;
+}
+
+const INVITE_TOKEN = 'A'.repeat(43);
+
+const BODIES: Record<string, BodyCase> = {
+  'POST /auth/login': {
+    method: 'post',
+    path: () => '/auth/login',
+    anonymous: true,
+    valid: () => ({ email: `${randomUUID()}@teste.local`, password: 'uma senha qualquer 123' }),
+    strict: ['email'],
+    literal: { password: [[401, 'INVALID_CREDENTIALS']] },
+  },
+  'POST /auth/login/totp': {
+    method: 'post',
+    path: () => '/auth/login/totp',
+    anonymous: true,
+    valid: () => ({ challengeToken: 'x'.repeat(40), code: '123456' }),
+    strict: ['code'],
+    literal: {
+      challengeToken: [
+        [401, 'UNAUTHORIZED'],
+        [401, 'TOTP_CHALLENGE_INVALID'],
+      ],
+    },
+  },
+  'POST /auth/totp/confirm': {
+    method: 'post',
+    path: () => '/auth/totp/confirm',
+    valid: () => ({ code: '123456' }),
+    strict: ['code'],
+  },
+  'POST /auth/totp/disable': {
+    method: 'post',
+    path: () => '/auth/totp/disable',
+    valid: () => ({ code: '123456' }),
+    strict: ['code'],
+  },
+  'POST /invites/inspect': {
+    method: 'post',
+    path: () => '/invites/inspect',
+    anonymous: true,
+    valid: () => ({ token: INVITE_TOKEN }),
+    strict: ['token'],
+  },
+  'POST /invites/accept': {
+    method: 'post',
+    path: () => '/invites/accept',
+    anonymous: true,
+    valid: () => ({ token: INVITE_TOKEN, password: 'uma senha bem comprida 123' }),
+    strict: ['token'],
+    literal: {
+      password: [
+        [400, 'INVITE_INVALID'],
+        [422, 'PASSWORD_POLICY'],
+        [400, 'PASSWORD_POLICY'],
+      ],
+    },
+  },
+  'POST /locations': {
+    method: 'post',
+    path: () => '/locations',
+    valid: () => ({ name: 'Clínica Nova', timezone: 'America/Sao_Paulo' }),
+    strict: ['name', 'timezone'],
+  },
+  'PATCH /locations/:locationId': {
+    method: 'patch',
+    path: () => `/locations/${ids.locationA1}`,
+    valid: () => ({ timezone: 'America/Sao_Paulo' }),
+    strict: ['timezone'],
+  },
+  'PUT /locations/:locationId/members/:userId': {
+    method: 'put',
+    path: () => `/locations/${ids.locationA1}/members/${memberId}`,
+    valid: () => ({ role: 'EDITOR' }),
+    strict: ['role'],
+  },
+  'POST /users/invite': {
+    method: 'post',
+    path: () => '/users/invite',
+    valid: () => ({ name: 'Pessoa Nova', email: `${randomUUID()}@teste.local`, agencyRole: 'MEMBER' }),
+    strict: ['email', 'agencyRole'],
+  },
+  'PATCH /users/:id': {
+    method: 'patch',
+    path: () => `/users/${memberId}`,
+    valid: () => ({ agencyRole: 'MEMBER' }),
+    strict: ['agencyRole'],
+  },
+  'POST /locations/:locationId/assets/uploads': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/assets/uploads`,
+    valid: () => ({ fileName: 'foto.jpg', mime: 'image/jpeg', sizeBytes: 1000 }),
+    strict: ['sizeBytes'],
+    literal: { mime: [[422, 'MEDIA_TYPE_NOT_ALLOWED']] },
+  },
+};
+
+describe('[FND-08.1] corpo', () => {
+  it.each(Object.keys(BODIES))('[FND-08.1][FND-08.4] %s não deixa payload virar consulta', async (name) => {
+    const { method, path, valid, anonymous, strict, literal = {} } = BODIES[name]!;
+    const fields = [...strict.map((f) => [f, [] as Outcome[]] as const), ...Object.entries(literal)];
+    for (const [field, outcomes] of fields) {
+      // Operador do Prisma no lugar do texto: o tipo errado é sempre recusado.
+      const wrongTypes = [{ not: null }, ['a'], null, true];
+      const strings =
+        field === 'name' ? [...SQL_PAYLOADS.map((p) => `${p}${'x'.repeat(120)}`), NULL_BYTE] : PAYLOADS;
+      for (const payload of strings) {
+        const res = await send(method, path(), { anonymous, body: { ...valid(), [field]: payload } });
+        expectRefused(res, `${name} ${field}=${JSON.stringify(payload)}`, outcomes, field);
+      }
+      for (const payload of wrongTypes) {
+        const res = await send(method, path(), { anonymous, body: { ...valid(), [field]: payload } });
+        expectRefused(res, `${name} ${field}=${JSON.stringify(payload)}`, [], field);
+      }
+    }
+  });
+
+  it.each(Object.keys(BODIES))('[FND-08.1] %s recusa chaves extras, inclusive __proto__', async (name) => {
+    const { method, path, valid, anonymous } = BODIES[name]!;
+    const base = JSON.stringify(valid()).slice(1, -1);
+    const extras: Array<[key: string, json: string]> = [
+      ['agencyId', '"agencyId":"x"'],
+      ['__proto__', '"__proto__":{"agencyRole":"OWNER"}'],
+      ['__proto__', '"__proto__":null'],
+      ['constructor', '"constructor":{"prototype":{"polluted":1}}'],
+      ['prototype', '"prototype":{}'],
+    ];
+    for (const [key, extra] of extras) {
+      const res = await send(method, path(), { anonymous, body: `{${base},${extra}}` });
+      expectRefused(res, `${name} ${extra}`, [], key);
+    }
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
+  });
+
+  it('[FND-08.4] corpo que não é objeto ou não é JSON → 400', async () => {
+    for (const body of ["' OR 1=1 --", '[1]', '"texto"', '{']) {
+      expectRefused(await send('post', '/locations', { body }), body);
+    }
+  });
+
+  it('[FND-08.4] payload no cookie de refresh é só um token desconhecido', async () => {
+    for (const payload of PAYLOADS) {
+      const res = await send('post', '/auth/refresh', {
+        anonymous: true,
+        cookie: `refresh_token=${encodeURIComponent(payload)}`,
+      });
+      expect(res.status, JSON.stringify(payload)).toBe(401);
+    }
+  });
+});
+
+describe('[FND-08.4] texto livre é gravado como foi digitado', () => {
+  const NAMES = [...SQL_PAYLOADS, '100% _ \\ literal', ...UNICODE_PAYLOADS];
+
+  it('[FND-08.4] nome de sub-conta', async () => {
+    for (const name of NAMES) {
+      const res = await send('patch', `/locations/${ids.locationA1}`, { body: { name } });
+      expect(res.status, `${name} ${JSON.stringify(res.body)}`).toBe(200);
+      const row = await db.location.findUniqueOrThrow({ where: { id: ids.locationA1 } });
+      expect(row.name).toBe(name);
+    }
+  });
+
+  it('[FND-08.4] nome de usuário', async () => {
+    const before = await db.user.findUniqueOrThrow({ where: { id: memberId } });
+    for (const name of NAMES) {
+      const res = await send('patch', `/users/${memberId}`, { body: { name } });
+      expect(res.status, `${name} ${JSON.stringify(res.body)}`).toBe(200);
+      expect((await db.user.findUniqueOrThrow({ where: { id: memberId } })).name).toBe(name);
+    }
+    await db.user.update({ where: { id: memberId }, data: { name: before.name } });
+  });
+
+  it('[FND-08.4] nome de arquivo', async () => {
+    for (const fileName of ["' OR 1=1 --.jpg", "'; DROP TABLE users; --.jpg", '100%_.jpg']) {
+      const res = await send('post', `/locations/${ids.locationA1}/assets/uploads`, {
+        body: { fileName, mime: 'image/jpeg', sizeBytes: 1000 },
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      const id = (res.body as { assetId: string }).assetId;
+      expect((await db.asset.findUniqueOrThrow({ where: { id } })).fileName).toBe(fileName);
+      await db.asset.delete({ where: { id } });
+    }
+  });
+});
+
+describe('[FND-08] cobertura e integridade', () => {
+  it('[FND-08.1] toda rota que recebe entrada está na suíte de injeção', () => {
+    const covered = {
+      param: new Set([
+        ...ID_PARAMS.map((c) => c.route),
+        ...LOCATION_ONLY.map(([m, t]) => `${m.toUpperCase()} /locations/:locationId${t}`),
+      ]),
+      query: new Set(Object.keys(QUERY_FIELDS)),
+      body: new Set(Object.keys(BODIES)),
+    };
+    const missing = listRoutes(app).flatMap((route) => {
+      const name = `${route.method} ${route.path}`;
+      return route.inputs.filter((input) => !covered[input].has(name)).map((input) => `${name} (${input})`);
+    });
+    expect(missing).toEqual([]);
+  });
+
+  // Último do arquivo: confere o banco depois de todos os ataques.
+  it('[FND-08.4] depois da suíte, as tabelas continuam intactas', async () => {
+    expect(await countTables()).toEqual(baseline);
+    expect((await db.user.findMany({ select: { email: true } })).map((u) => u.email).sort()).toEqual(
+      userEmails,
+    );
+  });
+});
