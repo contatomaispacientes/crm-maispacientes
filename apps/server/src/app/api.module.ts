@@ -6,6 +6,7 @@ import { ThrottlingModule } from '../common/throttling/throttling.module';
 import { AuditModule } from '../modules/audit/audit.module';
 import { AuthModule } from '../modules/auth/auth.module';
 import { HealthModule } from '../modules/health/health.module';
+import { MediaModule } from '../modules/media/media.module';
 import { TenancyModule } from '../modules/tenancy/tenancy.module';
 import { UsersModule } from '../modules/users/users.module';
 import { CoreModule } from './core.module';
@@ -23,6 +24,7 @@ import { CoreModule } from './core.module';
     AuditModule,
     AuthModule,
     HealthModule,
+    MediaModule,
     TenancyModule,
     UsersModule,
   ],

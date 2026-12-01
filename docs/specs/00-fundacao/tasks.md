@@ -80,7 +80,7 @@
   - Testes: CRUD, `LOCATION_NAME_TAKEN`, fuso inválido, arquivar/reativar, lista só com as acessíveis por papel, membros (incluir, trocar papel, remover).
   - _Requisitos: FND-04.1, FND-04.2, FND-04.3, FND-04.4, FND-04.5, FND-05.5, FND-06.1, FND-06.2, FND-06.3, FND-06.7, FND-10.1 (sub-contas)_
 
-- [ ] 14. Biblioteca de mídia (server)
+- [x] 14. Biblioteca de mídia (server)
   - `S3StorageAdapter` (RustFS em teste via Testcontainers, ADR-013): presign `PUT` com `Content-Type`/`Content-Length`, `HEAD`, `DELETE`; rotas `assets/uploads`, `complete` (idempotente), lista (tipo, busca literal, ordenação por enum, paginação), detalhe, `DELETE`; fila `media` com `delete-object`; throttler `upload`; `publicUrl`; auditoria. Casos novos na suíte de isolamento.
   - Testes: MIME fora da lista e tamanho acima do limite → 422; upload real no RustFS + `complete` → `READY`; tamanho ou tipo divergente → `MEDIA_UPLOAD_MISMATCH` e objeto apagado; `complete` repetido devolve o mesmo asset; envio com tamanho diferente do assinado é recusado pelo storage; exclusão remove linha e objeto; asset da sub-conta B → 404.
   - _Requisitos: FND-09.1, FND-09.2, FND-09.3, FND-09.4, FND-09.6, FND-08.2, FND-10.1 (mídia)_

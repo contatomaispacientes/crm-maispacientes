@@ -18,4 +18,13 @@ export const ISOLATION_CASES: IsolationCase[] = [
   { method: 'GET', path: '/locations/:locationId/members' },
   { method: 'PUT', path: '/locations/:locationId/members/:userId', body: { role: 'MANAGER' } },
   { method: 'DELETE', path: '/locations/:locationId/members/:userId' },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/assets/uploads',
+    body: { fileName: 'invasao.jpg', mime: 'image/jpeg', sizeBytes: 10 },
+  },
+  { method: 'POST', path: '/locations/:locationId/assets/:assetId/complete' },
+  { method: 'GET', path: '/locations/:locationId/assets' },
+  { method: 'GET', path: '/locations/:locationId/assets/:assetId' },
+  { method: 'DELETE', path: '/locations/:locationId/assets/:assetId' },
 ];

@@ -50,7 +50,7 @@ const fill = (path: string, params: Record<string, string>) =>
 const snapshot = async (locationId: string) => ({
   location: await db.location.findUnique({ where: { id: locationId } }),
   members: await db.locationUser.findMany({ where: { locationId }, orderBy: { userId: 'asc' } }),
-  assets: await db.asset.count({ where: { locationId } }),
+  assets: await db.asset.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
 });
 
 beforeAll(async () => {
@@ -110,12 +110,12 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
 
   describe.each(ISOLATION_CASES)('$method $path', (testCase) => {
     it('[FND-06.2][FND-06.7] quem só alcança A1 recebe 404 na A2 e na sub-conta de outra agência', async () => {
-      for (const [locationId, userId] of [
-        [ids.locationA2, userOfA2],
-        [ids.locationB1, userOfB1],
+      for (const [locationId, userId, assetId] of [
+        [ids.locationA2, userOfA2, ids.assetA2],
+        [ids.locationB1, userOfB1, ids.assetB1],
       ] as const) {
         const before = await snapshot(locationId);
-        const url = fill(testCase.path, { locationId, userId });
+        const url = fill(testCase.path, { locationId, userId, assetId });
         const res = await send(testCase, url, actors['MANAGER de A1']!);
         expect(res.status, url).toBe(404);
         expect(res.body.error.code).toBe('LOCATION_NOT_FOUND');
@@ -125,7 +125,11 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
 
     it('[FND-06.2][FND-06.7] OWNER de outra agência recebe 404', async () => {
       const before = await snapshot(ids.locationB1);
-      const url = fill(testCase.path, { locationId: ids.locationB1, userId: userOfB1 });
+      const url = fill(testCase.path, {
+        locationId: ids.locationB1,
+        userId: userOfB1,
+        assetId: ids.assetB1,
+      });
       const res = await send(testCase, url, actors['OWNER da agência A']!);
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('LOCATION_NOT_FOUND');
@@ -160,6 +164,36 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
         expect(await db.locationUser.findMany({ where: { userId: userOfB1 } })).toEqual(before);
       },
     );
+
+    it.each(ISOLATION_CASES.filter((c) => c.path.includes(':assetId')))(
+      '[FND-06.3] $method $path com asset de outra sub-conta pela URL da A1 → 404',
+      async (testCase) => {
+        for (const [locationId, assetId] of [
+          [ids.locationA2, ids.assetA2],
+          [ids.locationB1, ids.assetB1],
+        ] as const) {
+          const before = await snapshot(locationId);
+          const url = fill(testCase.path, { locationId: ids.locationA1, assetId });
+          const res = await send(testCase, url, actors['OWNER da agência A']!);
+          expect(res.status, url).toBe(404);
+          expect(res.body.error.code).toBe('NOT_FOUND');
+          expect(await snapshot(locationId)).toEqual(before);
+        }
+      },
+    );
+
+    it('[FND-06.3] a lista de mídia da A1 não traz arquivo de outra sub-conta', async () => {
+      await db.asset.updateMany({
+        where: { id: { in: [ids.assetA1, ids.assetA2, ids.assetB1] } },
+        data: { status: 'READY' },
+      });
+      const res = await send(
+        { method: 'GET', path: '' },
+        `/locations/${ids.locationA1}/assets`,
+        actors['MANAGER de A1']!,
+      );
+      expect((res.body.items as Array<{ id: string }>).map((a) => a.id)).toEqual([ids.assetA1]);
+    });
 
     it('[FND-06.3] a lista de membros da A1 não traz ninguém de fora dela', async () => {
       const res = await send(

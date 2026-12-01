@@ -37,6 +37,15 @@ const envShape = z.object({
   MAIL_FROM: z.string(required('um remetente')).regex(/^[^\r\n]*[^\s@<>]+@[^\s@<>]+>?$/, {
     error: 'precisa ser um endereço de e-mail, com ou sem nome',
   }),
+  /** API S3: Cloudflare R2 em produção, RustFS em dev e testes (ADR-006, ADR-013). */
+  S3_ENDPOINT: urlWithProtocol(['http:', 'https:'], 'uma URL http(s)'),
+  /** O R2 usa `auto`. */
+  S3_REGION: z.string(required('um texto')).min(1, { error: 'não pode ficar vazia' }).default('auto'),
+  S3_ACCESS_KEY: z.string(required('um texto')).min(1, { error: 'não pode ficar vazia' }),
+  S3_SECRET_KEY: z.string(required('um texto')).min(1, { error: 'não pode ficar vazia' }),
+  S3_BUCKET_MEDIA: z.string(required('um texto')).min(3, { error: 'precisa ter 3 caracteres ou mais' }),
+  /** Base das URLs públicas do bucket de mídia (FND-09.6). */
+  MEDIA_PUBLIC_URL: urlWithProtocol(['http:', 'https:'], 'uma URL http(s)'),
   /** Só para HMAC (rastreadores do rate limit); nunca o mesmo valor de outra chave. */
   HASH_SECRET: z.string(required('um texto')).min(32, { error: 'precisa ter 32 caracteres ou mais' }),
   /** Assina o access token (FND-02.1). */
