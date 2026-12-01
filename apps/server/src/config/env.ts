@@ -31,6 +31,8 @@ export const envSchema = z.object({
   /** crm_system: scheduler e health, BYPASSRLS e só leitura (ADR-002). */
   DATABASE_SYSTEM_URL: urlWithProtocol(['postgresql:', 'postgres:'], 'uma URL postgresql://'),
   REDIS_URL: urlWithProtocol(['redis:', 'rediss:'], 'uma URL redis:// ou rediss://'),
+  /** Só para HMAC (rastreadores do rate limit); nunca o mesmo valor de outra chave. */
+  HASH_SECRET: z.string(required('um texto')).min(32, { error: 'precisa ter 32 caracteres ou mais' }),
 });
 
 export type Env = z.infer<typeof envSchema>;

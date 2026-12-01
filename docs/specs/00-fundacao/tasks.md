@@ -44,7 +44,7 @@
 
 ## Segurança e acesso (server)
 
-- [ ] 7. Rate limit distribuído
+- [x] 7. Rate limit distribuído
   - `redis-throttler.storage.ts` (Lua `INCR` + `PEXPIRE`), cinco throttlers nomeados de `rate-limits.ts`, trackers (IP, usuário, IP+HMAC e-mail, IP+HMAC token, usuário+sub-conta), `trust proxy` restrito, 429 `RATE_LIMITED` com `Retry-After`, log sem dados pessoais; fail-closed (503) para `auth`/`invite` e passagem livre nas demais com Redis fora.
   - Testes (controller de teste só no ambiente de teste): cada limite estoura no valor certo; `Retry-After` presente; duas instâncias da api compartilham o contador; Redis parado → rota `auth` 503 e rota comum 200; contadores sobrevivem a reinício da api.
   - _Requisitos: FND-07.1, FND-07.2, FND-07.3, FND-07.4, FND-NF5_

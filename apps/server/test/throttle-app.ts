@@ -1,0 +1,75 @@
+/**
+ * Aplicação só de teste (tarefa 7): a api real mais um controller com uma rota por limite.
+ * O guard falso faz o papel do JwtAuthGuard (tarefa 8): é registrado antes do RateLimitGuard
+ * e grava o usuário no contexto.
+ */
+import {
+  type CanActivate,
+  Controller,
+  type ExecutionContext,
+  Get,
+  type INestApplication,
+  Injectable,
+  Module,
+  Post,
+} from '@nestjs/common';
+import { APP_GUARD, NestFactory } from '@nestjs/core';
+import { ApiModule } from '../src/app/api.module';
+import { configureApi } from '../src/app/configure-api';
+import { tenantContext } from '../src/common/tenant/tenant-context';
+import { RateLimit } from '../src/common/throttling/rate-limit.decorator';
+import { parseEnv } from '../src/config/env';
+import { REDIS, whenRedisReady } from '../src/infra/redis/redis.module';
+import { testEnv } from './test-api';
+
+@Injectable()
+class FakeAuthGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    const request = context.switchToHttp().getRequest<{ headers: Record<string, string> }>();
+    const userId = request.headers['x-test-user'];
+    if (userId) tenantContext.set({ userId });
+    return true;
+  }
+}
+
+@Module({ providers: [{ provide: APP_GUARD, useClass: FakeAuthGuard }] })
+class FakeAuthModule {}
+
+@Controller('rl-test')
+class ThrottleTestController {
+  @Get('open')
+  open() {
+    return { ok: true };
+  }
+
+  @Post('login')
+  @RateLimit('auth')
+  login() {
+    return { ok: true };
+  }
+
+  @Post('invite')
+  @RateLimit('invite')
+  invite() {
+    return { ok: true };
+  }
+
+  @Post('locations/:locationId/upload')
+  @RateLimit('upload')
+  upload() {
+    return { ok: true };
+  }
+}
+
+@Module({ imports: [FakeAuthModule, ApiModule], controllers: [ThrottleTestController] })
+class ThrottleTestModule {}
+
+export async function createThrottleApp(overrides: Record<string, string> = {}): Promise<INestApplication> {
+  const vars = testEnv(overrides);
+  Object.assign(process.env, vars);
+  const app = await NestFactory.create(ThrottleTestModule, { bufferLogs: true, bodyParser: false });
+  configureApi(app, parseEnv(vars));
+  await app.init();
+  await whenRedisReady(app.get(REDIS));
+  return app;
+}

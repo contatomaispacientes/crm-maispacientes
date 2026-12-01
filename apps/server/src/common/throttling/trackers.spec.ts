@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { trackerFor } from './trackers';
+
+const SECRET = 'segredo-de-teste-com-32-caracteres!!';
+const IP = '203.0.113.7';
+
+describe('[FND-07.1] rastreadores do rate limit', () => {
+  it('[FND-07.1] anonymous = IP; IPv6 é agrupado por /64', () => {
+    expect(trackerFor('anonymous', { ip: IP }, SECRET)).toBe(IP);
+    const a = trackerFor('anonymous', { ip: '2001:db8:1:2::1' }, SECRET);
+    const b = trackerFor('anonymous', { ip: '2001:db8:1:2:ffff::9' }, SECRET);
+    const c = trackerFor('anonymous', { ip: '2001:db8:1:3::1' }, SECRET);
+    expect(a).toBe(b);
+    expect(a).not.toBe(c);
+  });
+
+  it('[FND-07.1] authenticated = usuário; upload = usuário + sub-conta', () => {
+    expect(trackerFor('authenticated', { ip: IP, userId: 'u1' }, SECRET)).toBe('u1');
+    expect(trackerFor('upload', { ip: IP, userId: 'u1', locationId: 'l1' }, SECRET)).toBe('u1:l1');
+  });
+
+  it('[FND-07.2] auth = IP + HMAC do e-mail normalizado, sem o e-mail em claro', () => {
+    const one = trackerFor('auth', { ip: IP, body: { email: '  Dono@Clinica.com ' } }, SECRET);
+    const two = trackerFor('auth', { ip: IP, body: { email: 'dono@clinica.com' } }, SECRET);
+    expect(one).toBe(two);
+    expect(one.startsWith(`${IP}:`)).toBe(true);
+    expect(one.slice(IP.length + 1)).toMatch(/^[0-9a-f]{64}$/);
+    expect(trackerFor('auth', { ip: IP, body: { email: 'dono@clinica.com' } }, `${SECRET}x`)).not.toBe(one);
+  });
+
+  it('[FND-07.1] auth sem e-mail: IP + usuário com sessão, só IP sem sessão', () => {
+    expect(trackerFor('auth', { ip: IP, userId: 'u1', body: { code: '123456' } }, SECRET)).toBe(`${IP}:u1`);
+    expect(trackerFor('auth', { ip: IP }, SECRET)).toBe(IP);
+    // O corpo ainda não passou pelo zod: tipos inesperados não derrubam o guard.
+    for (const body of [null, 'texto', { email: ['a@b.com'] }, { email: '   ' }]) {
+      expect(trackerFor('auth', { ip: IP, body }, SECRET)).toBe(IP);
+    }
+  });
+
+  it('[FND-07.2] invite = IP + HMAC do token; sem token, só IP', () => {
+    const tracker = trackerFor('invite', { ip: IP, body: { token: 'token-super-secreto' } }, SECRET);
+    expect(tracker.slice(IP.length + 1)).toMatch(/^[0-9a-f]{64}$/);
+    expect(tracker).not.toContain('token-super-secreto');
+    expect(trackerFor('invite', { ip: IP, body: {} }, SECRET)).toBe(IP);
+  });
+});

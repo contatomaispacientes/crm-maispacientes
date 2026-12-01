@@ -13,6 +13,7 @@ export function testEnv(overrides: Record<string, string> = {}): Record<string, 
     DATABASE_URL: inject('databaseUrl'),
     DATABASE_SYSTEM_URL: inject('systemDatabaseUrl'),
     REDIS_URL: inject('redisUrl'),
+    HASH_SECRET: 'segredo-de-hmac-so-para-testes-0001',
     ...overrides,
   };
 }
