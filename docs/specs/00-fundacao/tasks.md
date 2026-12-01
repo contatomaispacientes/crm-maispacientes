@@ -97,7 +97,7 @@
 
 ## Web
 
-- [ ] 17. Scaffold do web
+- [x] 17. Scaffold do web
   - Definir a direção visual com `impeccable` (tokens, tipografia, cores) antes de codar as telas.
   - Vite + React + TS, Tailwind, shadcn/ui, React Router, TanStack Query; `lib/api.ts` (Bearer em memória, refresh com Web Locks e deduplicação, `ApiError`, `redirect` só com caminho interno); `RequireAuth`, `RequirePermission`; `AppLayout` com menu lateral responsivo (gaveta < 768 px) e `LocationSwitcher` (busca, mantém a seção, lembra a última); `states.tsx`; Sentry opcional.
   - Testes de componente: refresh transparente repete a chamada; falha no refresh → `/login?redirect=` e `redirect` externo ignorado; duas abas não disparam refresh duplo; menu e botões por papel; seletor troca `/l/A/midia` → `/l/B/midia`; estados vazio/carregando/erro com "Tentar de novo".

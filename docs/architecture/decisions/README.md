@@ -17,3 +17,4 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [011](ADR-011-dependencias-da-fundacao.md) | Dependências da fundação além da base do Financeiro | Aceito |
 | [012](ADR-012-versoes-fixadas.md) | Versões fixadas e exceções à "última estável" (TypeScript 6) | Aceito |
 | [013](ADR-013-rustfs-em-dev.md) | RustFS no lugar do MinIO como storage S3 de dev e testes | Aceito |
+| [014](ADR-014-dependencias-do-web.md) | Dependências do web além do `stack.md` | Aceito |

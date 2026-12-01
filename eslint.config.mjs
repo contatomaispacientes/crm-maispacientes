@@ -4,6 +4,7 @@
 import js from '@eslint/js';
 import { defineConfig } from 'eslint/config';
 import globals from 'globals';
+import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 const UNSAFE_SQL = 'Proibido (ADR-004): monta SQL como texto. Use $queryRaw/$executeRaw com template tag.';
@@ -68,5 +69,15 @@ export default defineConfig(
   {
     files: ['**/src/modules/scheduling/**', '**/src/modules/health/**', '**/src/prisma/**'],
     rules: { 'no-restricted-imports': 'off' },
+  },
+  // Web: navegador e regras de hooks do React.
+  {
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    languageOptions: { globals: { ...globals.browser } },
+    plugins: { 'react-hooks': reactHooks },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'error',
+    },
   },
 );

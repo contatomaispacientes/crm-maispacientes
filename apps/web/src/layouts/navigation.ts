@@ -1,0 +1,45 @@
+import type { LucideIcon } from 'lucide-react';
+import { Building2, Images, ScrollText, Settings2, Users } from 'lucide-react';
+import type { Permission } from '@crmsociais/shared';
+
+export interface LocationSection {
+  segment: string;
+  label: string;
+  icon: LucideIcon;
+  permission: Permission;
+}
+
+/** Seções dentro de uma sub-conta: `/l/:locationId/<segment>`. */
+export const LOCATION_SECTIONS: readonly LocationSection[] = [
+  { segment: 'midia', label: 'Mídia', icon: Images, permission: 'MEDIA_VIEW' },
+  { segment: 'configuracoes', label: 'Configurações', icon: Settings2, permission: 'LOCATION_VIEW' },
+];
+
+export const DEFAULT_LOCATION_SECTION = 'midia';
+
+export interface AgencyItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  permission: Permission;
+}
+
+export const AGENCY_ITEMS: readonly AgencyItem[] = [
+  { to: '/agencia/sub-contas', label: 'Sub-contas', icon: Building2, permission: 'LOCATIONS_MANAGE' },
+  { to: '/agencia/usuarios', label: 'Usuários', icon: Users, permission: 'USERS_MANAGE' },
+  { to: '/agencia/auditoria', label: 'Auditoria', icon: ScrollText, permission: 'AUDIT_VIEW' },
+];
+
+export function locationPath(locationId: string, segment = DEFAULT_LOCATION_SECTION): string {
+  return `/l/${encodeURIComponent(locationId)}/${segment}`;
+}
+
+/**
+ * Destino ao trocar de sub-conta (FND-11.3): mantém a seção (`/l/A/midia` → `/l/B/midia`). O que
+ * vem depois da seção (um asset, filtros da busca) é da sub-conta anterior e fica para trás.
+ */
+export function switchLocationPath(currentPathname: string, nextLocationId: string): string {
+  const segment = /^\/l\/[^/]+\/([^/?#]+)/.exec(currentPathname)?.[1];
+  const known = LOCATION_SECTIONS.some((section) => section.segment === segment);
+  return locationPath(nextLocationId, known ? segment : DEFAULT_LOCATION_SECTION);
+}

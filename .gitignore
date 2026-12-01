@@ -21,6 +21,10 @@ apps/server/src/generated/
 # Grafo do graphify (regenerado localmente)
 graphify-out/
 
+# Capturas de revisão visual (impeccable)
+**/.impeccable/review/
+**/.impeccable/*.cache.json
+
 # Sistema e editores
 .DS_Store
 Thumbs.db
