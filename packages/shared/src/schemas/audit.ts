@@ -1,6 +1,35 @@
 import { z } from '../zod.js';
 import { paginationShape, UuidSchema } from './common.js';
 
+/** O que a auditoria registra (design, Regra 11). */
+export const AUDIT_ACTIONS = [
+  'auth.login',
+  'auth.login_failed',
+  'auth.logout',
+  'auth.refresh_reuse',
+  'auth.totp_enabled',
+  'auth.totp_disabled',
+  'auth.totp_reset',
+  'location.created',
+  'location.updated',
+  'location.archived',
+  'location.unarchived',
+  'user.invited',
+  'user.invite_resent',
+  'user.invite_accepted',
+  'user.updated',
+  'user.deactivated',
+  'user.activated',
+  'member.upserted',
+  'member.removed',
+  'asset.uploaded',
+  'asset.deleted',
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+/** Os dias do filtro de período são os de São Paulo, o fuso da agência (FND-10.2). */
+export const AUDIT_TIMEZONE = 'America/Sao_Paulo';
+
 /** Ações no formato `entidade.ação` (ex.: `auth.login`, `user.role_changed`). */
 export const AuditActionSchema = z
   .string()
@@ -22,3 +51,16 @@ export const AuditQuerySchema = z
     path: ['to'],
   });
 export type AuditQuery = z.infer<typeof AuditQuerySchema>;
+
+export interface AuditLogDto {
+  id: string;
+  action: string;
+  entity: string;
+  entityId: string | null;
+  locationId: string | null;
+  userId: string | null;
+  /** `null` em ação do sistema. */
+  userName: string | null;
+  data: unknown;
+  createdAt: string;
+}

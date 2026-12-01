@@ -1,10 +1,12 @@
 import type { TotpLoginInput, TotpSetupResponse } from '@crmsociais/shared';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { toDataURL } from 'qrcode';
 import { unauthorized } from '../../common/auth/auth.errors';
 import { SecretCipher } from '../../common/security/secret-cipher';
+import { tenantContext } from '../../common/tenant/tenant-context';
 import type { User } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
+import { AuditService } from '../audit/audit.service';
 import {
   totpAlreadyEnabled,
   totpInvalid,
@@ -20,13 +22,12 @@ import { newTotpSecret, otpauthUrl, verifyTotp } from './totp';
 /** Verificação em duas etapas por app autenticador (FND-03). */
 @Injectable()
 export class TotpService {
-  private readonly logger = new Logger(TotpService.name);
-
   constructor(
     private readonly prisma: AppPrismaService,
     private readonly cipher: SecretCipher,
     private readonly lockout: LockoutService,
     private readonly challenges: TotpChallengeService,
+    private readonly audit: AuditService,
   ) {}
 
   /** Segredo novo, ainda pendente: refazer troca o pendente. Só passa a valer no `confirm`. */
@@ -46,19 +47,17 @@ export class TotpService {
 
   /** Ativa com o primeiro código do segredo pendente (FND-03.1). */
   async confirm(userId: string, code: string): Promise<User> {
-    const user = await this.withUserLock(userId, async (tx, current) => {
+    return this.withUserLock(userId, async (tx, current) => {
       if (current.totpEnabledAt) throw totpAlreadyEnabled();
       if (!current.totpSecret) throw totpSetupMissing();
       const step = await this.checkCode(tx, current, code);
       if (step === null) return null;
+      await this.audit.record({ action: 'auth.totp_enabled', entity: 'user', entityId: userId }, tx);
       return tx.user.update({
         where: { id: userId },
         data: { totpEnabledAt: new Date(), totpLastStep: step },
       });
     });
-    // A linha em audit_logs entra com o AuditService (tarefa 10).
-    this.logger.log({ msg: 'auth.totp_enabled', userId });
-    return user;
   }
 
   /** Só MEMBER desativa, e com um código válido (FND-03.1, FND-03.3). */
@@ -68,21 +67,39 @@ export class TotpService {
       if (requiresTotp(current.agencyRole)) throw totpRequiredForRole();
       if (!current.totpEnabledAt) throw totpNotEnabled();
       if ((await this.checkCode(tx, current, code)) === null) return null;
+      await this.audit.record({ action: 'auth.totp_disabled', entity: 'user', entityId: userId }, tx);
       return tx.user.update({
         where: { id: userId },
         data: { totpSecret: null, totpEnabledAt: null, totpLastStep: null },
       });
     });
-    this.logger.log({ msg: 'auth.totp_disabled', userId });
   }
 
   /** Segunda etapa do login (FND-03.2). Devolve o usuário para o AuthService abrir a sessão. */
   async completeLogin({ challengeToken, code }: TotpLoginInput): Promise<User> {
     const { userId, jti } = await this.challenges.read(challengeToken);
+    // Rota pública: a agência entra no contexto antes da transação, para a auditoria passar no RLS.
+    const owner = await this.prisma.db.user.findUnique({
+      where: { id: userId },
+      select: { agencyId: true },
+    });
+    if (!owner) throw unauthorized();
+    tenantContext.set({ userId, agencyId: owner.agencyId });
     const user = await this.withUserLock(userId, async (tx, current) => {
       if (!current.totpEnabledAt) throw unauthorized();
       const step = await this.checkCode(tx, current, code);
-      if (step === null) return null;
+      if (step === null) {
+        await this.audit.record(
+          {
+            action: 'auth.login_failed',
+            entity: 'user',
+            entityId: userId,
+            data: { reason: 'WRONG_TOTP_CODE' },
+          },
+          tx,
+        );
+        return null;
+      }
       await this.lockout.reset(current.email, tx);
       return tx.user.update({ where: { id: userId }, data: { totpLastStep: step } });
     });

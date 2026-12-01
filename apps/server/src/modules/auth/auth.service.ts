@@ -14,10 +14,12 @@ import type { AccessTokenPayload } from '../../common/auth/access-token';
 import { unauthorized } from '../../common/auth/auth.errors';
 import { hmacHex } from '../../common/security/hmac';
 import { hashPassword, verifyPassword } from '../../common/security/password-hasher';
+import { tenantContext } from '../../common/tenant/tenant-context';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import type { User } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
+import { AuditService } from '../audit/audit.service';
 import { invalidCredentials } from './auth.errors';
 import { LockoutService } from './lockout.service';
 import { REFRESH_TTL_MS } from './refresh-cookie';
@@ -43,6 +45,7 @@ export class AuthService implements OnModuleInit {
     private readonly jwt: JwtService,
     private readonly lockout: LockoutService,
     private readonly challenges: TotpChallengeService,
+    private readonly audit: AuditService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -63,6 +66,7 @@ export class AuthService implements OnModuleInit {
     );
     if (!user?.passwordHash || !passwordOk || !user.active) {
       await this.lockout.registerFailure(email);
+      await this.recordLoginFailure(user, passwordOk);
       throw invalidCredentials();
     }
 
@@ -75,7 +79,20 @@ export class AuthService implements OnModuleInit {
     if (requiresTotp(user.agencyRole)) {
       return { step: 'TOTP_SETUP', accessToken: await this.signAccess(user, 'totp_setup') };
     }
-    return this.openSession(user);
+    return this.completeLogin(user);
+  }
+
+  /** O login terminou, com ou sem a etapa do código: abre a sessão e registra (FND-10.1). */
+  async completeLogin(user: User): Promise<IssuedSession> {
+    const session = await this.openSession(user);
+    this.actAs(user);
+    await this.audit.record({
+      action: 'auth.login',
+      entity: 'user',
+      entityId: user.id,
+      data: { twoFactor: user.totpEnabledAt !== null },
+    });
+    return session;
   }
 
   /** Sessão completa: access de 15 min e um refresh novo (FND-02.1). */
@@ -94,9 +111,11 @@ export class AuthService implements OnModuleInit {
     const tokenHash = this.hashToken(token);
     const owner = await this.prisma.db.refreshToken.findUnique({
       where: { tokenHash },
-      select: { userId: true },
+      select: { userId: true, user: { select: { agencyId: true } } },
     });
     if (!owner) throw unauthorized();
+    // Antes de abrir a transação: é a agência que o RLS confere na linha de auditoria.
+    this.actAs({ id: owner.userId, agencyId: owner.user.agencyId });
 
     // Recusas devolvem `null` em vez de lançar: a revogação precisa ser confirmada no banco.
     const rotated = await this.prisma.tenantTransaction(async (tx) => {
@@ -107,7 +126,10 @@ export class AuthService implements OnModuleInit {
       if (!record) return null;
       if (record.revokedAt) {
         await this.revokeAll(tx, record.userId);
-        // A linha em audit_logs entra com o AuditService (tarefa 10).
+        await this.audit.record(
+          { action: 'auth.refresh_reuse', entity: 'user', entityId: record.userId },
+          tx,
+        );
         this.logger.warn({ msg: 'auth.refresh_reuse', userId: record.userId });
         return null;
       }
@@ -128,8 +150,14 @@ export class AuthService implements OnModuleInit {
     return { accessToken: await this.signAccess(rotated.user), refreshToken: rotated.refreshToken };
   }
 
-  /** FND-02.7: revoga só o refresh atual, e só se for do próprio usuário. */
+  /** FND-02.7. Só em requisição autenticada: o contexto já diz quem é. */
   async logout(userId: string, token: string | undefined): Promise<void> {
+    await this.revokeRefresh(userId, token);
+    await this.audit.record({ action: 'auth.logout', entity: 'user', entityId: userId });
+  }
+
+  /** Revoga só o refresh dado, e só se for do próprio usuário. */
+  async revokeRefresh(userId: string, token: string | undefined): Promise<void> {
     if (!token) return;
     await this.prisma.db.refreshToken.updateMany({
       where: { tokenHash: this.hashToken(token), userId, revokedAt: null },
@@ -146,6 +174,27 @@ export class AuthService implements OnModuleInit {
       totpEnabled: user.totpEnabledAt !== null,
       totpRequired: requiresTotp(user.agencyRole),
     };
+  }
+
+  /** Uma linha só para conta que existe: sem ela não há agência a quem atribuir (FND-10.1). */
+  private async recordLoginFailure(user: User | null, passwordOk: boolean): Promise<void> {
+    if (!user) {
+      this.logger.warn({ msg: 'auth.login_failed', reason: 'UNKNOWN_EMAIL' });
+      return;
+    }
+    this.actAs(user);
+    const reason = !user.passwordHash ? 'INVITE_PENDING' : !passwordOk ? 'WRONG_PASSWORD' : 'INACTIVE';
+    await this.audit.record({
+      action: 'auth.login_failed',
+      entity: 'user',
+      entityId: user.id,
+      data: { reason },
+    });
+  }
+
+  /** Rota pública: o contexto passa a ser o da conta em questão, para o RLS e a auditoria. */
+  private actAs({ id, agencyId }: Pick<User, 'id' | 'agencyId'>): void {
+    tenantContext.set({ userId: id, agencyId });
   }
 
   private signAccess(user: User, scope: TokenScope = 'full'): Promise<string> {

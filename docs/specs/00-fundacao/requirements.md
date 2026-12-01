@@ -121,7 +121,7 @@ Base técnica de todo o produto: monorepo, processos api/worker/scheduler, tenan
 
 ### FND-10 — Auditoria
 
-- FND-10.1 — O sistema DEVE registrar: login com sucesso e falha, logout, reuso de refresh, ativação e redefinição de 2 etapas, criação/alteração/arquivamento de sub-contas, convites, mudanças de papel e vínculo, ativação/desativação de usuários, upload e exclusão de mídia.
+- FND-10.1 — O sistema DEVE registrar: login com sucesso e falha, logout, reuso de refresh, ativação e redefinição de 2 etapas, criação/alteração/arquivamento de sub-contas, convites, mudanças de papel e vínculo, ativação/desativação de usuários, upload e exclusão de mídia. Falha de login com e-mail que não tem conta NÃO entra na auditoria (não há agência a quem atribuir): vai só para o log da aplicação, sem o e-mail.
 - FND-10.2 — OWNER/ADMIN DEVEM poder consultar a auditoria filtrando por sub-conta, usuário, ação e período.
 - FND-10.3 — Os registros NÃO DEVEM conter senhas, tokens, segredos TOTP nem IP em claro.
 
@@ -186,3 +186,4 @@ Base técnica de todo o produto: monorepo, processos api/worker/scheduler, tenan
 | 30/11/2026 | FND-01.5: em produção o seed cria só a agência e o OWNER (usuários de exemplo teriam login conhecido na internet), aprovado por Gabriel durante a tarefa 6. |
 | 01/12/2026 | Nova pergunta em aberto sobre o limite do `refresh` (risco visto na tarefa 8). Nenhum requisito mudou. |
 | 01/12/2026 | Tarefa 9: criado o FND-03.7. Sem ele, quem tivesse a senha tentaria códigos TOTP freado só pelo limite por IP (com 100 IPs, invasão quase certa em um dia). A regra existia no Financeiro e se perdeu no porte. Aprovado pelo dono. |
+| 01/12/2026 | Tarefa 10: FND-10.1 passa a dizer que falha de login com e-mail sem conta fica só no log da aplicação (toda linha de `audit_logs` tem agência). Aprovado pelo dono. |

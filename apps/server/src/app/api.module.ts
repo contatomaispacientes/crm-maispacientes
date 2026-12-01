@@ -3,6 +3,7 @@ import { AccessModule } from '../common/auth/access.module';
 import { IdentityModule } from '../common/auth/identity.module';
 import { NotFoundFallback } from '../common/http/not-found.fallback';
 import { ThrottlingModule } from '../common/throttling/throttling.module';
+import { AuditModule } from '../modules/audit/audit.module';
 import { AuthModule } from '../modules/auth/auth.module';
 import { HealthModule } from '../modules/health/health.module';
 import { CoreModule } from './core.module';
@@ -12,7 +13,15 @@ import { CoreModule } from './core.module';
  * ordem em que os guards globais rodam: identificar, limitar, recusar quem não tem sessão.
  */
 @Module({
-  imports: [CoreModule, IdentityModule, ThrottlingModule, AccessModule, AuthModule, HealthModule],
+  imports: [
+    CoreModule,
+    IdentityModule,
+    ThrottlingModule,
+    AccessModule,
+    AuditModule,
+    AuthModule,
+    HealthModule,
+  ],
   providers: [NotFoundFallback],
 })
 export class ApiModule {}

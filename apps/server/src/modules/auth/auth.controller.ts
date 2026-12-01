@@ -56,7 +56,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<SessionResponse> {
     const user = await this.totp.completeLogin(body);
-    return startSession(res, await this.auth.openSession(user));
+    return startSession(res, await this.auth.completeLogin(user));
   }
 
   /** Pública porque o access já pode ter expirado: quem autentica é o cookie. */
@@ -122,8 +122,11 @@ export class AuthController {
   ): Promise<SessionResponse> {
     const user = await this.totp.confirm(auth.sub, body.code);
     // A sessão que ativou (se havia uma) dá lugar à nova.
-    await this.auth.logout(auth.sub, readRefreshCookie(req));
-    return startSession(res, await this.auth.openSession(user));
+    await this.auth.revokeRefresh(auth.sub, readRefreshCookie(req));
+    // No escopo de configuração é aqui que o login termina; quem já estava dentro só renova a sessão.
+    const session =
+      auth.scope === 'totp_setup' ? await this.auth.completeLogin(user) : await this.auth.openSession(user);
+    return startSession(res, session);
   }
 
   @RateLimit('auth')

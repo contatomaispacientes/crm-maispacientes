@@ -1,4 +1,4 @@
-import type { AgencyRole } from '@crmsociais/shared';
+import type { AgencyRole, LocationRole } from '@crmsociais/shared';
 import { ClsServiceManager } from 'nestjs-cls';
 
 /**
@@ -14,9 +14,13 @@ export interface TenantContext {
   userId?: string;
   /** Só em requisição autenticada; o RLS não usa. */
   agencyRole?: AgencyRole;
+  /** Papel efetivo na sub-conta da URL (LocationGuard, tarefa 13). */
+  locationRole?: LocationRole;
+  /** IP de quem chama. Só a auditoria usa, e grava o HMAC (FND-10.3). */
+  ip?: string;
 }
 
-const KEYS = ['agencyId', 'locationId', 'userId', 'agencyRole'] as const;
+const KEYS = ['agencyId', 'locationId', 'userId', 'agencyRole', 'locationRole', 'ip'] as const;
 
 export const tenantContext = {
   /** Tenant atual; vazio fora de requisição/job (o RLS então não deixa passar nenhuma linha). */

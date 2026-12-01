@@ -59,7 +59,7 @@
   - Testes: vetores da RFC 6238; cifra/decifra e adulteração detectada; login com TOTP em dois passos; código reusado → `TOTP_INVALID`; `challengeToken` reusado → 401; OWNER sem TOTP recebe escopo setup e qualquer outra rota → 403 `TOTP_SETUP_REQUIRED`; confirm entrega sessão completa; OWNER/ADMIN não desativam (`TOTP_REQUIRED_FOR_ROLE`).
   - _Requisitos: FND-03.1, FND-03.2, FND-03.3, FND-03.4, FND-03.5, FND-03.7, FND-NF3_
 
-- [ ] 10. Permissões e auditoria
+- [x] 10. Permissões e auditoria
   - `PermissionsGuard` + `@Requires()` lendo `permissions.ts`; `AuditService.record()` com `redactForAudit`, IP em HMAC, agência/sub-conta/usuário do contexto; eventos de auth já existentes passam a ser gravados; `GET /audit-logs` com filtros (sub-conta, usuário, ação, período no fuso de São Paulo, datas inclusivas).
   - Testes: 403 `FORBIDDEN` para cada papel sem a permissão em uma rota representativa de cada permissão; auditoria de login/falha/logout/reuso/TOTP; `data` nunca contém senha, token, segredo ou código; filtros da consulta.
   - _Requisitos: FND-05.6, FND-05.7, FND-10.1 (auth), FND-10.2, FND-10.3_

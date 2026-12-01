@@ -14,6 +14,8 @@ export class AuthIdentityGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    // O IP vale para toda requisição, com ou sem sessão: a auditoria do login precisa dele.
+    tenantContext.set({ ip: request.ip });
     const auth = await this.verify(request.headers.authorization);
     if (auth) {
       request.auth = auth;
