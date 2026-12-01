@@ -2,12 +2,18 @@ import { Inject, Injectable } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { REDIS, whenRedisReady } from '../../infra/redis/redis.module';
 import { SystemPrismaService } from '../../prisma/system-prisma.service';
+import { HEARTBEAT_KEY, HEARTBEAT_MAX_AGE_MS } from '../scheduling/scheduler-keys';
 
 export type CheckResult = 'ok' | 'error';
 
 export interface HealthReport {
   status: 'ok' | 'degraded';
   checks: { database: CheckResult; redis: CheckResult };
+}
+
+export interface SchedulerReport {
+  status: 'ok' | 'degraded';
+  lastHeartbeatAt: string | null;
 }
 
 const CHECK_TIMEOUT_MS = 2_000;
@@ -32,6 +38,21 @@ export class HealthService {
     private readonly system: SystemPrismaService,
     @Inject(REDIS) private readonly redis: Redis,
   ) {}
+
+  /** FND-12.2: sem heartbeat, ilegível ou com mais de 2 min (ou Redis fora) é falha. */
+  async checkScheduler(): Promise<SchedulerReport> {
+    let heartbeat: string | null = null;
+    await probe(async () => {
+      await whenRedisReady(this.redis);
+      heartbeat = await this.redis.get(HEARTBEAT_KEY);
+    });
+    const at = Date.parse(heartbeat ?? '');
+    if (Number.isNaN(at)) return { status: 'degraded', lastHeartbeatAt: null };
+    return {
+      status: Date.now() - at <= HEARTBEAT_MAX_AGE_MS ? 'ok' : 'degraded',
+      lastHeartbeatAt: new Date(at).toISOString(),
+    };
+  }
 
   async check(): Promise<HealthReport> {
     const [database, redis] = await Promise.all([

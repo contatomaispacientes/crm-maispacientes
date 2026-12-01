@@ -23,6 +23,7 @@ const DESIGN_PUBLIC_ROUTES = [
 /** As da lista que já existem. Cada tarefa que criar uma das outras a acrescenta aqui. */
 const IMPLEMENTED_PUBLIC_ROUTES = [
   'GET /health',
+  'GET /health/scheduler',
   'POST /auth/login',
   'POST /auth/login/totp',
   'POST /auth/refresh',

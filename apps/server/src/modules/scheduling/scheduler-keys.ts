@@ -1,0 +1,12 @@
+/** Chaves do scheduler no Redis (design, Regra 9). O `/health/scheduler` lê o heartbeat. */
+export const LOCK_KEY = 'scheduler:lock';
+export const HEARTBEAT_KEY = 'scheduler:heartbeat';
+export const cleanupDoneKey = (day: string) => `scheduler:cleanup:${day}`;
+
+export const LOCK_TTL_MS = 60_000;
+/** Com a trava: renova e grava o heartbeat (FND-12.3 pede no máximo 30 s). */
+export const HEARTBEAT_INTERVAL_MS = 15_000;
+/** Sem a trava: tenta de novo. */
+export const STANDBY_INTERVAL_MS = 30_000;
+/** Heartbeat mais velho que isso derruba o health (FND-12.2). */
+export const HEARTBEAT_MAX_AGE_MS = 120_000;

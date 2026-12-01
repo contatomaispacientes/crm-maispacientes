@@ -18,4 +18,13 @@ export class HealthController {
     res.status(report.status === 'ok' ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
     return report;
   }
+
+  @Public()
+  @Get('scheduler')
+  @ApiOperation({ summary: 'Último ciclo do scheduler' })
+  async scheduler(@Res({ passthrough: true }) res: Response) {
+    const report = await this.health.checkScheduler();
+    res.status(report.status === 'ok' ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
+    return report;
+  }
 }

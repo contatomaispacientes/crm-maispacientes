@@ -85,7 +85,7 @@
   - Testes: MIME fora da lista e tamanho acima do limite → 422; upload real no RustFS + `complete` → `READY`; tamanho ou tipo divergente → `MEDIA_UPLOAD_MISMATCH` e objeto apagado; `complete` repetido devolve o mesmo asset; envio com tamanho diferente do assinado é recusado pelo storage; exclusão remove linha e objeto; asset da sub-conta B → 404.
   - _Requisitos: FND-09.1, FND-09.2, FND-09.3, FND-09.4, FND-09.6, FND-08.2, FND-10.1 (mídia)_
 
-- [ ] 15. Scheduler
+- [x] 15. Scheduler
   - Trava `scheduler:lock` (NX, PX 60 s) e heartbeat a cada 15 s; segunda instância fica em espera; `GET /health/scheduler` (503 se > 120 s); limpeza diária às 04:00 (America/Sao_Paulo) com o cliente de sistema enfileirando `delete-object` por asset `PENDING` > 24 h.
   - Testes: com duas instâncias, só uma faz heartbeat e a outra assume quando a primeira para; health 503 sem heartbeat; limpeza remove só pendentes antigos e respeita o tenant no worker.
   - _Requisitos: FND-12.2, FND-12.3, FND-09.5, FND-06.6_
