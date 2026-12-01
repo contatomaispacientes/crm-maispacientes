@@ -4,6 +4,7 @@
  * no contexto o usuário que o teste escolher, sem precisar de token.
  */
 import {
+  Body,
   type CanActivate,
   Controller,
   type ExecutionContext,
@@ -37,6 +38,7 @@ class FakeAuthGuard implements CanActivate {
 @Module({ providers: [{ provide: APP_GUARD, useClass: FakeAuthGuard }] })
 class FakeAuthModule {}
 
+// As rotas que recebem corpo declaram `@Body`, como as reais: sem isso a api o recusaria (FND-08.1).
 @Public()
 @Controller('rl-test')
 class ThrottleTestController {
@@ -47,13 +49,13 @@ class ThrottleTestController {
 
   @Post('login')
   @RateLimit('auth')
-  login() {
+  login(@Body() _body: unknown) {
     return { ok: true };
   }
 
   @Post('invite')
   @RateLimit('invite')
-  invite() {
+  invite(@Body() _body: unknown) {
     return { ok: true };
   }
 

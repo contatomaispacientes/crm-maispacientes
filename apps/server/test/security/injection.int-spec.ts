@@ -66,16 +66,18 @@ interface Send {
   cookie?: string;
 }
 
+const ownerToken = () =>
+  new JwtService().sign(
+    { sub: ownerId, agencyId: ids.agencyA, agencyRole: 'OWNER', scope: 'full' },
+    { secret: TEST_JWT_SECRET, expiresIn: 900 },
+  );
+
 async function send(method: Method, path: string, { body, query, anonymous, cookie }: Send = {}) {
   // Os limites de requisição têm suíte própria: aqui eles não podem esconder a resposta.
   await redis.flushdb();
   const req = request(app.getHttpServer())[method](`/api/v1${path}`);
   if (!anonymous) {
-    const token = new JwtService().sign(
-      { sub: ownerId, agencyId: ids.agencyA, agencyRole: 'OWNER', scope: 'full' },
-      { secret: TEST_JWT_SECRET, expiresIn: 900 },
-    );
-    void req.set('Authorization', `Bearer ${token}`);
+    void req.set('Authorization', `Bearer ${ownerToken()}`);
   }
   if (cookie) void req.set('Cookie', cookie);
   if (query) void req.query(query);
@@ -536,6 +538,70 @@ describe('[FND-08.4] texto livre é gravado como foi digitado', () => {
       const id = (res.body as { assetId: string }).assetId;
       expect((await db.asset.findUniqueOrThrow({ where: { id } })).fileName).toBe(fileName);
       await db.asset.delete({ where: { id } });
+    }
+  });
+});
+
+describe('[FND-08.1] rota que não declara query ou corpo', () => {
+  /** A rota com todos os ids válidos: a única coisa errada no pedido é a sobra. */
+  const urlOf = (path: string) => {
+    const values: Record<string, string> = {
+      locationId: ids.locationA1,
+      assetId: ids.assetA1,
+      userId: memberId,
+      id: memberId,
+    };
+    return path.replace(/:([^/]+)/g, (_match, name: string) => values[name]!);
+  };
+  const without = (input: 'query' | 'body') =>
+    listRoutes(app)
+      .filter((route) => !route.inputs.includes(input))
+      .map((route) => ({
+        name: `${route.method} ${route.path}`,
+        method: route.method.toLowerCase() as Method,
+        url: urlOf(route.path),
+      }));
+
+  it('[FND-08.1] recusa qualquer query', async () => {
+    const routes = without('query');
+    expect(routes.length).toBeGreaterThan(0);
+    for (const { name, method, url } of routes) {
+      for (const query of ['extra=1', '__proto__=1', "search=' OR 1=1 --"]) {
+        const res = await send(method, `${url}?${query}`);
+        expectRefused(res, `${name} ?${query}`, [], query.split('=')[0]);
+      }
+    }
+  });
+
+  it('[FND-08.1] recusa qualquer corpo com conteúdo', async () => {
+    const routes = without('body');
+    expect(routes.length).toBeGreaterThan(0);
+    for (const { name, method, url } of routes) {
+      for (const [field, body] of [
+        ['extra', '{"extra":1}'],
+        ['__proto__', '{"__proto__":{"agencyRole":"OWNER"}}'],
+        ['', '["a"]'],
+        ['', '[]'],
+      ] as const) {
+        expectRefused(await send(method, url, { body }), `${name} ${body}`, [], field);
+      }
+    }
+  });
+
+  it('[FND-08.1] recusa corpo que não é JSON', async () => {
+    await redis.flushdb();
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/auth/logout')
+      .set('Authorization', `Bearer ${ownerToken()}`)
+      .set('Content-Type', 'text/plain')
+      .send("' OR 1=1 --");
+    expectRefused(res, 'text/plain');
+  });
+
+  it('[FND-08.1] corpo vazio (`{}`) é o mesmo que corpo nenhum', async () => {
+    for (const action of ['archive', 'unarchive']) {
+      const res = await send('post', `/locations/${ids.locationA1}/${action}`, { body: {} });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
     }
   });
 });

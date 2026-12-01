@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { AccessModule } from '../common/auth/access.module';
 import { IdentityModule } from '../common/auth/identity.module';
 import { NotFoundFallback } from '../common/http/not-found.fallback';
+import { UndeclaredInputInterceptor } from '../common/http/undeclared-input.interceptor';
 import { ThrottlingModule } from '../common/throttling/throttling.module';
 import { AuditModule } from '../modules/audit/audit.module';
 import { AuthModule } from '../modules/auth/auth.module';
@@ -28,6 +30,6 @@ import { CoreModule } from './core.module';
     TenancyModule,
     UsersModule,
   ],
-  providers: [NotFoundFallback],
+  providers: [NotFoundFallback, { provide: APP_INTERCEPTOR, useClass: UndeclaredInputInterceptor }],
 })
 export class ApiModule {}
