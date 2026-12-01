@@ -45,6 +45,28 @@ export interface SessionResponse {
   user: AuthUser;
 }
 
+/** Senha certa, falta o código: o `challengeToken` vale 5 min (FND-03.2). */
+export interface TotpStepResponse {
+  step: 'TOTP';
+  challengeToken: string;
+}
+
+/** OWNER ou ADMIN sem 2 etapas: o token só serve para configurá-las (FND-03.3). */
+export interface TotpSetupStepResponse {
+  step: 'TOTP_SETUP';
+  accessToken: string;
+}
+
+export type LoginResponse = SessionResponse | TotpStepResponse | TotpSetupStepResponse;
+
+export interface TotpSetupResponse {
+  /** Para quem não consegue ler o QR code e vai digitar no app. */
+  secret: string;
+  otpauthUrl: string;
+  /** PNG do QR code como data URL. */
+  qrDataUrl: string;
+}
+
 export interface RefreshResponse {
   accessToken: string;
 }

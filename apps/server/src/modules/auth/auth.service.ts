@@ -1,5 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import type { AuthUser, LoginInput, MeResponse, SessionResponse } from '@crmsociais/shared';
+import type {
+  AuthUser,
+  LoginInput,
+  MeResponse,
+  SessionResponse,
+  TokenScope,
+  TotpSetupStepResponse,
+  TotpStepResponse,
+} from '@crmsociais/shared';
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type { AccessTokenPayload } from '../../common/auth/access-token';
@@ -13,6 +21,8 @@ import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service
 import { invalidCredentials } from './auth.errors';
 import { LockoutService } from './lockout.service';
 import { REFRESH_TTL_MS } from './refresh-cookie';
+import { requiresTotp } from './role-rules';
+import { TotpChallengeService } from './totp-challenge.service';
 
 export interface IssuedSession extends SessionResponse {
   refreshToken: string;
@@ -32,6 +42,7 @@ export class AuthService implements OnModuleInit {
     private readonly prisma: AppPrismaService,
     private readonly jwt: JwtService,
     private readonly lockout: LockoutService,
+    private readonly challenges: TotpChallengeService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -39,7 +50,11 @@ export class AuthService implements OnModuleInit {
     this.dummyHash = await hashPassword(randomBytes(32).toString('base64url'));
   }
 
-  async login({ email, password }: LoginInput): Promise<IssuedSession> {
+  /** Primeira etapa. A senha certa abre a sessão, a etapa do código ou a configuração (FND-03). */
+  async login({
+    email,
+    password,
+  }: LoginInput): Promise<IssuedSession | TotpStepResponse | TotpSetupStepResponse> {
     await this.lockout.assertNotLocked(email);
     const user = await this.prisma.db.user.findUnique({ where: { email } });
     // Sempre há um argon2id a conferir, mesmo sem conta ou com convite pendente.
@@ -51,7 +66,20 @@ export class AuthService implements OnModuleInit {
       throw invalidCredentials();
     }
 
+    // Com 2 etapas o login ainda não acabou: o contador só zera depois do código (FND-03.7).
+    if (user.totpEnabledAt) {
+      return { step: 'TOTP', challengeToken: await this.challenges.issue(user.id) };
+    }
     await this.lockout.reset(email);
+    // Sem refresh: quem precisa das 2 etapas e não tem só consegue configurá-las (FND-03.3).
+    if (requiresTotp(user.agencyRole)) {
+      return { step: 'TOTP_SETUP', accessToken: await this.signAccess(user, 'totp_setup') };
+    }
+    return this.openSession(user);
+  }
+
+  /** Sessão completa: access de 15 min e um refresh novo (FND-02.1). */
+  async openSession(user: User): Promise<IssuedSession> {
     await this.prisma.db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     return {
       accessToken: await this.signAccess(user),
@@ -85,7 +113,9 @@ export class AuthService implements OnModuleInit {
       }
       const now = Date.now();
       const idle = record.lastUsedAt.getTime() < now - REFRESH_TTL_MS;
-      if (record.expiresAt.getTime() <= now || idle || !record.user.active) return null;
+      // Sem as 2 etapas que o papel exige, não há sessão completa para renovar (FND-03.3).
+      const missingTotp = requiresTotp(record.user.agencyRole) && !record.user.totpEnabledAt;
+      if (record.expiresAt.getTime() <= now || idle || !record.user.active || missingTotp) return null;
 
       await tx.refreshToken.update({
         where: { id: record.id },
@@ -114,16 +144,16 @@ export class AuthService implements OnModuleInit {
       user: toAuthUser(user),
       agencyRole: user.agencyRole,
       totpEnabled: user.totpEnabledAt !== null,
-      totpRequired: user.agencyRole !== 'MEMBER',
+      totpRequired: requiresTotp(user.agencyRole),
     };
   }
 
-  private signAccess(user: User): Promise<string> {
+  private signAccess(user: User, scope: TokenScope = 'full'): Promise<string> {
     const payload: AccessTokenPayload = {
       sub: user.id,
       agencyId: user.agencyId,
       agencyRole: user.agencyRole,
-      scope: 'full',
+      scope,
     };
     return this.jwt.signAsync(payload);
   }

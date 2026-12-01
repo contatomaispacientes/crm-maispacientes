@@ -297,12 +297,15 @@ describe('[FND-02.3] POST /auth/refresh', () => {
   });
 
   it('[FND-02.3] o access novo reflete o papel atual do usuário', async () => {
-    const user = await createUser({ agencyRole: 'ADMIN' });
+    const user = await createUser();
     const { cookie } = await session(user.email);
-    await db.user.update({ where: { id: user.id }, data: { agencyRole: 'MEMBER' } });
+    await db.user.update({
+      where: { id: user.id },
+      data: { agencyRole: 'ADMIN', totpEnabledAt: new Date() },
+    });
 
     const res = await refresh(cookie);
-    expect(new JwtService().decode(res.body.accessToken)).toMatchObject({ agencyRole: 'MEMBER' });
+    expect(new JwtService().decode(res.body.accessToken)).toMatchObject({ agencyRole: 'ADMIN' });
   });
 
   it.each([
@@ -404,7 +407,8 @@ describe('[FND-02.6] GET /auth/me', () => {
     ['MEMBER', false],
   ] as const)('[FND-02.6] devolve o usuário autenticado (%s)', async (agencyRole, totpRequired) => {
     const user = await createUser({ agencyRole });
-    const { accessToken } = await session(user.email);
+    // OWNER e ADMIN sem 2 etapas recebem o token de configuração, que também abre o /me.
+    const accessToken = (await login(user.email)).body.accessToken as string;
 
     const res = await me(accessToken);
 

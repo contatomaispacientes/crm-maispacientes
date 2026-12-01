@@ -54,10 +54,10 @@
   - Testes: login ok; senha errada, inativo e convite pendente → mesmo 401 `INVALID_CREDENTIALS`; lockout persiste e responde `ACCOUNT_LOCKED`; refresh rotaciona; reuso revoga tudo; logout revoga e limpa cookie; atributos do cookie; **rotas `@Public()` registradas = lista fechada do design**.
   - _Requisitos: FND-02.1, FND-02.2, FND-02.3, FND-02.4, FND-02.5, FND-02.6, FND-02.7, FND-NF2, FND-NF4 (cookies), FND-NF5_
 
-- [ ] 9. Verificação em duas etapas
+- [x] 9. Verificação em duas etapas
   - Porte do TOTP do Financeiro (`totp.ts`, RFC 6238, janela ±1, `totp_last_step`); cifra AES-256-GCM com `TOKEN_ENCRYPTION_KEY` e `keyVersion`; `qrcode`; rotas `totp/setup`, `totp/confirm`, `totp/disable`, `login/totp` com `challengeToken` (5 min, `jti` de uso único no Redis); escopo `totp_setup` sem refresh para OWNER/ADMIN sem 2 etapas.
   - Testes: vetores da RFC 6238; cifra/decifra e adulteração detectada; login com TOTP em dois passos; código reusado → `TOTP_INVALID`; `challengeToken` reusado → 401; OWNER sem TOTP recebe escopo setup e qualquer outra rota → 403 `TOTP_SETUP_REQUIRED`; confirm entrega sessão completa; OWNER/ADMIN não desativam (`TOTP_REQUIRED_FOR_ROLE`).
-  - _Requisitos: FND-03.1, FND-03.2, FND-03.3, FND-03.4, FND-03.5, FND-NF3_
+  - _Requisitos: FND-03.1, FND-03.2, FND-03.3, FND-03.4, FND-03.5, FND-03.7, FND-NF3_
 
 - [ ] 10. Permissões e auditoria
   - `PermissionsGuard` + `@Requires()` lendo `permissions.ts`; `AuditService.record()` com `redactForAudit`, IP em HMAC, agência/sub-conta/usuário do contexto; eventos de auth já existentes passam a ser gravados; `GET /audit-logs` com filtros (sub-conta, usuário, ação, período no fuso de São Paulo, datas inclusivas).

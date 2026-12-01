@@ -35,12 +35,21 @@ const envShape = z.object({
   HASH_SECRET: z.string(required('um texto')).min(32, { error: 'precisa ter 32 caracteres ou mais' }),
   /** Assina o access token (FND-02.1). */
   JWT_SECRET: z.string(required('um texto')).min(32, { error: 'precisa ter 32 caracteres ou mais' }),
+  /** Cifra os segredos guardados no banco (TOTP e, depois, tokens OAuth), FND-NF3. */
+  TOKEN_ENCRYPTION_KEY: z
+    .string(required('um texto'))
+    .regex(/^[0-9a-fA-F]{64}$/, { error: 'deve ter 64 caracteres hex' }),
 });
 
-export const envSchema = envShape.refine((env) => env.JWT_SECRET !== env.HASH_SECRET, {
-  path: ['JWT_SECRET'],
-  error: 'precisa ser diferente do HASH_SECRET',
-});
+export const envSchema = envShape
+  .refine((env) => env.JWT_SECRET !== env.HASH_SECRET, {
+    path: ['JWT_SECRET'],
+    error: 'precisa ser diferente do HASH_SECRET',
+  })
+  .refine((env) => ![env.HASH_SECRET, env.JWT_SECRET].includes(env.TOKEN_ENCRYPTION_KEY), {
+    path: ['TOKEN_ENCRYPTION_KEY'],
+    error: 'precisa ser diferente do HASH_SECRET e do JWT_SECRET',
+  });
 
 export type Env = z.infer<typeof envSchema>;
 

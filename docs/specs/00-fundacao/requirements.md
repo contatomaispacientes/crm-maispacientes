@@ -49,6 +49,7 @@ Base técnica de todo o produto: monorepo, processos api/worker/scheduler, tenan
 - FND-03.4 — O sistema NÃO DEVE aceitar o mesmo código TOTP duas vezes.
 - FND-03.5 — O segredo TOTP DEVE ser guardado cifrado (AES-256-GCM).
 - FND-03.6 — Um OWNER DEVE poder redefinir as 2 etapas de outro usuário, com registro na auditoria.
+- FND-03.7 — SE um código TOTP errado ou reusado for enviado (login, ativação ou desativação), ENTÃO o sistema DEVE contar a falha no bloqueio do FND-02.5. ENQUANTO as 2 etapas estiverem ativas, o contador só DEVE zerar quando o login se completar, não na senha certa.
 
 ### FND-04 — Sub-contas
 
@@ -184,3 +185,4 @@ Base técnica de todo o produto: monorepo, processos api/worker/scheduler, tenan
 | 30/11/2026 | FND-01.2: MinIO trocado por RustFS (a imagem `minio/minio` saiu do Docker Hub; ADR-013), aprovado por Gabriel durante a tarefa 4. |
 | 30/11/2026 | FND-01.5: em produção o seed cria só a agência e o OWNER (usuários de exemplo teriam login conhecido na internet), aprovado por Gabriel durante a tarefa 6. |
 | 01/12/2026 | Nova pergunta em aberto sobre o limite do `refresh` (risco visto na tarefa 8). Nenhum requisito mudou. |
+| 01/12/2026 | Tarefa 9: criado o FND-03.7. Sem ele, quem tivesse a senha tentaria códigos TOTP freado só pelo limite por IP (com 100 IPs, invasão quase certa em um dia). A regra existia no Financeiro e se perdeu no porte. Aprovado pelo dono. |

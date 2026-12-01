@@ -7,6 +7,7 @@ const VALID = {
   REDIS_URL: 'redis://127.0.0.1:6381',
   HASH_SECRET: 'segredo-de-hmac-so-para-testes-0001',
   JWT_SECRET: 'segredo-de-jwt-so-para-testes-000001',
+  TOKEN_ENCRYPTION_KEY: 'a1'.repeat(32),
 };
 
 function problemsOf(raw: Record<string, string | undefined>) {
@@ -41,6 +42,7 @@ describe('[FND-01.4] variáveis de ambiente', () => {
         'REDIS_URL',
         'HASH_SECRET',
         'JWT_SECRET',
+        'TOKEN_ENCRYPTION_KEY',
       ]),
     );
   });
@@ -58,6 +60,24 @@ describe('[FND-01.4] variáveis de ambiente', () => {
       'JWT_SECRET',
     ]);
   });
+
+  it.each([
+    ['curta', 'a1'.repeat(31)],
+    ['longa', 'a1'.repeat(33)],
+    ['fora do hex', 'zz'.repeat(32)],
+  ])('[FND-01.4][FND-NF3] TOKEN_ENCRYPTION_KEY %s é recusada', (_name, value) => {
+    expect(problemsOf({ ...VALID, TOKEN_ENCRYPTION_KEY: value })).toEqual([
+      { name: 'TOKEN_ENCRYPTION_KEY', message: 'deve ter 64 caracteres hex' },
+    ]);
+  });
+
+  it.each(['HASH_SECRET', 'JWT_SECRET'] as const)(
+    '[FND-01.4][FND-NF3] TOKEN_ENCRYPTION_KEY não pode repetir o %s',
+    (name) => {
+      const raw = { ...VALID, [name]: VALID.TOKEN_ENCRYPTION_KEY };
+      expect(problemsOf(raw).map((p) => p.name)).toEqual(['TOKEN_ENCRYPTION_KEY']);
+    },
+  );
 
   it('[FND-01.4] valores inválidos são apontados pelo nome', () => {
     const names = problemsOf({
@@ -77,6 +97,7 @@ describe('[FND-01.4] variáveis de ambiente', () => {
       REDIS_URL: 'http://127.0.0.1:6379',
       HASH_SECRET: VALID.HASH_SECRET,
       JWT_SECRET: VALID.JWT_SECRET,
+      TOKEN_ENCRYPTION_KEY: VALID.TOKEN_ENCRYPTION_KEY,
     }).map((p) => p.name);
     expect(names.sort()).toEqual(['DATABASE_SYSTEM_URL', 'DATABASE_URL', 'REDIS_URL']);
     expect(parseEnv({ ...VALID, REDIS_URL: 'rediss://cache:6380' }).REDIS_URL).toBe('rediss://cache:6380');

@@ -21,7 +21,20 @@ const DESIGN_PUBLIC_ROUTES = [
 ];
 
 /** As da lista que já existem. Cada tarefa que criar uma das outras a acrescenta aqui. */
-const IMPLEMENTED_PUBLIC_ROUTES = ['GET /health', 'POST /auth/login', 'POST /auth/refresh'];
+const IMPLEMENTED_PUBLIC_ROUTES = [
+  'GET /health',
+  'POST /auth/login',
+  'POST /auth/login/totp',
+  'POST /auth/refresh',
+];
+
+/** Lista fechada do design (Regra 1): o que o token de configuração das 2 etapas alcança. */
+const TOTP_SETUP_ROUTES = [
+  'GET /auth/me',
+  'POST /auth/logout',
+  'POST /auth/totp/confirm',
+  'POST /auth/totp/setup',
+];
 
 let app: INestApplication;
 let redis: Redis;
@@ -86,13 +99,26 @@ describe('[FND-02.6] toda rota exige autenticação', () => {
       },
     ],
     ['sem escopo (ex.: challenge do TOTP)', () => sign({ sub: randomUUID(), purpose: 'totp' })],
-    ['escopo totp_setup', () => sign({ ...claims(), scope: 'totp_setup' })],
     ['papel desconhecido', () => sign({ ...claims(), agencyRole: 'ROOT' })],
     ['texto qualquer', () => 'nao-e-um-jwt'],
   ])('[FND-02.6] token %s → 401', async (_name, token) => {
     const res = await me(token());
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe('UNAUTHORIZED');
+  });
+
+  it('[FND-03.3] o escopo totp_setup só alcança as rotas da lista fechada do design', async () => {
+    const token = sign({ ...claims(), scope: 'totp_setup' });
+    const allowed: string[] = [];
+    for (const route of listRoutes(app).filter((r) => !r.isPublic)) {
+      await redis.flushdb();
+      const url = `/api/v1${route.path.replace(/:[^/]+/g, randomUUID())}`;
+      const method = route.method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
+      const res = await http()[method](url).set('Authorization', `Bearer ${token}`);
+      if (res.body.error?.code === 'TOTP_SETUP_REQUIRED') expect(res.status).toBe(403);
+      else allowed.push(`${route.method} ${route.path}`);
+    }
+    expect(allowed.sort()).toEqual(TOTP_SETUP_ROUTES);
   });
 
   it('[FND-07.1] chamada sem token a rota protegida também conta no limite anônimo', async () => {

@@ -5,6 +5,7 @@ import { parseEnv } from '../src/config/env';
 
 export const TEST_APP_URL = 'http://localhost:5173';
 export const TEST_JWT_SECRET = 'segredo-de-jwt-so-para-testes-000001';
+export const TEST_TOKEN_ENCRYPTION_KEY = 'c3'.repeat(32);
 
 /** Variáveis de teste apontando para os containers da suíte. */
 export function testEnv(overrides: Record<string, string> = {}): Record<string, string> {
@@ -16,6 +17,7 @@ export function testEnv(overrides: Record<string, string> = {}): Record<string, 
     REDIS_URL: inject('redisUrl'),
     HASH_SECRET: 'segredo-de-hmac-so-para-testes-0001',
     JWT_SECRET: TEST_JWT_SECRET,
+    TOKEN_ENCRYPTION_KEY: TEST_TOKEN_ENCRYPTION_KEY,
     ...overrides,
   };
 }
