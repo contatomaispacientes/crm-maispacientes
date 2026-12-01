@@ -6,6 +6,7 @@ const VALID = {
   DATABASE_SYSTEM_URL: 'postgresql://crm_system:segredo-sys@127.0.0.1:5434/crmsociais',
   REDIS_URL: 'redis://127.0.0.1:6381',
   HASH_SECRET: 'segredo-de-hmac-so-para-testes-0001',
+  JWT_SECRET: 'segredo-de-jwt-so-para-testes-000001',
 };
 
 function problemsOf(raw: Record<string, string | undefined>) {
@@ -34,12 +35,28 @@ describe('[FND-01.4] variáveis de ambiente', () => {
   it('[FND-01.4] lista todas as obrigatórias que faltam', () => {
     const names = problemsOf({}).map((p) => p.name);
     expect(names).toEqual(
-      expect.arrayContaining(['DATABASE_URL', 'DATABASE_SYSTEM_URL', 'REDIS_URL', 'HASH_SECRET']),
+      expect.arrayContaining([
+        'DATABASE_URL',
+        'DATABASE_SYSTEM_URL',
+        'REDIS_URL',
+        'HASH_SECRET',
+        'JWT_SECRET',
+      ]),
     );
   });
 
   it('[FND-01.4] HASH_SECRET precisa ter 32 caracteres ou mais', () => {
     expect(problemsOf({ ...VALID, HASH_SECRET: 'curto' }).map((p) => p.name)).toEqual(['HASH_SECRET']);
+  });
+
+  it('[FND-01.4] JWT_SECRET precisa ter 32 caracteres ou mais', () => {
+    expect(problemsOf({ ...VALID, JWT_SECRET: 'curto' }).map((p) => p.name)).toEqual(['JWT_SECRET']);
+  });
+
+  it('[FND-01.4][FND-NF2] JWT_SECRET não pode repetir o HASH_SECRET', () => {
+    expect(problemsOf({ ...VALID, JWT_SECRET: VALID.HASH_SECRET }).map((p) => p.name)).toEqual([
+      'JWT_SECRET',
+    ]);
   });
 
   it('[FND-01.4] valores inválidos são apontados pelo nome', () => {
@@ -59,6 +76,7 @@ describe('[FND-01.4] variáveis de ambiente', () => {
       DATABASE_SYSTEM_URL: 'sqlserver://h/db',
       REDIS_URL: 'http://127.0.0.1:6379',
       HASH_SECRET: VALID.HASH_SECRET,
+      JWT_SECRET: VALID.JWT_SECRET,
     }).map((p) => p.name);
     expect(names.sort()).toEqual(['DATABASE_SYSTEM_URL', 'DATABASE_URL', 'REDIS_URL']);
     expect(parseEnv({ ...VALID, REDIS_URL: 'rediss://cache:6380' }).REDIS_URL).toBe('rediss://cache:6380');

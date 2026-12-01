@@ -13,8 +13,8 @@ import {
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import { DEFAULT_ERRORS, DomainException } from '../filters/domain-exception.filter';
+import { hmacHex } from '../security/hmac';
 import { RateLimitStorageError } from './redis-throttler.storage';
-import { hmacHex } from './trackers';
 
 /** Sem contador, estas rotas não atendem (FND-07.4, ADR-003). */
 const FAIL_CLOSED: ReadonlySet<string> = new Set<RateLimitName>(['auth', 'invite']);

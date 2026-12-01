@@ -49,7 +49,7 @@
   - Testes (controller de teste só no ambiente de teste): cada limite estoura no valor certo; `Retry-After` presente; duas instâncias da api compartilham o contador; Redis parado → rota `auth` 503 e rota comum 200; contadores sobrevivem a reinício da api.
   - _Requisitos: FND-07.1, FND-07.2, FND-07.3, FND-07.4, FND-NF5_
 
-- [ ] 8. Autenticação
+- [x] 8. Autenticação
   - `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/me`; argon2id com hash fictício para tempo constante; `LockoutService` (10 falhas/15 min → 15 min, por HMAC do e-mail, no banco); refresh opaco com HMAC, rotação e detecção de reuso; cookie `httpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`; `JwtAuthGuard` global com `@Public()`; throttler `auth`.
   - Testes: login ok; senha errada, inativo e convite pendente → mesmo 401 `INVALID_CREDENTIALS`; lockout persiste e responde `ACCOUNT_LOCKED`; refresh rotaciona; reuso revoga tudo; logout revoga e limpa cookie; atributos do cookie; **rotas `@Public()` registradas = lista fechada do design**.
   - _Requisitos: FND-02.1, FND-02.2, FND-02.3, FND-02.4, FND-02.5, FND-02.6, FND-02.7, FND-NF2, FND-NF4 (cookies), FND-NF5_

@@ -1,3 +1,4 @@
+import type { AgencyRole } from '../enums.js';
 import { z } from '../zod.js';
 import { PASSWORD_MAX } from '../password.js';
 import { EmailSchema } from './common.js';
@@ -29,3 +30,29 @@ export const InviteAcceptSchema = z.strictObject({
   password: z.string().max(PASSWORD_MAX),
 });
 export type InviteAcceptInput = z.infer<typeof InviteAcceptSchema>;
+
+// Respostas das rotas de auth: o mesmo contrato na api e no front.
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  agencyRole: AgencyRole;
+}
+
+export interface SessionResponse {
+  accessToken: string;
+  user: AuthUser;
+}
+
+export interface RefreshResponse {
+  accessToken: string;
+}
+
+export interface MeResponse {
+  user: AuthUser;
+  agencyRole: AgencyRole;
+  totpEnabled: boolean;
+  /** O papel exige as duas etapas (FND-03.3). */
+  totpRequired: boolean;
+}

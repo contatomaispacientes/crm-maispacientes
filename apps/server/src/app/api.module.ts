@@ -1,12 +1,18 @@
 import { Module } from '@nestjs/common';
+import { AccessModule } from '../common/auth/access.module';
+import { IdentityModule } from '../common/auth/identity.module';
 import { NotFoundFallback } from '../common/http/not-found.fallback';
 import { ThrottlingModule } from '../common/throttling/throttling.module';
+import { AuthModule } from '../modules/auth/auth.module';
 import { HealthModule } from '../modules/health/health.module';
 import { CoreModule } from './core.module';
 
-/** Processo `api` (ADR-005): REST em /api/v1. */
+/**
+ * Processo `api` (ADR-005): REST em /api/v1. A ordem dos três módulos de guard importa e é a
+ * ordem em que os guards globais rodam: identificar, limitar, recusar quem não tem sessão.
+ */
 @Module({
-  imports: [CoreModule, ThrottlingModule, HealthModule],
+  imports: [CoreModule, IdentityModule, ThrottlingModule, AccessModule, AuthModule, HealthModule],
   providers: [NotFoundFallback],
 })
 export class ApiModule {}

@@ -42,15 +42,16 @@ user ── pertence à agency; acesso a locations por location_users (ou a toda
 ## Fluxo de uma requisição autenticada
 
 1. O Caddy de borda encaminha `app.<dominio>/api/*` para a `api` pela rede `edge` (em dev, o Vite faz esse proxy).
-2. `JwtAuthGuard` valida o access token e põe `userId`, `agencyId` e `agencyRole` no contexto (CLS).
-3. Em rotas `/api/v1/locations/:locationId/...`, o `LocationGuard`:
+2. `AuthIdentityGuard` valida o access token e põe `userId`, `agencyId` e `agencyRole` no contexto (CLS), sem recusar ninguém.
+3. `ThrottlerGuard` aplica o limite da rota (ADR-003), inclusive a quem vai ser recusado a seguir.
+4. `JwtAuthGuard` responde 401 `UNAUTHORIZED` sem sessão, menos nas rotas `@Public()`.
+5. Em rotas `/api/v1/locations/:locationId/...`, o `LocationGuard`:
    - confere se o usuário tem acesso à sub-conta (OWNER/ADMIN sempre; MEMBER só com linha em `location_users`);
    - se não tiver acesso ou a sub-conta não existir, responde **404 `LOCATION_NOT_FOUND`** (não revela existência);
    - grava `locationId` e o papel efetivo no contexto.
-4. `PermissionsGuard` aplica a matriz de `packages/shared/permissions.ts` ao papel efetivo e responde 403 `FORBIDDEN` quando falta permissão.
-5. `ThrottlerGuard` aplica o limite da rota (ADR-003).
-6. `ZodValidationPipe` valida parâmetros, query e corpo com schemas `strict()`.
-7. O service usa o **cliente Prisma do app**, que executa cada operação numa transação com `set_config('app.agency_id', …, true)` e `set_config('app.location_id', …, true)` lidos do contexto. O RLS do Postgres filtra as linhas (ADR-002).
+6. `PermissionsGuard` aplica a matriz de `packages/shared/permissions.ts` ao papel efetivo e responde 403 `FORBIDDEN` quando falta permissão.
+7. `ZodValidationPipe` valida parâmetros, query e corpo com schemas `strict()`.
+8. O service usa o **cliente Prisma do app**, que executa cada operação numa transação com `set_config('app.agency_id', …, true)` e `set_config('app.location_id', …, true)` lidos do contexto. O RLS do Postgres filtra as linhas (ADR-002).
 
 ## Fluxo de um job
 

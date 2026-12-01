@@ -1,6 +1,7 @@
 import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { Public } from '../../common/auth/public.decorator';
 import { HealthService } from './health.service';
 
 @ApiTags('health')
@@ -9,6 +10,7 @@ export class HealthController {
   constructor(private readonly health: HealthService) {}
 
   /** FND-12.2: 200 com banco e Redis no ar; 503 se algum falhar. Rota pública (FND-02.6). */
+  @Public()
   @Get()
   @ApiOperation({ summary: 'Saúde do banco e do Redis' })
   async check(@Res({ passthrough: true }) res: Response) {

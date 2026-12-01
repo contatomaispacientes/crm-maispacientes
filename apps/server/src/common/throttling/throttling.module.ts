@@ -57,8 +57,8 @@ export function throttlerOptions(env: Env, redis: Redis): ThrottlerModuleOptions
 }
 
 /**
- * Rate limit de toda rota da api (ADR-003). O guard de autenticação precisa ser registrado
- * antes deste módulo, para o usuário já estar no contexto quando o limite for escolhido.
+ * Rate limit de toda rota da api (ADR-003). O IdentityModule precisa ser importado antes deste
+ * módulo, para o usuário já estar no contexto quando o limite for escolhido.
  */
 @Module({
   imports: [ThrottlerModule.forRootAsync({ inject: [ENV, REDIS], useFactory: throttlerOptions })],

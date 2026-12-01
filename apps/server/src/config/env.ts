@@ -17,7 +17,7 @@ const urlWithProtocol = (protocols: string[], what: string) =>
     { error: `precisa ser ${what}` },
   );
 
-export const envSchema = z.object({
+const envShape = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'production'], required('development, test ou production'))
     .default('development'),
@@ -33,6 +33,13 @@ export const envSchema = z.object({
   REDIS_URL: urlWithProtocol(['redis:', 'rediss:'], 'uma URL redis:// ou rediss://'),
   /** Só para HMAC (rastreadores do rate limit); nunca o mesmo valor de outra chave. */
   HASH_SECRET: z.string(required('um texto')).min(32, { error: 'precisa ter 32 caracteres ou mais' }),
+  /** Assina o access token (FND-02.1). */
+  JWT_SECRET: z.string(required('um texto')).min(32, { error: 'precisa ter 32 caracteres ou mais' }),
+});
+
+export const envSchema = envShape.refine((env) => env.JWT_SECRET !== env.HASH_SECRET, {
+  path: ['JWT_SECRET'],
+  error: 'precisa ser diferente do HASH_SECRET',
 });
 
 export type Env = z.infer<typeof envSchema>;

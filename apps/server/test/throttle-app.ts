@@ -1,7 +1,7 @@
 /**
  * Aplicação só de teste (tarefa 7): a api real mais um controller com uma rota por limite.
- * O guard falso faz o papel do JwtAuthGuard (tarefa 8): é registrado antes do RateLimitGuard
- * e grava o usuário no contexto.
+ * O guard falso faz o papel do AuthIdentityGuard: é registrado antes do RateLimitGuard e grava
+ * no contexto o usuário que o teste escolher, sem precisar de token.
  */
 import {
   type CanActivate,
@@ -16,6 +16,7 @@ import {
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { ApiModule } from '../src/app/api.module';
 import { configureApi } from '../src/app/configure-api';
+import { Public } from '../src/common/auth/public.decorator';
 import { tenantContext } from '../src/common/tenant/tenant-context';
 import { RateLimit } from '../src/common/throttling/rate-limit.decorator';
 import { parseEnv } from '../src/config/env';
@@ -35,6 +36,7 @@ class FakeAuthGuard implements CanActivate {
 @Module({ providers: [{ provide: APP_GUARD, useClass: FakeAuthGuard }] })
 class FakeAuthModule {}
 
+@Public()
 @Controller('rl-test')
 class ThrottleTestController {
   @Get('open')

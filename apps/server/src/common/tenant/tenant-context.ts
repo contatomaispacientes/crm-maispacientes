@@ -1,9 +1,10 @@
+import type { AgencyRole } from '@crmsociais/shared';
 import { ClsServiceManager } from 'nestjs-cls';
 
 /**
  * Contexto do tenant (ADR-002), guardado no nestjs-cls (AsyncLocalStorage):
- * - requisição HTTP: o middleware do ClsModule abre o contexto; JwtAuthGuard grava a agência
- *   (tarefa 8) e o LocationGuard grava a sub-conta (tarefa 13);
+ * - requisição HTTP: o middleware do ClsModule abre o contexto; AuthIdentityGuard grava o
+ *   usuário, a agência e o papel nela, e o LocationGuard grava a sub-conta (tarefa 13);
  * - job: `runInTenant`/`processInTenant` abrem um contexto novo com o tenant do payload.
  * A extensão do Prisma lê daqui e repassa ao Postgres via set_config.
  */
@@ -11,9 +12,11 @@ export interface TenantContext {
   agencyId?: string;
   locationId?: string;
   userId?: string;
+  /** Só em requisição autenticada; o RLS não usa. */
+  agencyRole?: AgencyRole;
 }
 
-const KEYS = ['agencyId', 'locationId', 'userId'] as const;
+const KEYS = ['agencyId', 'locationId', 'userId', 'agencyRole'] as const;
 
 export const tenantContext = {
   /** Tenant atual; vazio fora de requisição/job (o RLS então não deixa passar nenhuma linha). */
@@ -23,7 +26,7 @@ export const tenantContext = {
     const out: TenantContext = {};
     for (const key of KEYS) {
       const value: unknown = cls.get(key);
-      if (typeof value === 'string' && value.length > 0) out[key] = value;
+      if (typeof value === 'string' && value.length > 0) Object.assign(out, { [key]: value });
     }
     return out;
   },

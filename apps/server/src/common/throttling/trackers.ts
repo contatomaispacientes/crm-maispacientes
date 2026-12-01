@@ -1,6 +1,6 @@
-import { createHmac } from 'node:crypto';
 import type { RateLimitName } from '@crmsociais/shared';
 import { normalizeIp } from '@nestjs/throttler';
+import { hmacHex } from '../security/hmac';
 
 export interface TrackerInput {
   ip: string;
@@ -8,10 +8,6 @@ export interface TrackerInput {
   locationId?: string;
   /** Corpo cru: o guard roda antes do ZodValidationPipe, então nada aqui é confiável. */
   body?: unknown;
-}
-
-export function hmacHex(value: string, secret: string): string {
-  return createHmac('sha256', secret).update(value).digest('hex');
 }
 
 function bodyText(body: unknown, field: 'email' | 'token'): string | undefined {

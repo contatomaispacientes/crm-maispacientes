@@ -4,6 +4,7 @@ import { createApi } from '../src/app/bootstrap';
 import { parseEnv } from '../src/config/env';
 
 export const TEST_APP_URL = 'http://localhost:5173';
+export const TEST_JWT_SECRET = 'segredo-de-jwt-so-para-testes-000001';
 
 /** Variáveis de teste apontando para os containers da suíte. */
 export function testEnv(overrides: Record<string, string> = {}): Record<string, string> {
@@ -14,6 +15,7 @@ export function testEnv(overrides: Record<string, string> = {}): Record<string, 
     DATABASE_SYSTEM_URL: inject('systemDatabaseUrl'),
     REDIS_URL: inject('redisUrl'),
     HASH_SECRET: 'segredo-de-hmac-so-para-testes-0001',
+    JWT_SECRET: TEST_JWT_SECRET,
     ...overrides,
   };
 }
