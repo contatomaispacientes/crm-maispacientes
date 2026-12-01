@@ -1,5 +1,11 @@
 import { z } from '../zod.js';
-import { AgencyRoleEnum, LocationRoleEnum, UserStatusEnum } from '../enums.js';
+import {
+  type AgencyRole,
+  AgencyRoleEnum,
+  LocationRoleEnum,
+  type UserStatus,
+  UserStatusEnum,
+} from '../enums.js';
 import {
   EMPTY_UPDATE_ERROR,
   EmailSchema,
@@ -36,6 +42,18 @@ export const UserListQuerySchema = z.strictObject({
   sort: UserSortEnum.default('name_asc'),
 });
 export type UserListQuery = z.infer<typeof UserListQuerySchema>;
+
+/** Usuário da agência como as rotas de `/users` devolvem. */
+export interface UserDto {
+  id: string;
+  name: string;
+  email: string;
+  agencyRole: AgencyRole;
+  status: UserStatus;
+  totpEnabled: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
 
 export const MemberUpsertSchema = z.strictObject({ role: LocationRoleEnum });
 export type MemberUpsertInput = z.infer<typeof MemberUpsertSchema>;

@@ -16,6 +16,7 @@
     "db:migrate": "prisma migrate deploy",
     "db:status": "prisma migrate status",
     "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
+    "reset-totp": "node --enable-source-maps --env-file-if-exists=.env dist/cli/reset-totp.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.ts && vitest run --config vitest.integration.config.ts",
     "test:unit": "vitest run --config vitest.config.ts",

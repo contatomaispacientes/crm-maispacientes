@@ -64,7 +64,7 @@
   - Testes: 403 `FORBIDDEN` para cada papel sem a permissão em uma rota representativa de cada permissão; auditoria de login/falha/logout/reuso/TOTP; `data` nunca contém senha, token, segredo ou código; filtros da consulta.
   - _Requisitos: FND-05.6, FND-05.7, FND-10.1 (auth), FND-10.2, FND-10.3_
 
-- [ ] 11. Usuários e papéis
+- [x] 11. Usuários e papéis
   - `GET /users` (busca, papel, status, ordenação por enum), `PATCH /users/:id`, `deactivate`/`activate`, `reset-totp` (OWNER) e `cli/reset-totp.ts`; regra `LAST_OWNER` com `FOR UPDATE`; `USERS_MANAGE_OWNERS`; revogação dos refresh ao mudar papel ou desativar; auditoria.
   - Testes: `LAST_OWNER` em rebaixar e desativar (inclusive duas requisições concorrentes); ADMIN não cria nem promove OWNER; mudança de papel derruba o refresh; reset de TOTP pela API e pela CLI com auditoria.
   - _Requisitos: FND-05.4, FND-05.7, FND-05.8, FND-05.9, FND-02.8, FND-03.6, FND-10.1 (usuários)_
