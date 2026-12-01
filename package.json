@@ -10,6 +10,7 @@
     "postinstall": "pnpm --filter @crmsociais/shared build && pnpm --filter @crmsociais/server db:generate",
     "db:migrate": "pnpm --filter @crmsociais/server db:migrate",
     "db:status": "pnpm --filter @crmsociais/server db:status",
+    "db:seed": "pnpm --filter @crmsociais/server db:seed",
     "dev": "pnpm -r --parallel --if-present dev",
     "build": "pnpm -r --if-present build",
     "lint": "eslint .",

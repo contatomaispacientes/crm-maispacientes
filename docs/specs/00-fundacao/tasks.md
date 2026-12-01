@@ -37,7 +37,7 @@
   - Testes (`test/security`): como `crm_app` sem contexto → 0 linhas; contexto A → só A; `INSERT` com `location_id` de B → violação; `rls-coverage` (toda tabela com `location_id`/`agency_id` tem RLS forçado e política); `crm_app` não consegue `CREATE TABLE`; job processado com `runInTenant` só vê o próprio tenant e sem tenant não vê nada.
   - _Requisitos: FND-06.4, FND-06.5, FND-06.6, FND-08.5_
 
-- [ ] 6. Seed
+- [x] 6. Seed
   - `prisma/seed.ts` idempotente: agência "Mais Pacientes", OWNER de `SEED_OWNER_EMAIL`/`SEED_OWNER_PASSWORD` (política aplicada), sub-contas "Clínica Exemplo A" e "B", usuários `admin@`, `manager@`, `editor@`, `viewer@crmsociais.local` com vínculos.
   - Testes: rodar duas vezes não duplica; senha fraca no env é recusada.
   - _Requisitos: FND-01.5_

@@ -5,6 +5,7 @@ packages:
 # Scripts de instalação de dependências: o pnpm bloqueia por padrão; cada um é decidido aqui.
 allowBuilds:
   esbuild: true # binário usado pelo tsx (teste do processo com env inválida)
+  argon2: true # usa o binário pré-compilado do pacote (hash de senhas, FND-NF2)
   '@prisma/engines': true # engine do Prisma (migrate/generate)
   prisma: true # CLI do Prisma
   '@scarf/scarf': false # telemetria de dependência (swagger-ui-dist)
