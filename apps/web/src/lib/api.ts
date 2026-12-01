@@ -12,15 +12,28 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   const tokenUsed = session.getAccessToken();
   let res = await send(path, options, tokenUsed);
 
-  if (res.status === 401) {
+  if (await isSessionRefused(res)) {
     const current = session.getAccessToken();
     // Outra chamada já renovou enquanto esta estava no ar: basta repetir com o token novo.
     const renewed = current && current !== tokenUsed ? true : await refreshSession();
     if (renewed) res = await send(path, options, session.getAccessToken());
-    if (!renewed || res.status === 401) expireSession();
+    if (!renewed || (await isSessionRefused(res))) expireSession();
   }
 
   return parse<T>(res);
+}
+
+/**
+ * 401 de sessão. `TOTP_INVALID` também é 401, mas é o código digitado que está errado: renovar e
+ * repetir contaria duas falhas no bloqueio (FND-03.7) e depois deslogaria a pessoa.
+ */
+async function isSessionRefused(res: Response): Promise<boolean> {
+  if (res.status !== 401) return false;
+  const body = (await res
+    .clone()
+    .json()
+    .catch(() => undefined)) as { error?: { code?: string } } | undefined;
+  return body?.error?.code !== 'TOTP_INVALID';
 }
 
 export const get = <T>(path: string, query?: Query, signal?: AbortSignal) => api<T>(path, { query, signal });

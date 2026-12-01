@@ -159,7 +159,7 @@ A interface é uma mesa de operação para quem troca de cliente muitas vezes no
 
 A densidade é de ferramenta de trabalho: texto base de 14 px, uma família só (Inter Variable), três pesos e um raio de 6 px. A cor tem função. O ultramar indica ação primária, foco e item ativo, e as oito cores de sub-conta identificam o cliente. Os controles são os familiares (shadcn/ui com ícones lucide). Há um único tema, claro, com contraste AA e uso a partir de 375 px. A direção recusa a sidebar branca genérica de SaaS, em que a sub-conta é só um texto num dropdown.
 
-**Estado desta versão:** o sistema foi extraído da casca (trilho, barra móvel, seletor de sub-conta, cabeçalho de página e estados). As telas de conteúdo ainda são provisórias ("Em construção"). Tabelas, formulários completos, calendário, prévias de posts e gráficos não existem no build e não têm regra aqui.
+**Estado desta versão:** o sistema foi extraído da casca (trilho, barra móvel, seletor de sub-conta, cabeçalho de página e estados) e das telas de autenticação e conta. As telas da agência e da sub-conta ainda são provisórias ("Em construção"). Tabelas, calendário, prévias de posts e gráficos não existem no build e não têm regra aqui.
 
 **Key Characteristics:**
 - Trilho em tinta e conteúdo claro e frio.
@@ -284,7 +284,7 @@ Controles familiares, compactos e discretos, com base em shadcn/ui (estilo new-y
 - **Internal Padding:** definido pelo conteúdo. O único uso atual envolve um estado, com 24 px laterais e 56 px verticais.
 
 ### Inputs / Fields
-O primitivo existe, mas nenhuma tela o usa ainda.
+Nas telas de autenticação, o campo tem 40 px, rótulo acima e dica e erro ligados por `aria-describedby`. Erros do envio aparecem acima dos campos, em caixa com borda vermelha e ícone. Telas sem menu usam a faixa em tinta só com o nome do produto e o formulário centralizado, em superfície branca a partir de 640 px.
 - **Style:** 36 px de altura, fundo branco, borda de `input`, raio de 6 px, recuo lateral de 12 px.
 - **Focus:** borda em ultramar e anel de 3 px a 30%.
 - **Error / Disabled:** `aria-invalid` troca a borda para vermelho; o anel de foco fica em vermelho a 20%. Desativado a 50%.

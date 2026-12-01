@@ -103,7 +103,7 @@
   - Testes de componente: refresh transparente repete a chamada; falha no refresh → `/login?redirect=` e `redirect` externo ignorado; duas abas não disparam refresh duplo; menu e botões por papel; seletor troca `/l/A/midia` → `/l/B/midia`; estados vazio/carregando/erro com "Tentar de novo".
   - _Requisitos: FND-11.2, FND-11.3, FND-11.4, FND-11.5, FND-11.6, FND-13.4 (web)_
 
-- [ ] 18. Telas de autenticação e conta
+- [x] 18. Telas de autenticação e conta
   - `/login`, `/login/2fa`, `/configurar-2fa` (QR + confirmação), `/convite` (lê `#token`, mostra nome e e-mail, define senha com a política), `/conta` (ativar/desativar 2 etapas, sair).
   - Testes de componente: fluxo senha → código; escopo setup força `/configurar-2fa`; mensagens de erro por código (`INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `TOTP_INVALID`, `INVITE_INVALID`, `PASSWORD_POLICY`); token do convite nunca vai para a query string.
   - _Requisitos: FND-11.1, FND-03.1, FND-03.3, FND-05.2_

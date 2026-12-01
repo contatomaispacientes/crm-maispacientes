@@ -5,20 +5,22 @@ import { LocationRoute } from '@/features/location/location-context';
 import { AppLayout } from '@/layouts/AppLayout';
 import { DEFAULT_LOCATION_SECTION } from '@/layouts/navigation';
 import { HomeRedirect } from '@/pages/home-redirect';
-import { PlaceholderPage, PublicPlaceholderPage } from '@/pages/placeholder';
+import { AccountPage } from '@/pages/auth/account-page';
+import { InvitePage } from '@/pages/auth/invite-page';
+import { LoginPage } from '@/pages/auth/login-page';
+import { TotpLoginPage } from '@/pages/auth/totp-login-page';
+import { TotpSetupPage } from '@/pages/auth/totp-setup-page';
+import { PlaceholderPage } from '@/pages/placeholder';
 
-/** Rotas da spec 00 (design, Front). As telas provisórias são trocadas nas tarefas 18 a 20. */
+/** Rotas da spec 00 (design, Front). As telas provisórias são trocadas nas tarefas 19 e 20. */
 export const routes: RouteObject[] = [
-  { path: '/login', element: <PublicPlaceholderPage title="Entrar" /> },
-  { path: '/login/2fa', element: <PublicPlaceholderPage title="Código de verificação" /> },
-  { path: '/convite', element: <PublicPlaceholderPage title="Aceitar convite" /> },
+  { path: '/login', element: <LoginPage /> },
+  { path: '/login/2fa', element: <TotpLoginPage /> },
+  { path: '/convite', element: <InvitePage /> },
   {
     element: <RequireAuth />,
     children: [
-      {
-        path: TOTP_SETUP_PATH,
-        element: <PublicPlaceholderPage title="Configurar verificação em duas etapas" />,
-      },
+      { path: TOTP_SETUP_PATH, element: <TotpSetupPage /> },
       {
         element: <AppLayout />,
         children: [
@@ -71,7 +73,7 @@ export const routes: RouteObject[] = [
               { path: '*', element: <NotFound /> },
             ],
           },
-          { path: 'conta', element: <PlaceholderPage title="Minha conta" /> },
+          { path: 'conta', element: <AccountPage /> },
           { path: '*', element: <NotFound /> },
         ],
       },

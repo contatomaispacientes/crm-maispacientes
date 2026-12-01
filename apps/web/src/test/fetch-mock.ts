@@ -13,8 +13,8 @@ type Handler = (req: MockRequest) => Response | Promise<Response>;
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-export const apiError = (status: number, code: string, message = 'Erro') =>
-  json({ error: { code, message } }, status);
+export const apiError = (status: number, code: string, message = 'Erro', details?: unknown) =>
+  json({ error: { code, message, details } }, status);
 
 /**
  * `fetch` falso da API: handlers por `"MÉTODO /caminho"` (sem o `/api/v1`). Rota sem handler
