@@ -108,7 +108,7 @@
   - Testes de componente: fluxo senha → código; escopo setup força `/configurar-2fa`; mensagens de erro por código (`INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `TOTP_INVALID`, `INVITE_INVALID`, `PASSWORD_POLICY`); token do convite nunca vai para a query string.
   - _Requisitos: FND-11.1, FND-03.1, FND-03.3, FND-05.2_
 
-- [ ] 19. Telas da agência
+- [x] 19. Telas da agência
   - `/agencia/sub-contas` (criar, renomear, fuso, arquivar/reativar), `/agencia/usuarios` (convidar, reenviar, papel, ativar/desativar, reset de 2 etapas só para OWNER), `/agencia/auditoria` (filtros na URL). Páginas, filtros e ordenação na URL.
   - Testes de componente: formulários com os schemas do `shared`; erros `LOCATION_NAME_TAKEN`, `LAST_OWNER`, `EMAIL_IN_USE`; ADMIN não vê opção de OWNER.
   - _Requisitos: FND-11.7, FND-04.1, FND-05.4, FND-10.2_

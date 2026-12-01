@@ -1,0 +1,186 @@
+import { useQuery } from '@tanstack/react-query';
+import { ScrollText } from 'lucide-react';
+import { AUDIT_ACTIONS, type AuditAction, type LocationDto, type Paginated } from '@crmsociais/shared';
+import { Field } from '@/components/auth/form-parts';
+import { PageHeader } from '@/components/page-header';
+import { Pagination } from '@/components/pagination';
+import { EmptyState, QueryStates } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
+import { Table, TBody, Td, Th, THead } from '@/components/ui/table';
+import { agencyApi } from '@/lib/agency-api';
+import { get } from '@/lib/api';
+import { formatDateTime } from '@/lib/format';
+import { pick, useListParams } from '@/lib/list-params';
+
+const PAGE_SIZE = 20;
+
+const ACTION_LABEL: Record<AuditAction, string> = {
+  'auth.login': 'Login',
+  'auth.login_failed': 'Falha de login',
+  'auth.logout': 'Saída',
+  'auth.refresh_reuse': 'Reuso de sessão detectado',
+  'auth.totp_enabled': '2 etapas ativadas',
+  'auth.totp_disabled': '2 etapas desativadas',
+  'auth.totp_reset': '2 etapas redefinidas',
+  'location.created': 'Sub-conta criada',
+  'location.updated': 'Sub-conta alterada',
+  'location.archived': 'Sub-conta arquivada',
+  'location.unarchived': 'Sub-conta reativada',
+  'user.invited': 'Convite enviado',
+  'user.invite_resent': 'Convite reenviado',
+  'user.invite_accepted': 'Convite aceito',
+  'user.updated': 'Usuário alterado',
+  'user.deactivated': 'Usuário desativado',
+  'user.activated': 'Usuário reativado',
+  'member.upserted': 'Vínculo definido',
+  'member.removed': 'Vínculo removido',
+  'asset.uploaded': 'Mídia enviada',
+  'asset.deleted': 'Mídia excluída',
+};
+const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
+
+/** Auditoria (FND-10.2): filtros por sub-conta, ação e período, todos na URL. */
+export function AuditPage() {
+  const { params, update, page } = useListParams();
+  const action = pick(params.get('acao'), ['', ...AUDIT_ACTIONS] as const, '');
+  const from = params.get('de') ?? '';
+  const to = params.get('ate') ?? '';
+  const locationId = params.get('subconta') ?? '';
+  const usuario = params.get('usuario') ?? '';
+
+  const locations = useQuery({
+    queryKey: ['locations', 'audit-filter'],
+    queryFn: ({ signal }) => get<Paginated<LocationDto>>('/locations', { pageSize: 100 }, signal),
+  });
+  const query = useQuery({
+    queryKey: ['audit-logs', { page, action, from, to, locationId, usuario }],
+    queryFn: ({ signal }) =>
+      agencyApi.listAuditLogs(
+        { page, pageSize: PAGE_SIZE, action, from, to, locationId, userId: usuario },
+        signal,
+      ),
+    placeholderData: (previous) => previous,
+  });
+
+  const rangeInvalid = Boolean(from && to && from > to);
+  const filtered = Boolean(action || from || to || locationId || usuario);
+  const locationName = (id: string | null) =>
+    id ? (locations.data?.items.find((item) => item.id === id)?.name ?? 'Outra sub-conta') : 'Agência';
+
+  return (
+    <>
+      <PageHeader
+        title="Auditoria"
+        description="Quem fez o quê e quando. Os dias seguem o horário de São Paulo."
+      />
+      <div className="rounded-lg border bg-card">
+        <form
+          className="grid gap-3 border-b p-3 sm:grid-cols-2 lg:grid-cols-4"
+          onSubmit={(event) => event.preventDefault()}
+        >
+          <div className="space-y-1.5">
+            <label htmlFor="f-subconta" className="block font-medium">
+              Sub-conta
+            </label>
+            <Select id="f-subconta" value={locationId} onChange={(e) => update({ subconta: e.target.value })}>
+              <option value="">Todas</option>
+              {locations.data?.items.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="f-acao" className="block font-medium">
+              Ação
+            </label>
+            <Select id="f-acao" value={action} onChange={(e) => update({ acao: e.target.value })}>
+              <option value="">Todas</option>
+              {AUDIT_ACTIONS.map((item) => (
+                <option key={item} value={item}>
+                  {actionLabel(item)}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <Field
+            label="De"
+            type="date"
+            value={from}
+            max={to || undefined}
+            onChange={(e) => update({ de: e.target.value })}
+          />
+          <Field
+            label="Até"
+            type="date"
+            value={to}
+            min={from || undefined}
+            error={rangeInvalid ? 'A data final precisa ser igual ou posterior à inicial.' : undefined}
+            onChange={(e) => update({ ate: e.target.value })}
+          />
+          {filtered && (
+            <div className="sm:col-span-2 lg:col-span-4">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => update({ acao: '', de: '', ate: '', subconta: '', usuario: '' })}
+              >
+                Limpar filtros
+              </Button>
+            </div>
+          )}
+        </form>
+        {rangeInvalid ? (
+          <EmptyState title="Período inválido" description="Corrija as datas para ver os registros." />
+        ) : (
+          <QueryStates
+            query={query}
+            isEmpty={(data) => data.items.length === 0}
+            empty={
+              <EmptyState
+                icon={<ScrollText aria-hidden className="size-6" />}
+                title={filtered ? 'Nenhum registro encontrado' : 'Nenhum registro ainda'}
+                description={filtered ? 'Tente outros filtros.' : 'As ações da equipe aparecem aqui.'}
+              />
+            }
+          >
+            {(data) => (
+              <>
+                <Table>
+                  <caption className="sr-only">Registros de auditoria</caption>
+                  <THead>
+                    <tr>
+                      <Th>Quando</Th>
+                      <Th>Ação</Th>
+                      <Th>Quem</Th>
+                      <Th>Sub-conta</Th>
+                    </tr>
+                  </THead>
+                  <TBody>
+                    {data.items.map((item) => (
+                      <tr key={item.id}>
+                        <Td className="whitespace-nowrap tabular-nums">{formatDateTime(item.createdAt)}</Td>
+                        <Td className="font-medium">{actionLabel(item.action)}</Td>
+                        <Td>{item.userName ?? 'Sistema'}</Td>
+                        <Td>{locationName(item.locationId)}</Td>
+                      </tr>
+                    ))}
+                  </TBody>
+                </Table>
+                <Pagination
+                  page={data.page}
+                  pageSize={data.pageSize}
+                  total={data.total}
+                  onChange={(next) => update({ pagina: String(next) })}
+                />
+              </>
+            )}
+          </QueryStates>
+        )}
+      </div>
+    </>
+  );
+}

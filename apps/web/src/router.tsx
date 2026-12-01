@@ -4,6 +4,9 @@ import { NotFound } from '@/components/not-found';
 import { LocationRoute } from '@/features/location/location-context';
 import { AppLayout } from '@/layouts/AppLayout';
 import { DEFAULT_LOCATION_SECTION } from '@/layouts/navigation';
+import { AuditPage } from '@/pages/agency/audit-page';
+import { LocationsPage } from '@/pages/agency/locations-page';
+import { UsersPage } from '@/pages/agency/users-page';
 import { HomeRedirect } from '@/pages/home-redirect';
 import { AccountPage } from '@/pages/auth/account-page';
 import { InvitePage } from '@/pages/auth/invite-page';
@@ -12,7 +15,7 @@ import { TotpLoginPage } from '@/pages/auth/totp-login-page';
 import { TotpSetupPage } from '@/pages/auth/totp-setup-page';
 import { PlaceholderPage } from '@/pages/placeholder';
 
-/** Rotas da spec 00 (design, Front). As telas provisórias são trocadas nas tarefas 19 e 20. */
+/** Rotas da spec 00 (design, Front). As telas provisórias restantes são trocadas na tarefa 20. */
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: '/login/2fa', element: <TotpLoginPage /> },
@@ -29,7 +32,7 @@ export const routes: RouteObject[] = [
             path: 'agencia/sub-contas',
             element: (
               <RequirePermission permission="LOCATIONS_MANAGE">
-                <PlaceholderPage title="Sub-contas" />
+                <LocationsPage />
               </RequirePermission>
             ),
           },
@@ -37,7 +40,7 @@ export const routes: RouteObject[] = [
             path: 'agencia/usuarios',
             element: (
               <RequirePermission permission="USERS_MANAGE">
-                <PlaceholderPage title="Usuários" />
+                <UsersPage />
               </RequirePermission>
             ),
           },
@@ -45,7 +48,7 @@ export const routes: RouteObject[] = [
             path: 'agencia/auditoria',
             element: (
               <RequirePermission permission="AUDIT_VIEW">
-                <PlaceholderPage title="Auditoria" />
+                <AuditPage />
               </RequirePermission>
             ),
           },
