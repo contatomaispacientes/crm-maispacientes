@@ -280,7 +280,7 @@ async function createInvite(tx: TenantTx, userId: string, createdBy: string): Pr
   return { id, token };
 }
 
-function statusOf({ active, passwordHash }: User): UserStatus {
+export function statusOf({ active, passwordHash }: Pick<User, 'active' | 'passwordHash'>): UserStatus {
   if (!active) return 'INACTIVE';
   return passwordHash ? 'ACTIVE' : 'PENDING';
 }

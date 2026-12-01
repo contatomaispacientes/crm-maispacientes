@@ -18,6 +18,7 @@ import { ApiModule } from '../src/app/api.module';
 import { configureApi } from '../src/app/configure-api';
 import { Public } from '../src/common/auth/public.decorator';
 import { tenantContext } from '../src/common/tenant/tenant-context';
+import { LocationGuard } from '../src/common/tenant/location.guard';
 import { RateLimit } from '../src/common/throttling/rate-limit.decorator';
 import { parseEnv } from '../src/config/env';
 import { REDIS, whenRedisReady } from '../src/infra/redis/redis.module';
@@ -65,6 +66,14 @@ class ThrottleTestController {
 
 @Module({ imports: [FakeAuthModule, ApiModule], controllers: [ThrottleTestController] })
 class ThrottleTestModule {}
+
+// A rota de upload daqui só existe para o rastreador ter um `:locationId`: não há sub-conta nem
+// sessão de verdade. O LocationGuard é dispensado só neste controller; o resto segue com ele.
+const checkLocation = LocationGuard.prototype.canActivate;
+LocationGuard.prototype.canActivate = function (this: LocationGuard, context: ExecutionContext) {
+  if (context.getClass() === ThrottleTestController) return Promise.resolve(true);
+  return checkLocation.call(this, context);
+};
 
 export async function createThrottleApp(overrides: Record<string, string> = {}): Promise<INestApplication> {
   const vars = testEnv(overrides);

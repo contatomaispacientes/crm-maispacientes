@@ -1,8 +1,7 @@
 /**
- * FND-05.6 e FND-05.7: cada permissão, numa rota representativa, contra cada papel. As rotas de
- * agência e de sub-conta ainda não existem, então um controller só de teste tem uma por permissão,
- * com os guards reais. O papel na sub-conta, que o LocationGuard gravará (tarefa 13), vem de um
- * guard falso.
+ * FND-05.6 e FND-05.7: cada permissão, numa rota representativa, contra cada papel. Um controller
+ * só de teste tem uma por permissão, com os guards reais. As rotas dele não têm `:locationId`,
+ * então o papel na sub-conta, que nas rotas de verdade vem do LocationGuard, vem de um guard falso.
  */
 import { randomUUID } from 'node:crypto';
 import { type LocationRole, type Permission, PERMISSIONS } from '@crmsociais/shared';

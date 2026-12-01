@@ -4,7 +4,7 @@ import { ClsServiceManager } from 'nestjs-cls';
 /**
  * Contexto do tenant (ADR-002), guardado no nestjs-cls (AsyncLocalStorage):
  * - requisição HTTP: o middleware do ClsModule abre o contexto; AuthIdentityGuard grava o
- *   usuário, a agência e o papel nela, e o LocationGuard grava a sub-conta (tarefa 13);
+ *   usuário, a agência e o papel nela, e o LocationGuard grava a sub-conta;
  * - job: `runInTenant`/`processInTenant` abrem um contexto novo com o tenant do payload.
  * A extensão do Prisma lê daqui e repassa ao Postgres via set_config.
  */
@@ -14,7 +14,7 @@ export interface TenantContext {
   userId?: string;
   /** Só em requisição autenticada; o RLS não usa. */
   agencyRole?: AgencyRole;
-  /** Papel efetivo na sub-conta da URL (LocationGuard, tarefa 13). */
+  /** Papel efetivo na sub-conta da URL (LocationGuard). */
   locationRole?: LocationRole;
   /** IP de quem chama. Só a auditoria usa, e grava o HMAC (FND-10.3). */
   ip?: string;

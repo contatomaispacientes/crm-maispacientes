@@ -74,7 +74,7 @@
   - Testes: convite cria usuário pendente e o e-mail chega ao Mailpit com link `#token=`; aceite define senha e invalida o link; expirado, usado e inexistente → mesmo `INVITE_INVALID`; reenvio invalida o anterior; `INVITE_NOT_PENDING`; `EMAIL_IN_USE`; política de senha.
   - _Requisitos: FND-05.1, FND-05.2, FND-05.3, FND-05.4, FND-05.10, FND-10.1 (convites)_
 
-- [ ] 13. Sub-contas, membros e isolamento
+- [x] 13. Sub-contas, membros e isolamento
   - `LocationGuard` (uuid inválido, inexistente, sem vínculo → 404 `LOCATION_NOT_FOUND`; arquivada + escrita → 409 `LOCATION_ARCHIVED`); rotas de `/locations` e `/locations/:locationId/members`; nome único entre ativas; `MEMBER_ONLY`; auditoria.
   - Suíte `test/isolation`: tabela de casos (usuário da sub-conta A contra recursos da B → 404) + **meta-teste** que lista as rotas do Nest com `DiscoveryService` e falha se alguma rota de sub-conta não tiver caso.
   - Testes: CRUD, `LOCATION_NAME_TAKEN`, fuso inválido, arquivar/reativar, lista só com as acessíveis por papel, membros (incluir, trocar papel, remover).

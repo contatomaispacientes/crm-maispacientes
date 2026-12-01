@@ -1,0 +1,21 @@
+/**
+ * FND-06.7: uma linha por rota de sub-conta. Toda rota nova com `:locationId` entra aqui, senão o
+ * meta-teste de `isolation.int-spec.ts` falha.
+ */
+export interface IsolationCase {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** Como o Nest registra, sem o prefixo /api/v1. */
+  path: string;
+  /** Corpo válido: a recusa precisa vir do isolamento, não da validação. */
+  body?: object;
+}
+
+export const ISOLATION_CASES: IsolationCase[] = [
+  { method: 'GET', path: '/locations/:locationId' },
+  { method: 'PATCH', path: '/locations/:locationId', body: { name: 'Invadida' } },
+  { method: 'POST', path: '/locations/:locationId/archive' },
+  { method: 'POST', path: '/locations/:locationId/unarchive' },
+  { method: 'GET', path: '/locations/:locationId/members' },
+  { method: 'PUT', path: '/locations/:locationId/members/:userId', body: { role: 'MANAGER' } },
+  { method: 'DELETE', path: '/locations/:locationId/members/:userId' },
+];

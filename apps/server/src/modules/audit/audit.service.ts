@@ -19,6 +19,8 @@ export interface AuditEntry {
   action: AuditAction;
   entity: string;
   entityId?: string | null;
+  /** Só para a ação que cria a sub-conta, quando ela ainda não está no contexto. */
+  locationId?: string;
   /** Antes/depois ou o motivo. Passa por `redactForAudit` de qualquer forma. */
   data?: Record<string, unknown>;
 }
@@ -35,8 +37,11 @@ export class AuditService {
    * Com `tx`, grava na mesma transação da ação. A agência precisa estar no contexto antes de a
    * transação abrir: é ela que o RLS confere.
    */
-  async record({ action, entity, entityId, data }: AuditEntry, tx?: TenantTx): Promise<void> {
-    const { agencyId, locationId, userId, ip } = tenantContext.get();
+  async record(entry: AuditEntry, tx?: TenantTx): Promise<void> {
+    const { action, entity, entityId, data } = entry;
+    const context = tenantContext.get();
+    const { agencyId, userId, ip } = context;
+    const locationId = entry.locationId ?? context.locationId;
     if (!agencyId) throw new Error(`auditoria sem agência no contexto: ${action}`);
     const row = {
       agencyId,
