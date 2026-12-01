@@ -173,6 +173,7 @@ Base técnica de todo o produto: monorepo, processos api/worker/scheduler, tenan
 - [x] E-mail transacional — SMTP da Hostinger, criado junto com o subdomínio. Até lá, Mailpit em dev.
 - [ ] Conta Cloudflare para o R2 — ainda não criada. Não bloqueia o MVP local (RustFS em dev); criar antes da tarefa de produção (FND-14).
 - [x] Limite de vídeo — 1 GB é suficiente (constante no `shared`).
+- [ ] Limite do `refresh` (FND-07.1) — decidir antes da tarefa 18 (telas de autenticação). O requisito diz 5/min por IP + e-mail, mas o `refresh` não envia e-mail e, em geral, não tem sessão válida; pelo design (Regra 6) o limite fica **5/min só por IP**. Com a equipe da agência na mesma internet, poucas pessoas abrindo ou recarregando o app juntas já receberiam 429. Recomendação (tarefa 8): contar o `auth` do `refresh` pelo HMAC do cookie de refresh; como cookies inventados criariam contadores novos, manter o teto por IP (o `anonymous`, 60/min, já se soma) e testar que ele segura esse caso. Considerar que o `anonymous` também é compartilhado pelo mesmo IP. Se aprovada, atualizar FND-07.1, a Regra 6 do design e `rate-limits.ts`.
 
 ## Changelog
 
@@ -182,3 +183,4 @@ Base técnica de todo o produto: monorepo, processos api/worker/scheduler, tenan
 | 30/11/2026 | Aprovado. Perguntas respondidas: MVP local primeiro (FND-14 fica para quando houver subdomínio), VPS compartilhada com o SisteminhaFinanceiro, repositório da empresa, SMTP da Hostinger, vídeo até 1 GB confirmado; conta Cloudflare ainda pendente. |
 | 30/11/2026 | FND-01.2: MinIO trocado por RustFS (a imagem `minio/minio` saiu do Docker Hub; ADR-013), aprovado por Gabriel durante a tarefa 4. |
 | 30/11/2026 | FND-01.5: em produção o seed cria só a agência e o OWNER (usuários de exemplo teriam login conhecido na internet), aprovado por Gabriel durante a tarefa 6. |
+| 01/12/2026 | Nova pergunta em aberto sobre o limite do `refresh` (risco visto na tarefa 8). Nenhum requisito mudou. |
