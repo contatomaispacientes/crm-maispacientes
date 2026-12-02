@@ -30,9 +30,16 @@ function fakeTransport() {
   return { sent, transport };
 }
 
-/** Eventos de erro dentro dos envelopes enviados. */
+/**
+ * Eventos de erro dentro dos envelopes enviados. Só itens do tipo `event`: com `release` definido
+ * (o Sentry o deduz de `GITHUB_SHA` no CI), ele também envia envelopes de sessão.
+ */
 const events = (sent: Envelope[]) =>
-  sent.flatMap(([, items]) => items.map(([, payload]) => payload as Record<string, unknown>));
+  sent.flatMap(([, items]) =>
+    items
+      .filter(([header]) => (header as { type?: string }).type === 'event')
+      .map(([, payload]) => payload as Record<string, unknown>),
+  );
 
 afterEach(async () => {
   await closeSentry();
@@ -66,7 +73,7 @@ describe('Sentry no server (FND-13.4)', () => {
     const host = { switchToHttp: () => ({ getResponse: () => res }) } as unknown as ArgumentsHost;
     new DomainExceptionFilter().catch(new HttpException('nao', HttpStatus.NOT_FOUND), host);
     await flushSentry();
-    expect(sent).toHaveLength(0);
+    expect(events(sent)).toHaveLength(0);
   });
 
   it('[FND-13.3] o evento enviado não leva e-mail, token, senha, usuário, cabeçalhos nem corpo', async () => {
