@@ -14,6 +14,7 @@
     "src",
     "test",
     "prisma/seed.ts",
+    "prisma/seed-volume.ts",
     "vitest.config.ts",
     "vitest.integration.config.ts",
     "vitest.plugins.ts"

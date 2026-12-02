@@ -18,3 +18,4 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [012](ADR-012-versoes-fixadas.md) | Versões fixadas e exceções à "última estável" (TypeScript 6) | Aceito |
 | [013](ADR-013-rustfs-em-dev.md) | RustFS no lugar do MinIO como storage S3 de dev e testes | Aceito |
 | [014](ADR-014-dependencias-do-web.md) | Dependências do web além do `stack.md` | Aceito |
+| [015](ADR-015-autocannon-teste-de-carga.md) | autocannon para o teste de carga local | Aceito |

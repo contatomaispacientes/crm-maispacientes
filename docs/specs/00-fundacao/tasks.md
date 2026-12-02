@@ -123,7 +123,7 @@
   - Testes: `axe` sem violações sérias; teste de teclado no seletor e no upload; evento de erro enviado ao Sentry (transporte simulado) sem dados sensíveis.
   - _Requisitos: FND-11.8, FND-NF6, FND-13.4 (server)_
 
-- [ ] 22. Teste de carga local
+- [x] 22. Teste de carga local
   - Seed de volume (50 sub-contas, 100 mil assets, usuários) e script (k6 ou autocannon, ADR se nova dependência) medindo p95 das rotas de leitura (`/locations`, `/assets`, `/audit-logs`, `/users`); índices ajustados se preciso (com migration e `data-model.md`).
   - Testes: relatório com p95 < 300 ms anexado ao `docs/testes/carga-fundacao.md`.
   - _Requisitos: FND-NF1_
