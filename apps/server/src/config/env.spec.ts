@@ -134,6 +134,15 @@ describe('[FND-01.4] variáveis de ambiente', () => {
     );
   });
 
+  it('[FND-13.4] SENTRY_DSN é opcional: ausente ou vazio desliga, URL inválida é apontada', () => {
+    expect(parseEnv(VALID).SENTRY_DSN).toBeUndefined();
+    expect(parseEnv({ ...VALID, SENTRY_DSN: '' }).SENTRY_DSN).toBeUndefined();
+    expect(parseEnv({ ...VALID, SENTRY_DSN: 'https://k@o0.ingest.sentry.io/1' }).SENTRY_DSN).toContain(
+      'sentry.io',
+    );
+    expect(problemsOf({ ...VALID, SENTRY_DSN: 'nao-e-url' }).map((p) => p.name)).toEqual(['SENTRY_DSN']);
+  });
+
   it('[FND-01.4] a mensagem de erro nunca mostra o valor recebido', () => {
     const problems = problemsOf({ DATABASE_URL: 'senha-vazada-123', REDIS_URL: 'outro-segredo-456' });
     const text = new EnvValidationError(problems).message;

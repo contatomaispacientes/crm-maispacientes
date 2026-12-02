@@ -39,7 +39,10 @@ export function testQueryClient() {
 }
 
 /** O app inteiro (rotas reais) numa rota inicial. */
-export function renderApp(path: string, routes: RouteObject[] = appRoutes) {
+export function renderApp(
+  path: string | { pathname: string; state: unknown },
+  routes: RouteObject[] = appRoutes,
+) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   const client = testQueryClient();
   const utils = render(

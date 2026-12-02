@@ -35,8 +35,8 @@
   --warning-soft: oklch(0.96 0.05 85);
 
   --border: oklch(0.91 0.008 265);
-  /* Borda de campo com 3:1 sobre o branco (WCAG 1.4.11). */
-  --input: oklch(0.66 0.02 265);
+  /* Borda de campo com 3:1 sobre o branco e sobre o fundo da página (WCAG 1.4.11). */
+  --input: oklch(0.64 0.02 265);
   --ring: oklch(0.5 0.2 265);
 
   /* Trilho lateral */

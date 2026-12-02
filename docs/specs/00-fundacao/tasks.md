@@ -118,7 +118,7 @@
   - Testes de componente: upload com progresso e estado final; arquivo inválido barrado no cliente com a mesma regra do `shared`; VIEWER não vê upload nem excluir; sub-conta arquivada mostra aviso e bloqueia ações.
   - _Requisitos: FND-11.7, FND-09.4, FND-04.4, FND-05.5_
 
-- [ ] 21. Acessibilidade e Sentry no server
+- [x] 21. Acessibilidade e Sentry no server
   - Testes `axe` em todas as telas da fundação; foco visível, rótulos ARIA em pt-BR, contraste AA, navegação por teclado (seletor, menus, diálogos, upload). Sentry no server com `SENTRY_DSN` opcional e filtro de dados sensíveis.
   - Testes: `axe` sem violações sérias; teste de teclado no seletor e no upload; evento de erro enviado ao Sentry (transporte simulado) sem dados sensíveis.
   - _Requisitos: FND-11.8, FND-NF6, FND-13.4 (server)_

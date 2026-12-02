@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { captureServerError } from '../observability/sentry';
 
 /** Erro de domínio com código estável em MAIÚSCULAS (tabela de erros do design). */
 export class DomainException extends Error {
@@ -77,6 +78,7 @@ export class DomainExceptionFilter implements ExceptionFilter {
 
     // Detalhe só no log (com requestId); a resposta não expõe nada interno.
     this.logger.error(exception instanceof Error ? exception.stack : String(exception));
+    captureServerError(exception);
     return [
       HttpStatus.INTERNAL_SERVER_ERROR,
       { error: { code: 'INTERNAL_ERROR', message: 'Erro interno. Tente novamente.' } },

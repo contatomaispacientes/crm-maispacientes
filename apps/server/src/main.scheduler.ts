@@ -1,7 +1,8 @@
 import 'reflect-metadata';
 import { loadEnvOrExit } from './config/env';
+import { initSentry } from './common/observability/sentry';
 import { createScheduler } from './app/bootstrap';
 
-loadEnvOrExit();
+initSentry(loadEnvOrExit());
 
 void createScheduler();
