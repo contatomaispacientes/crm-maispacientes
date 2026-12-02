@@ -1,0 +1,48 @@
+# Caddy de borda (ADR-010): único com 80/443 na VPS; roteia por subdomínio. Validar antes de recarregar:
+#   docker compose -f infra/edge/docker-compose.yml run --rm caddy caddy validate --config /etc/caddy/Caddyfile
+{
+	email {$ACME_EMAIL}
+}
+
+(seguranca) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+	import seguranca
+
+	# FND-07.5: corpo acima de 1 MB é recusado na borda (413). Upload de mídia vai direto ao R2.
+	request_body {
+		max_size 1MB
+	}
+
+	handle /api/* {
+		reverse_proxy crm-api:3000
+	}
+	handle /oauth/* {
+		reverse_proxy crm-api:3000
+	}
+	handle /ws/* {
+		reverse_proxy crm-api:3000
+	}
+	handle {
+		reverse_proxy crm-web:80
+	}
+}
+
+{$STATUS_DOMAIN} {
+	import seguranca
+	basic_auth {
+		{$STATUS_USER} {$STATUS_PASSWORD_HASH}
+	}
+	reverse_proxy kuma:3001
+}
+
+# Outros sites da VPS (ex.: o SisteminhaFinanceiro): um arquivo por site em sites/*.caddy.
+import /etc/caddy/sites/*.caddy

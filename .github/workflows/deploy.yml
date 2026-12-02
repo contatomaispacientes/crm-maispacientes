@@ -1,0 +1,102 @@
+# Deploy (FND-14.2): roda na main depois do CI verde.
+# build e push das imagens no GHCR (tag = sha do commit) -> SSH na VPS -> infra/scripts/deploy.sh
+# (pull, migrations como crm_owner, up, espera /health, rollback automático se não ficar saudável).
+# O build acontece aqui, fora da VPS, para não disputar CPU com o SisteminhaFinanceiro (ADR-010).
+#
+# Segredos do repositório: VPS_HOST, VPS_USER, VPS_SSH_KEY (chave privada só deste deploy),
+# VPS_KNOWN_HOSTS (saída de `ssh-keyscan -t ed25519 <host>`). Variável opcional: VITE_SENTRY_DSN.
+# Ambiente `production` no GitHub: configure aprovação manual se quiser um portão antes do deploy.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  images:
+    name: Imagens (${{ matrix.target }})
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        target: [server, tools, web]
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Checkout do commit validado pelo CI
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      - name: Prefixo das imagens (GHCR exige minúsculas)
+        run: echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/crmsociais" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-${{ matrix.target }}:${{ env.SHA }}
+          build-args: VITE_SENTRY_DSN=${{ vars.VITE_SENTRY_DSN }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+
+  deploy:
+    name: Deploy na VPS
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Checkout do commit validado pelo CI
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      - name: Chave SSH
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Enviar infra/ (compose, scripts; os .env ficam só na VPS)
+        env:
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          tar czf - --exclude='infra/.env' --exclude='infra/app.env' --exclude='infra/edge/.env' \
+            --exclude='infra/docker-compose.dev.yml' infra \
+            | ssh -i ~/.ssh/deploy_key "$TARGET" 'mkdir -p /opt/crmsociais && tar xzf - -C /opt/crmsociais'
+
+      - name: Deploy (pull, migrations, up, espera saudável; rollback se falhar)
+        env:
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: ssh -i ~/.ssh/deploy_key "$TARGET" "bash /opt/crmsociais/infra/scripts/deploy.sh '$SHA'"

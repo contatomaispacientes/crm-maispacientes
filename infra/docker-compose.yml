@@ -1,0 +1,168 @@
+# Produção (FND-14.1, ADR-010). Roda atrás do Caddy de borda (infra/edge): nenhuma porta publicada.
+#   cd /opt/crmsociais/infra
+#   cp .env.production.example .env && cp app.env.example app.env   # preencher; chmod 600
+#   APP_VERSION=<sha> docker compose up -d
+# Banco e Redis só na rede interna; `web` e `api` entram também na rede externa `edge`, com alias
+# `crm-web` e `crm-api` para não colidir com os nomes do SisteminhaFinanceiro nessa rede.
+name: crmsociais
+
+x-app: &app
+  image: ${IMAGE_PREFIX:?defina IMAGE_PREFIX em .env}-server:${APP_VERSION:-latest}
+  env_file: app.env
+  restart: unless-stopped
+  init: true
+  security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: ['/tmp:size=256m']
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  logging:
+    driver: json-file
+    options: { max-size: '20m', max-file: '5' }
+
+services:
+  web:
+    image: ${IMAGE_PREFIX}-web:${APP_VERSION:-latest}
+    restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
+    networks:
+      default: {}
+      edge: { aliases: [crm-web] }
+    deploy:
+      resources: { limits: { cpus: '0.25', memory: 64M } }
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+
+  api:
+    <<: *app
+    command: ['node', '--enable-source-maps', 'dist/main.api.js']
+    networks:
+      default: {}
+      edge: { aliases: [crm-api] }
+    deploy:
+      resources: { limits: { cpus: '1.0', memory: 768M } }
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # Compartilha a VPS com o Financeiro (ADR-010): limite de CPU baixo e fila de mídia com pouca concorrência.
+  worker:
+    <<: *app
+    command: ['node', '--enable-source-maps', 'dist/main.worker.js']
+    deploy:
+      resources: { limits: { cpus: '1.0', memory: 1G } }
+
+  # Sempre 1 réplica (ADR-005): a trava no Redis impede dois ativos, mas não escale.
+  scheduler:
+    <<: *app
+    command: ['node', '--enable-source-maps', 'dist/main.scheduler.js']
+    deploy:
+      resources: { limits: { cpus: '0.25', memory: 256M } }
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-crmsociais}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD em .env}
+      # Lidas por init-roles.sh só na primeira inicialização do volume (mudar depois não troca a senha).
+      CRM_OWNER_PASSWORD: ${CRM_OWNER_PASSWORD:?defina CRM_OWNER_PASSWORD em .env}
+      CRM_APP_PASSWORD: ${CRM_APP_PASSWORD:?defina CRM_APP_PASSWORD em .env}
+      CRM_SYSTEM_PASSWORD: ${CRM_SYSTEM_PASSWORD:?defina CRM_SYSTEM_PASSWORD em .env}
+    command: >
+      postgres -c shared_buffers=256MB -c effective_cache_size=768MB -c work_mem=8MB
+      -c max_connections=60 -c log_min_duration_statement=500
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-init-roles.sh:ro
+    deploy:
+      resources: { limits: { cpus: '1.0', memory: 1G } }
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d $${POSTGRES_DB}']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: json-file
+      options: { max-size: '20m', max-file: '5' }
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # noeviction + AOF: o BullMQ não pode perder jobs (ADR-005). maxmemory abaixo do limite do contêiner.
+    command:
+      ['redis-server', '--appendonly', 'yes', '--maxmemory', '200mb', '--maxmemory-policy', 'noeviction']
+    volumes:
+      - redisdata:/data
+    deploy:
+      resources: { limits: { cpus: '0.25', memory: 256M } }
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # pg_dump diário às 03:30 (America/Sao_Paulo) -> volume local + R2 (FND-14.3).
+  backup:
+    build: ./backup
+    image: crmsociais-backup:local
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      TZ: America/Sao_Paulo
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-crmsociais}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET_BACKUPS: ${R2_BUCKET_BACKUPS:-}
+      KUMA_BACKUP_PUSH_URL: ${KUMA_BACKUP_PUSH_URL:-}
+    volumes:
+      - backups:/backups
+    deploy:
+      resources: { limits: { cpus: '0.5', memory: 256M } }
+
+  # Sob demanda: `docker compose run --rm migrate` (migrations como crm_owner, ADR-002).
+  migrate:
+    image: ${IMAGE_PREFIX}-tools:${APP_VERSION:-latest}
+    profiles: [tools]
+    environment:
+      DATABASE_MIGRATE_URL: postgresql://crm_owner:${CRM_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-crmsociais}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Sob demanda, uma vez: cria a agência e o OWNER (NODE_ENV=production não cria dados de exemplo).
+  seed:
+    image: ${IMAGE_PREFIX}-tools:${APP_VERSION:-latest}
+    profiles: [tools]
+    command: ['node_modules/.bin/tsx', 'prisma/seed.ts']
+    env_file: app.env
+    environment:
+      SEED_OWNER_EMAIL: ${SEED_OWNER_EMAIL:?defina SEED_OWNER_EMAIL}
+      SEED_OWNER_PASSWORD: ${SEED_OWNER_PASSWORD:?defina SEED_OWNER_PASSWORD}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+networks:
+  edge:
+    external: true
+
+volumes:
+  pgdata:
+  redisdata:
+  backups:

@@ -1,0 +1,7 @@
+# Copie para sites/financeiro.caddy e ajuste. O serviço do Financeiro precisa estar na rede `edge`
+# (alias abaixo) e deixar de publicar as portas 80/443 (docs/deploy.md, "Mover o Financeiro para trás do edge").
+financeiro.SEUDOMINIO.com.br {
+	import seguranca
+	encode zstd gzip
+	reverse_proxy financeiro-web:80
+}

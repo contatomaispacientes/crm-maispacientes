@@ -130,7 +130,7 @@
 
 ## Produção (depende de subdomínio, SMTP da Hostinger e conta Cloudflare)
 
-- [ ] 23. Artefatos de produção (validados localmente)
+- [x] 23. Artefatos de produção (validados localmente)
   - `Dockerfile` multi-stage (`server` e `web`); `infra/docker-compose.yml` com limites por serviço, `web`/`api` na rede externa `edge`, nada publicado; `infra/edge/` (Caddy de borda com os dois subdomínios, HSTS, `request_body max_size 1MB`, Uptime Kuma em `status.<dominio>`); `deploy.yml` (GHCR com tag do commit → SSH → pull → migrate com `crm_owner` → up → espera health; rollback por `APP_VERSION`); contêiner `backup` (`pg_dump` diário 03:30 + `rclone` para o R2, 30 dias) e `restore-test.sh`; `disk-check.sh`; `docs/deploy.md` com checklist de hardening e o passo a passo da mudança no Financeiro.
   - Testes: stack de produção sobe localmente com o edge e um subdomínio de teste (`*.localhost`); `caddy validate`; backup e restauração com contagens iguais; rollback para a imagem anterior funciona; body > 1 MB barrado no Caddy.
   - _Requisitos: FND-14.1, FND-14.2, FND-14.3, FND-14.4, FND-07.5 (proxy), FND-NF4 (HSTS)_

@@ -31,3 +31,9 @@ Thumbs.db
 desktop.ini
 *.log
 .idea/
+
+# Produção (infra/docker-compose.yml)
+infra/app.env
+infra/.current-version
+infra/edge/.env
+!**/.env.production.example
