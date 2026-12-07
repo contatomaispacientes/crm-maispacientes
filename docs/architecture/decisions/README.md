@@ -9,7 +9,7 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [003](ADR-003-rate-limit.md) | Rate limit de entrada com @nestjs/throttler e Redis | Aceito |
 | [004](ADR-004-sql-injection.md) | Política contra SQL injection | Aceito |
 | [005](ADR-005-processos-api-worker-scheduler.md) | Uma imagem, três processos: api, worker e scheduler | Aceito |
-| [006](ADR-006-storage-r2.md) | Mídia no Cloudflare R2 com upload direto; MinIO em dev | Aceito (dev alterado pelo 013) |
+| [006](ADR-006-storage-r2.md) | Mídia no Cloudflare R2 com upload direto; MinIO em dev | Aceito (dev alterado pelo 013; produção provisoriamente pelo 016) |
 | [007](ADR-007-deploy-vps.md) | Produção em VPS única com Docker Compose e Caddy | Aceito (VPS alterada pelo 010) |
 | [008](ADR-008-frontend-react.md) | Frontend em React + Vite + shadcn/ui | Aceito |
 | [009](ADR-009-timescale-adiado.md) | TimescaleDB adiado até a spec de métricas | Aceito |
@@ -19,3 +19,4 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [013](ADR-013-rustfs-em-dev.md) | RustFS no lugar do MinIO como storage S3 de dev e testes | Aceito |
 | [014](ADR-014-dependencias-do-web.md) | Dependências do web além do `stack.md` | Aceito |
 | [015](ADR-015-autocannon-teste-de-carga.md) | autocannon para o teste de carga local | Aceito |
+| [016](ADR-016-rustfs-provisorio-em-producao.md) | RustFS na VPS como storage de mídia provisório em produção | Aceito |
