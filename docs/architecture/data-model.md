@@ -119,9 +119,96 @@ Portada do SisteminhaFinanceiro sem mudança de regra (refresh opaco guardado co
 | created_by | uuid FK → users | |
 | created_at, updated_at | timestamptz | Índice: (`location_id`, `created_at desc`) |
 
+## Tabelas da spec 01 (Conexões) — design aprovado
+
+Enums: `social_platform` (`FACEBOOK`, `INSTAGRAM`, `TIKTOK`, `YOUTUBE`) · `social_auth_provider` (`META_FACEBOOK`, `META_INSTAGRAM`, `TIKTOK`, `GOOGLE`) · `social_account_type` (`FACEBOOK_PAGE`, `INSTAGRAM_BUSINESS`, `INSTAGRAM_CREATOR`, `TIKTOK_PROFILE`, `YOUTUBE_CHANNEL`) · `social_account_status` (`ACTIVE`, `NEEDS_REAUTH`, `DISCONNECTED`) · `social_grant_status` (`PENDING`, `ACTIVE`) · `social_reauth_reason` (`TOKEN_REVOKED`, `TOKEN_EXPIRED`, `PASSWORD_CHANGED`, `PERMISSION_REMOVED`, `ACCOUNT_UNAVAILABLE`, `AUTH_ERROR`) · `social_notice_kind` (`EXPIRY_7D`, `EXPIRY_1D`, `NEEDS_REAUTH`).
+
+Colunas `*_enc` guardam texto cifrado com AES-256-GCM (`TOKEN_ENCRYPTION_KEY`, com `keyVersion`); nunca saem da api/worker.
+
+### social_grants — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | |
+| location_id | uuid FK → locations | |
+| auth_provider | `social_auth_provider` | |
+| external_user_id | text | Id do usuário na rede (Meta user id, IG user id, TikTok open_id, Google sub) |
+| status | `social_grant_status` | `PENDING` até a seleção; `ACTIVE` depois |
+| access_token_enc | text | |
+| refresh_token_enc | text nulo | TikTok e Google |
+| access_expires_at | timestamptz nulo | Interno (janela de renovação) |
+| refresh_expires_at | timestamptz nulo | Interno |
+| reauth_at | timestamptz nulo | Quando a pessoa terá de entrar de novo; `null` = renovação automática (validade exibida) |
+| scopes | text[] | Concedidos |
+| pending_candidates_enc | text nulo | Candidatos (JSON cifrado, com tokens de Página); só em `PENDING` |
+| pending_expires_at | timestamptz nulo | `created_at` + 30 min; só em `PENDING` |
+| created_by_user_id | uuid FK → users nulo | Quem iniciou (fluxo interno) |
+| invite_id | uuid FK → social_connect_invites nulo | Convite de origem; exatamente um entre `created_by_user_id` e `invite_id` (CHECK) |
+| created_at, updated_at | timestamptz | Índices: (`location_id`, `auth_provider`, `external_user_id`) único entre `ACTIVE` (parcial); (`status`, `pending_expires_at`); (`access_expires_at`); (`reauth_at`) |
+
+### social_accounts — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | |
+| location_id | uuid FK → locations | |
+| grant_id | uuid FK → social_grants nulo | `null` quando `DISCONNECTED`; `ON DELETE SET NULL` |
+| platform | `social_platform` | |
+| auth_provider | `social_auth_provider` | Caminho da última conexão |
+| type | `social_account_type` | |
+| external_id | text | Id da conta na rede (IG: id da conta profissional, igual nos dois caminhos) |
+| name | text | |
+| username | text nulo | |
+| avatar_key | text nulo | `locations/{location_id}/social-accounts/{id}/avatar` |
+| access_token_enc | text nulo | Token próprio do ativo (Página do Facebook; IG vinculado usa o da Página) |
+| status | `social_account_status` | |
+| status_reason | `social_reauth_reason` nulo | Preenchido em `NEEDS_REAUTH` |
+| status_changed_at | timestamptz | |
+| notice_cycle | int | Padrão 0; +1 ao voltar a `ACTIVE` (rearma os avisos) |
+| connected_at | timestamptz | Última conexão |
+| connected_by_user_id | uuid FK → users nulo | |
+| connected_via_invite_id | uuid FK → social_connect_invites nulo | |
+| disconnected_at | timestamptz nulo | |
+| last_checked_at | timestamptz nulo | Última verificação de saúde |
+| created_at, updated_at | timestamptz | Único (`location_id`, `platform`, `external_id`); índices (`location_id`, `status`), (`grant_id`) |
+
+### social_account_claims — classe Agência
+Uma linha por conta externa conectada (não `DISCONNECTED`) na agência. Garante CON-03.1 entre sub-contas sem cliente de sistema.
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| agency_id | uuid | |
+| platform | `social_platform` | |
+| external_id | text | PK (`agency_id`, `platform`, `external_id`) |
+| location_id | uuid | FK composta (`location_id`, `agency_id`) → locations (`id`, `agency_id`) |
+| account_id | uuid FK → social_accounts | Único; `ON DELETE CASCADE` |
+| created_at | timestamptz | |
+
+### social_connect_invites — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | |
+| location_id | uuid FK → locations | |
+| token_hash | text único | SHA-256 da parte secreta do token; o token só aparece na criação |
+| platforms | `social_platform`[] | ≥ 1 |
+| expires_at | timestamptz | `created_at` + 1 a 30 dias |
+| revoked_at | timestamptz nulo | |
+| revoked_by | uuid FK → users nulo | |
+| created_by | uuid FK → users | |
+| created_at | timestamptz | Índice (`location_id`, `created_at desc`) |
+
+### social_account_notices — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| account_id | uuid FK → social_accounts | `ON DELETE CASCADE` |
+| location_id | uuid | Para a política RLS |
+| kind | `social_notice_kind` | |
+| cycle | int | `social_accounts.notice_cycle` no envio |
+| sent_at | timestamptz | PK (`account_id`, `kind`, `cycle`): um aviso por conta, marco e ciclo |
+
+Roles: `crm_app` com DML nas cinco; `crm_system` lê `social_grants` (`id`, `location_id`, prazos, `status`) e `social_accounts` (`id`, `location_id`, `status`, `grant_id`) para as varreduras do scheduler.
+
 ## Changelog
 
 | Data | Mudança |
 | --- | --- |
 | 30/11/2026 | Versão inicial (spec 00). |
 | 30/11/2026 | Tarefa 5 (migrations `20261130000000_roles_and_rls` e `20261130000100_fundacao`): `auth_lockouts.window_started_at` (janela de 15 min do FND-02.5); FK composta `location_users → locations (id, agency_id)`; índice parcial do nome único entre ativas, sem diferenciar maiúsculas; extensão `citext`. `users` fica sem RLS por decisão (classe Sistema) e consta da lista justificada do teste `rls-coverage`. |
+| 07/12/2026 | Spec 01 (design aprovado em 07/12/2026): `social_grants`, `social_accounts`, `social_account_claims` (classe Agência, unicidade da conta externa na agência), `social_connect_invites`, `social_account_notices` e sete enums. A migration entra na tarefa de schema da spec 01, depois da aprovação. |
