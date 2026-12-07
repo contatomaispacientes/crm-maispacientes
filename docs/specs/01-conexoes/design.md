@@ -102,6 +102,7 @@ Base `/api/v1`. Rotas de sub-conta passam pelo `LocationGuard` (404 `LOCATION_NO
 | --- | --- | --- | --- | --- | --- |
 | GET | `/locations/:locationId/social-accounts` | `SOCIAL_ACCOUNTS_VIEW` | — | `SocialAccount[]` (todas, inclusive `DISCONNECTED`; ordem: precisa de ação → ativas → desconectadas) | CON-04.1, 04.2, 04.3, 04.6 |
 | GET | `/locations/:locationId/integration-status` | `SOCIAL_ACCOUNTS_VIEW` | — | `IntegrationStatus` | CON-12.1, 12.2, 06.1 |
+| GET | `/locations/:locationId/social-providers` | `SOCIAL_ACCOUNTS_MANAGE` | — | `ProviderAvailability[]` (os quatro provedores) | CON-01.1, 02.2 |
 | POST | `/locations/:locationId/social-oauth/start` | `SOCIAL_ACCOUNTS_MANAGE` · `oauth` | `{ provider }` | `{ authorizeUrl }` | CON-01.1, 02.2, 11.1 |
 | POST | `/locations/:locationId/social-accounts/:accountId/reconnect` | `SOCIAL_ACCOUNTS_MANAGE` · `oauth` | `{ provider? }` (só o Instagram escolhe o caminho) | `{ authorizeUrl }` | CON-07.1, 07.2, 07.3 |
 | GET | `/oauth/:provider/callback` | público · `oauth` | `OAuthCallbackQuery` | 302 → `/conexao/retorno?…` (nunca JSON) | CON-01.2, 01.5–01.7, 01.9, 07.1, 07.2, 11.2, NF4 |
@@ -124,7 +125,8 @@ Base `/api/v1`. Rotas de sub-conta passam pelo `LocationGuard` (404 `LOCATION_NO
 - `IntegrationStatus = { counts: { ACTIVE, NEEDS_REAUTH, DISCONNECTED }, actionRequired: [{ accountId, platform, name, kind: 'NEEDS_REAUTH' | 'EXPIRING', reasonLabel, daysLeft? }] }`.
 - `GrantCandidates = { provider, expiresAt, candidates: [{ externalId, platform, type, name, username, pictureUrl, availability: 'AVAILABLE' | 'CONNECTED_HERE' | 'CONNECTED_ELSEWHERE' | 'NOT_SUPPORTED', reasonLabel?, elsewhereLocationName? }] }`. `pictureUrl` aponta para a cópia no storage.
 - `ConnectInvite = { id, platforms, createdBy: { name }, createdAt, expiresAt, status: 'ACTIVE' | 'EXPIRED' | 'REVOKED', accountsConnected }`.
-- `PublicInvite = { agencyName, locationName, platforms, capabilities: ['PUBLISH', 'READ_METRICS'], expiresAt }`. `PublicConnectedAccount = { platform, type, name }`.
+- `ProviderAvailability = { provider, configured }`. `configured` diz se o ambiente tem as credenciais do app; nenhuma credencial sai na resposta.
+- `PublicInvite = { agencyName, locationName, platforms, providers, capabilities: ['PUBLISH', 'READ_METRICS'], expiresAt }`; `providers` traz só os provedores configurados que atendem alguma rede do convite. `PublicConnectedAccount = { platform, type, name }`.
 
 ## Schemas (packages/shared)
 
@@ -325,12 +327,12 @@ Os códigos do callback chegam ao front pela URL e têm mensagem pt-BR em `OAUTH
 | `/conectar` | Página pública do convite (lê `#token`, guarda no `sessionStorage` da aba e limpa o fragmento com `history.replaceState`) | público |
 | `/conectar/selecionar/:grantId`, `/conectar/concluido` | Seleção e confirmação pelo cliente (CON-10.6) | público |
 
-- **Lista** (CON-04): cartão por conta com ícone da rede, foto (ou iniciais), nome, `@usuário`, tipo, "conectada em … por …" (ou "pelo convite"), validade ("renovação automática" ou "vence em N dias") e selo de status com **ícone e texto**: `CheckCircle` "Conectada", `AlertTriangle` "Precisa reconectar" + motivo, `CircleOff` "Desconectada" (CON-04.6). Contas `NEEDS_REAUTH` ou com ≤ 7 dias ganham destaque e o botão "Reconectar" visível, só para quem tem `MANAGE` (CON-04.3, 04.5). Menu da conta: Reconectar, Desconectar. "Conectar rede" abre um menu: Facebook e Instagram (pelo Facebook) · Instagram (login do Instagram) · TikTok · YouTube; provedor não configurado aparece desabilitado com "em breve".
+- **Lista** (CON-04): cartão por conta com ícone da rede, foto (ou iniciais), nome, `@usuário`, tipo, "conectada em … por …" (ou "pelo convite"), validade ("renovação automática" ou "vence em N dias") e selo de status com **ícone e texto**: `CheckCircle` "Conectada", `AlertTriangle` "Precisa reconectar" + motivo, `CircleOff` "Desconectada" (CON-04.6). Contas `NEEDS_REAUTH` ou com ≤ 7 dias ganham destaque e o botão "Reconectar" visível, só para quem tem `MANAGE` (CON-04.3, 04.5). Menu da conta: Reconectar, Desconectar. "Conectar rede" abre um menu: Facebook e Instagram (pelo Facebook) · Instagram (login do Instagram) · TikTok · YouTube; provedor não configurado (`GET social-providers`) aparece desabilitado com "em breve".
 - **Seleção** (CON-01.2, 01.4, 02.3): caixas de seleção agrupadas por tipo; item desabilitado mostra o motivo; contador do tempo restante (30 min); "Cancelar" chama o `DELETE` do grant. Um 409 desmarca as contas de `details` e explica; um 410 volta à lista com "A autorização venceu. Conecte de novo."
 - **Desconectar** (CON-08.1): `AlertDialog` com "N posts agendados ficarão retidos até reconectar" (o preview é buscado ao abrir).
 - **Convites** (CON-09): tabela com redes, criador, criação, expiração, estado (selo com texto) e contas conectadas. "Novo convite" abre `Dialog` com as redes e o campo de dias (1–30, padrão 7); o link aparece **uma vez**, com botão copiar e o aviso "Copie agora: este link não será mostrado de novo". "Revogar" pede confirmação.
 - **Banner** (CON-06.1, CON-12): no `AppLayout` das rotas `/l/:locationId/*`, `useQuery(['integration-status', locationId], { refetchInterval: 60_000 })`; mostra "N contas precisam de atenção" com link para `/contas` e some quando `actionRequired` fica vazio (CON-06.5). Conectar, reconectar e desconectar invalidam `social-accounts` e `integration-status`.
-- **Página pública** (CON-10, NF7): nome da agência e do cliente, redes liberadas, o que a agência poderá fazer (publicar e ler métricas) e um botão por rede; nenhum outro dado. `INVITE_INVALID` → "Este link não é válido. Peça um novo link à agência." Layout próprio sem menu, pt-BR, utilizável a 375 px, foco visível.
+- **Página pública** (CON-10, NF7): nome da agência e do cliente, redes liberadas, o que a agência poderá fazer (publicar e ler métricas) e um botão por provedor de `PublicInvite.providers` (rede sem provedor configurado aparece como "em breve"); nenhum outro dado. `INVITE_INVALID` → "Este link não é válido. Peça um novo link à agência." Layout próprio sem menu, pt-BR, utilizável a 375 px, foco visível.
 - O menu lateral ganha "Contas" (ícone `Link2`) para quem tem `SOCIAL_ACCOUNTS_VIEW`.
 - Estados vazio, carregando e erro com `states.tsx`. Visual definido com `impeccable` na tarefa de UI.
 
@@ -375,3 +377,4 @@ Cada teste cita o ID: `it('[CON-03.2] conta em outra sub-conta é recusada sem r
 | --- | --- |
 | 07/12/2026 | Versão inicial. Schema novo: `social_grants`, `social_accounts`, `social_account_claims`, `social_connect_invites`, `social_account_notices` e enums (registrados em `data-model.md`). Permissões `SOCIAL_ACCOUNTS_VIEW` e `SOCIAL_ACCOUNTS_MANAGE`; limites `oauth` e `connect_invite`; ADR-017. A pergunta em aberto do requirements fecha na tabela de escopos, validade e revogação (documentação conferida em 07/12/2026; o prazo do refresh do TikTok diverge na documentação e é lido da resposta). |
 | 07/12/2026 | Aprovado pelo usuário; ADR-017 aceito. |
+| 07/12/2026 | Lacuna achada ao escrever as tarefas: o front não tinha como saber quais provedores estão configurados. Rota `GET /locations/:locationId/social-providers` e campo `providers` em `PublicInvite`. Aprovado pelo usuário. |
