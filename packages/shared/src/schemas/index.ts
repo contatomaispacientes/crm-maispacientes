@@ -4,3 +4,4 @@ export * from './users.js';
 export * from './locations.js';
 export * from './media.js';
 export * from './audit.js';
+export * from './connections.js';

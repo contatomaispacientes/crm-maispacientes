@@ -5,7 +5,7 @@
 
 ## Base
 
-- [ ] 1. Adicionar contratos de conexões ao `shared`
+- [x] 1. Adicionar contratos de conexões ao `shared`
   - `social.ts` (enums, `PROVIDER_PLATFORMS`, `PROVIDER_SLUG`, `REQUIRED_SCOPES`, rótulos de motivo, `NO_ELIGIBLE_HINTS`, `OAUTH_ERROR_MESSAGES`, `daysLeft`, `INVITE_VALIDITY`) e `schemas/connections.ts`; permissões `SOCIAL_ACCOUNTS_VIEW` e `SOCIAL_ACCOUNTS_MANAGE`; limites `oauth` e `connect_invite` em `rate-limits.ts`, ligados ao throttler do server (chaves do design, fail closed com Redis fora).
   - Testes: schemas rejeitam chave desconhecida, ids repetidos e token de convite fora do formato; validade 1–30 com padrão 7; `daysLeft`; `can()` nas células novas; `REQUIRED_SCOPES` de cada provedor cobre publicação e métricas; os dois limites estouram no valor certo e respondem 503 com Redis parado.
   - _Requisitos: CON-01.1, CON-04.2, CON-04.5, CON-09.6, CON-09.7, CON-NF3_

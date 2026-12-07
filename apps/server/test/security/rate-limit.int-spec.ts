@@ -104,6 +104,30 @@ describe('[FND-07.1] limites nomeados', () => {
     expect((await call(app, 'locations/a/upload', { user: 'u2' })).status).toBe(201);
   });
 
+  it('[CON-NF3] oauth: 20/min por IP + usuário; sem sessão, por IP', async () => {
+    const send = () => call(app, 'oauth', { method: 'get', user: 'u1' });
+    expectLimited(await exhaust(RATE_LIMITS.oauth.limit, send), 60);
+    expect((await call(app, 'oauth', { method: 'get', user: 'u2' })).status).toBe(200);
+    expect((await call(app, 'oauth', { method: 'get', user: 'u1', ip: '203.0.113.11' })).status).toBe(200);
+    const anonymous = () => call(app, 'oauth', { method: 'get' });
+    expectLimited(await exhaust(RATE_LIMITS.oauth.limit, anonymous), 60);
+  });
+
+  it('[CON-NF3] connect_invite: 30/15 min por IP, mesmo trocando o token', async () => {
+    let n = 0;
+    const send = () => call(app, 'connect-invite', { body: { token: `token-${n++}` } });
+    expectLimited(await exhaust(RATE_LIMITS.connect_invite.limit, send), 900);
+    expect((await call(app, 'connect-invite', { ip: '203.0.113.11' })).status).toBe(201);
+  });
+
+  it('[CON-NF3] rota com connect_invite e oauth: vale o que estourar primeiro', async () => {
+    const send = () => call(app, 'connect-invite/oauth');
+    expectLimited(await exhaust(RATE_LIMITS.oauth.limit, send), 60);
+    // As 20 que passaram também contaram no connect_invite; a barrada no oauth, não (o guard para ali).
+    const left = RATE_LIMITS.connect_invite.limit - RATE_LIMITS.oauth.limit;
+    expectLimited(await exhaust(left, () => call(app, 'connect-invite')), 900);
+  });
+
   it('[FND-07.1] limite específico soma ao geral: o anônimo por IP vale mesmo variando o e-mail', async () => {
     let n = 0;
     const send = () => call(app, 'login', { body: { email: `u${n++}@clinica.example` } });
@@ -181,6 +205,16 @@ describe('[FND-07.4] Redis fora', () => {
 
   it.each(['login', 'invite'])('[FND-07.4] rota %s (auth/invite) responde 503', async (path) => {
     const res = await call(isolated, path, { body: { email: EMAIL, token: INVITE_TOKEN } });
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('SERVICE_UNAVAILABLE');
+  });
+
+  it.each([
+    ['get', 'oauth'],
+    ['post', 'connect-invite'],
+    ['post', 'connect-invite/oauth'],
+  ] as const)('[CON-NF3] %s %s responde 503 com o Redis fora', async (method, path) => {
+    const res = await call(isolated, path, { method });
     expect(res.status).toBe(503);
     expect(res.body.error.code).toBe('SERVICE_UNAVAILABLE');
   });

@@ -22,7 +22,10 @@ export function trackerFor(name: RateLimitName, input: TrackerInput, secret: str
   const ip = normalizeIp(input.ip);
   switch (name) {
     case 'anonymous':
+    case 'connect_invite':
       return ip;
+    case 'oauth':
+      return input.userId ? `${ip}:${input.userId}` : ip;
     case 'authenticated':
       return input.userId ?? ip;
     case 'upload':

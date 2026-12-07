@@ -13,6 +13,9 @@ const MATRIX: Record<Permission, [boolean, boolean, boolean, boolean, boolean]> 
   MEDIA_VIEW: [true, true, true, true, true],
   MEDIA_UPLOAD: [true, true, true, true, false],
   MEDIA_DELETE: [true, true, true, true, false],
+  // Spec 01 (CON-04.5).
+  SOCIAL_ACCOUNTS_VIEW: [true, true, true, true, true],
+  SOCIAL_ACCOUNTS_MANAGE: [true, true, true, false, false],
 };
 
 const SUBJECTS = [
@@ -58,5 +61,14 @@ describe('[FND-05.6] papel efetivo na sub-conta', () => {
   it('[FND-05.6] MEMBER usa o papel do vínculo, ou nenhum', () => {
     expect(effectiveLocationRole('MEMBER', 'EDITOR')).toBe('EDITOR');
     expect(effectiveLocationRole('MEMBER', undefined)).toBeNull();
+  });
+});
+
+describe('[CON-04.5] permissões das contas conectadas', () => {
+  it('[CON-04.5] todos os papéis veem; só MANAGER, OWNER e ADMIN gerenciam', () => {
+    for (const { name, subject } of SUBJECTS) {
+      expect(can(subject, 'SOCIAL_ACCOUNTS_VIEW'), name).toBe(true);
+      expect(can(subject, 'SOCIAL_ACCOUNTS_MANAGE'), name).toBe(['OWNER', 'ADMIN', 'MANAGER'].includes(name));
+    }
   });
 });

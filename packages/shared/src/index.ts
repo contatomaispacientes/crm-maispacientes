@@ -3,6 +3,7 @@ import './zod.js';
 
 export { z } from './zod.js';
 export * from './enums.js';
+export * from './social.js';
 export * from './permissions.js';
 export * from './rate-limits.js';
 export * from './media-limits.js';

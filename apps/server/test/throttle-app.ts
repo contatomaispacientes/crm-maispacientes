@@ -59,6 +59,25 @@ class ThrottleTestController {
     return { ok: true };
   }
 
+  @Get('oauth')
+  @RateLimit('oauth')
+  oauth() {
+    return { ok: true };
+  }
+
+  @Post('connect-invite')
+  @RateLimit('connect_invite')
+  connectInvite(@Body() _body: unknown) {
+    return { ok: true };
+  }
+
+  // Como o início do fluxo pelo convite: dois limites específicos na mesma rota.
+  @Post('connect-invite/oauth')
+  @RateLimit('connect_invite', 'oauth')
+  connectInviteOauth(@Body() _body: unknown) {
+    return { ok: true };
+  }
+
   @Post('locations/:locationId/upload')
   @RateLimit('upload')
   upload() {

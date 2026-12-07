@@ -15,6 +15,8 @@ export const PERMISSIONS = Object.freeze({
   MEDIA_VIEW: { scope: 'location', roles: ['MANAGER', 'EDITOR', 'VIEWER'] },
   MEDIA_UPLOAD: { scope: 'location', roles: ['MANAGER', 'EDITOR'] },
   MEDIA_DELETE: { scope: 'location', roles: ['MANAGER', 'EDITOR'] },
+  SOCIAL_ACCOUNTS_VIEW: { scope: 'location', roles: ['MANAGER', 'EDITOR', 'VIEWER'] },
+  SOCIAL_ACCOUNTS_MANAGE: { scope: 'location', roles: ['MANAGER'] },
 } as const satisfies Record<
   string,
   { scope: 'agency'; roles: readonly AgencyRole[] } | { scope: 'location'; roles: readonly LocationRole[] }

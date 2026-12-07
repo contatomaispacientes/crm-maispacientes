@@ -8,6 +8,8 @@ export const RATE_LIMITS = deepFreeze({
   auth: { limit: 5, ttlMs: 60_000, key: 'ip+email' },
   invite: { limit: 5, ttlMs: 900_000, key: 'ip+token' },
   upload: { limit: 60, ttlMs: 60_000, key: 'user+location' },
+  oauth: { limit: 20, ttlMs: 60_000, key: 'ip+user' },
+  connect_invite: { limit: 30, ttlMs: 900_000, key: 'ip' },
 } as const);
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

@@ -70,6 +70,12 @@ class PermissionTestController {
   @Get('MEDIA_DELETE') @Requires('MEDIA_DELETE') i() {
     return { ok: true };
   }
+  @Get('SOCIAL_ACCOUNTS_VIEW') @Requires('SOCIAL_ACCOUNTS_VIEW') j() {
+    return { ok: true };
+  }
+  @Get('SOCIAL_ACCOUNTS_MANAGE') @Requires('SOCIAL_ACCOUNTS_MANAGE') k() {
+    return { ok: true };
+  }
   @Get('free/:id')
   free(@Param('id') id: string) {
     return { id };
@@ -101,6 +107,9 @@ const EXPECTED: Record<Permission, Subject[]> = {
   MEDIA_VIEW: ALL,
   MEDIA_UPLOAD: ['OWNER', 'ADMIN', 'MANAGER', 'EDITOR'],
   MEDIA_DELETE: ['OWNER', 'ADMIN', 'MANAGER', 'EDITOR'],
+  // Spec 01 (CON-04.5).
+  SOCIAL_ACCOUNTS_VIEW: ALL,
+  SOCIAL_ACCOUNTS_MANAGE: ['OWNER', 'ADMIN', 'MANAGER'],
 };
 
 const cases = (Object.keys(EXPECTED) as Permission[]).flatMap((permission) =>

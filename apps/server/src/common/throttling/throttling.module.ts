@@ -24,10 +24,11 @@ const reflector = new Reflector();
 function applies(name: RateLimitName, context: ExecutionContext): boolean {
   if (name === 'anonymous') return !tenantContext.get().userId;
   if (name === 'authenticated') return !!tenantContext.get().userId;
-  return (
-    reflector.getAllAndOverride<string>(RATE_LIMIT_METADATA, [context.getHandler(), context.getClass()]) ===
-    name
-  );
+  const route = reflector.getAllAndOverride<RateLimitName[] | undefined>(RATE_LIMIT_METADATA, [
+    context.getHandler(),
+    context.getClass(),
+  ]);
+  return route?.includes(name) ?? false;
 }
 
 export function throttlerOptions(env: Env, redis: Redis): ThrottlerModuleOptions {

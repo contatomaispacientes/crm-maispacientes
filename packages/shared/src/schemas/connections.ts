@@ -1,0 +1,75 @@
+import { INVITE_VALIDITY, SocialAuthProviderEnum, SocialPlatformEnum } from '../social.js';
+import { z } from '../zod.js';
+import { PaginationSchema } from './common.js';
+
+const hasNoRepeats = (values: readonly string[]) => new Set(values).size === values.length;
+const NO_REPEATS_ERROR = { error: 'Há itens repetidos' };
+
+const externalIds = z
+  .array(z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/))
+  .min(1)
+  .max(50)
+  .refine(hasNoRepeats, NO_REPEATS_ERROR);
+
+export const OAuthStartSchema = z.strictObject({ provider: SocialAuthProviderEnum });
+export type OAuthStartInput = z.infer<typeof OAuthStartSchema>;
+
+/** Só o Instagram escolhe o caminho na reconexão (CON-07.1). */
+export const ReconnectSchema = z.strictObject({
+  provider: z.enum(['META_FACEBOOK', 'META_INSTAGRAM']).optional(),
+});
+export type ReconnectInput = z.infer<typeof ReconnectSchema>;
+
+export const GrantConfirmSchema = z.strictObject({ externalIds });
+export type GrantConfirmInput = z.infer<typeof GrantConfirmSchema>;
+
+export const ConnectInviteCreateSchema = z.strictObject({
+  platforms: z.array(SocialPlatformEnum).min(1).max(4).refine(hasNoRepeats, NO_REPEATS_ERROR),
+  validityDays: z
+    .number()
+    .int()
+    .min(INVITE_VALIDITY.min)
+    .max(INVITE_VALIDITY.max)
+    .default(INVITE_VALIDITY.default),
+});
+export type ConnectInviteCreateInput = z.infer<typeof ConnectInviteCreateSchema>;
+
+/** `agência.sub-conta.segredo`, cada parte em base64url (design, Regra 9). */
+export const ConnectInviteTokenSchema = z.strictObject({
+  token: z.string().regex(/^[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/),
+});
+export type ConnectInviteTokenInput = z.infer<typeof ConnectInviteTokenSchema>;
+
+export const PublicOAuthStartSchema = ConnectInviteTokenSchema.extend({
+  provider: SocialAuthProviderEnum,
+}).strict();
+export type PublicOAuthStartInput = z.infer<typeof PublicOAuthStartSchema>;
+
+export const PublicGrantConfirmSchema = ConnectInviteTokenSchema.extend({ externalIds }).strict();
+export type PublicGrantConfirmInput = z.infer<typeof PublicGrantConfirmSchema>;
+
+export const ConnectInviteListQuerySchema = PaginationSchema;
+
+const param = z.string().max(2048).optional();
+
+/**
+ * Parâmetros que as quatro redes mandam no retorno. É a única rota com parâmetros escolhidos
+ * por terceiros: um parâmetro novo de uma rede entra aqui.
+ */
+export const OAuthCallbackQuerySchema = z.strictObject({
+  code: param,
+  state: param,
+  scope: param,
+  scopes: param,
+  granted_scopes: param,
+  denied_scopes: param,
+  error: param,
+  error_code: param,
+  error_reason: param,
+  error_description: param,
+  error_message: param,
+  authuser: param,
+  prompt: param,
+  hd: param,
+});
+export type OAuthCallbackQuery = z.infer<typeof OAuthCallbackQuerySchema>;

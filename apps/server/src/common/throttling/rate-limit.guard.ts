@@ -17,7 +17,12 @@ import { hmacHex } from '../security/hmac';
 import { RateLimitStorageError } from './redis-throttler.storage';
 
 /** Sem contador, estas rotas não atendem (FND-07.4, ADR-003). */
-const FAIL_CLOSED: ReadonlySet<string> = new Set<RateLimitName>(['auth', 'invite']);
+const FAIL_CLOSED: ReadonlySet<string> = new Set<RateLimitName>([
+  'auth',
+  'invite',
+  'oauth',
+  'connect_invite',
+]);
 
 /** Chave no Redis: um contador por limite e rastreador, comum a todas as rotas. */
 export function rateLimitKey(name: string, tracker: string) {

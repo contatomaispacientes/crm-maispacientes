@@ -43,4 +43,13 @@ describe('[FND-07.1] rastreadores do rate limit', () => {
     expect(tracker).not.toContain('token-super-secreto');
     expect(trackerFor('invite', { ip: IP, body: {} }, SECRET)).toBe(IP);
   });
+
+  it('[CON-NF3] oauth = IP + usuário; sem sessão, só IP', () => {
+    expect(trackerFor('oauth', { ip: IP, userId: 'u1' }, SECRET)).toBe(`${IP}:u1`);
+    expect(trackerFor('oauth', { ip: IP }, SECRET)).toBe(IP);
+  });
+
+  it('[CON-NF3] connect_invite = só IP, mesmo variando o token ou com sessão', () => {
+    expect(trackerFor('connect_invite', { ip: IP, userId: 'u1', body: { token: 'a' } }, SECRET)).toBe(IP);
+  });
 });
