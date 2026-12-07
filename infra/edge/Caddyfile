@@ -38,7 +38,9 @@
 
 {$STATUS_DOMAIN} {
 	import seguranca
-	basic_auth {
+	# O push dos monitores (cron do disco, backup) não passa pelo basic auth: o token na URL já é o segredo.
+	@painel not path /api/push/*
+	basic_auth @painel {
 		{$STATUS_USER} {$STATUS_PASSWORD_HASH}
 	}
 	reverse_proxy kuma:3001

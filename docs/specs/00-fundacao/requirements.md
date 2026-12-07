@@ -1,6 +1,6 @@
     # 00 — Fundação · Requisitos
 
-> Status: **Aprovado** · Prefixo: `FND` · Depende de: — · Marco: M1 (Fase 1 da referência, seção 10.4 + 11.13)
+> Status: **Implementado** · Prefixo: `FND` · Depende de: — · Marco: M1 (Fase 1 da referência, seção 10.4 + 11.13)
 
 ## Contexto
 

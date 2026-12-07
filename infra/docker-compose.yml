@@ -201,9 +201,11 @@ services:
     profiles: [tools]
     command: ['node_modules/.bin/tsx', 'prisma/seed.ts']
     env_file: app.env
+    # Sem `:?`: depois do seed a senha sai do .env, e uma variável obrigatória aqui quebraria todo
+    # `docker compose` (inclusive o deploy.sh). O próprio seed recusa e-mail inválido e senha fora da política.
     environment:
-      SEED_OWNER_EMAIL: ${SEED_OWNER_EMAIL:?defina SEED_OWNER_EMAIL}
-      SEED_OWNER_PASSWORD: ${SEED_OWNER_PASSWORD:?defina SEED_OWNER_PASSWORD}
+      SEED_OWNER_EMAIL: ${SEED_OWNER_EMAIL:-}
+      SEED_OWNER_PASSWORD: ${SEED_OWNER_PASSWORD:-}
     depends_on:
       postgres: { condition: service_healthy }
 

@@ -43,7 +43,7 @@ Em `/opt/edge`: `docker-compose.yml`, `Caddyfile`, `sites/` e `.env` (a partir d
 1. Checklist de hardening (abaixo), registros A de `app.`, `status.` e `media.` apontando para a VPS e `docker network create edge`.
 2. Subir o edge (`/opt/edge`): `caddy validate`, depois `docker compose up -d`. Só então mover o Financeiro (próxima seção).
 3. Preencher `.env` e `app.env`; rodar o `deploy.yml` (ou `infra/scripts/deploy.sh <sha>` na VPS).
-4. Uma única vez, criar a agência e o OWNER: `docker compose --profile tools run --rm seed` (em produção não cria dados de exemplo). Depois, apagar `SEED_OWNER_PASSWORD` do `.env`.
+4. Uma única vez, criar a agência e o OWNER: `export APP_VERSION=$(cat .current-version) && docker compose --profile tools run --rm seed` (em produção não cria dados de exemplo). Depois, apagar `SEED_OWNER_PASSWORD` do `.env`.
 5. Cadastrar os monitores no Kuma (abaixo) e conferir o backup.
 
 ## Mover o Financeiro para trás do edge (ADR-010, janela combinada)
@@ -67,6 +67,8 @@ O certificado do Financeiro é reemitido pelo novo Caddy; os dados antigos do Ca
 3. Se não ficar saudável, o script volta sozinho para a versão anterior (guardada em `infra/.current-version`) e termina com erro, o que falha o job.
 
 Rollback manual: `infra/scripts/deploy.sh <sha anterior>` (roda a migration, que é no-op, e sobe a versão antiga).
+
+**Comandos manuais do Compose** (`exec`, `run`, `logs`) em `/opt/crmsociais/infra`: antes, `export APP_VERSION=$(cat .current-version)`. As imagens só existem com a tag do commit; sem isso o Compose procura `:latest`, que não existe, e um `up` manual derrubaria os serviços.
 
 **Limite conhecido:** migrations só andam para a frente. O rollback de imagem só é seguro se a versão anterior funciona com o schema novo; por isso, mudança destrutiva de schema (remover ou renomear coluna) se faz em duas versões: primeiro o código deixa de usar, depois a migration remove.
 
@@ -98,23 +100,23 @@ Cron do disco (só envia o push se o disco estiver abaixo de 80%; sem push o Kum
 */5 * * * * KUMA_DISK_PUSH_URL=https://status.<dominio>/api/push/TOKEN /opt/crmsociais/infra/scripts/disk-check.sh
 ```
 
-Alertas por e-mail ou Telegram nas notificações do Kuma. O acesso a `status.<dominio>` tem basic auth do Caddy e, depois, o login do próprio Kuma.
+Alertas por e-mail ou Telegram nas notificações do Kuma. O acesso a `status.<dominio>` tem basic auth do Caddy e, depois, o login do próprio Kuma. Só `/api/push/*` passa sem o basic auth (o token na URL é o segredo): sem isso, o cron do disco e o backup receberiam 401 e os monitores Push cairiam.
 
 ## Checklist de hardening da VPS (FND-14.5)
 
-A VPS já é do Financeiro: conferir o que existe e ajustar só o que faltar. Registrar a data e o resultado na tarefa 24.
+A VPS já é do Financeiro: conferir o que existe e ajustar só o que faltar. Conferido em 07/12/2026 (tarefa 25):
 
-- [ ] Ubuntu LTS atualizado; `unattended-upgrades` ligado.
-- [ ] Usuário não-root com sudo; SSH só por chave; `PermitRootLogin no`.
-- [ ] Firewall (UFW e o do painel da Hostinger): só 22, 80 e 443.
-- [ ] `fail2ban` para o SSH.
-- [ ] Rotação de logs do Docker (já no Compose) e `docker system prune` semanal.
-- [ ] Swap de 2 a 4 GB (evita OOM em pico).
-- [ ] Monitores do Kuma e alertas conferidos (tabela acima).
-- [ ] Sentry no front e no back (`VITE_SENTRY_DSN` e `SENTRY_DSN`).
-- [ ] `.env` e `app.env` com `chmod 600`; chave SSH do deploy só com acesso a `/opt/crmsociais`.
+- [x] Ubuntu 22.04.5 LTS; `unattended-upgrades` ligado; reboot pendente do kernel feito na janela de 07/12.
+- [x] SSH só por chave (`PasswordAuthentication no`). Usuário `ubuntu` com sudo existe, mas o root continua entrando **só com chave** (`PermitRootLogin prohibit-password`): os deploys do Financeiro e do crmsociais entram como root.
+- [x] Firewall: UFW só 22, 80 e 443 (o firewall do painel da Hostinger não está em uso).
+- [x] `fail2ban` com a jail do `sshd`.
+- [x] Rotação de logs nos Compose do crmsociais e do edge; `/etc/cron.weekly/docker-prune` (só `image prune` e `builder prune`: `system prune` apagaria a rede `edge` quando vazia, e `image prune -a` as imagens do rollback). Os contêineres do Financeiro ainda sem limite de log.
+- [x] Swap de 2 GB (`vm.swappiness=10`).
+- [x] Monitores do Kuma e alerta por e-mail conferidos (tabela acima).
+- [ ] Sentry no front e no back (`VITE_SENTRY_DSN` e `SENTRY_DSN`): pendente, sem projeto no Sentry ainda.
+- [x] `.env` e `app.env` com `chmod 600`. A chave do deploy (`deploy-crmsociais-github`) é do root, como a do Financeiro; restringir a `/opt/crmsociais` exigiria um usuário de deploy no grupo `docker`, o que equivale a root.
 
-## Como as tarefas 23 e 24 foram validadas (localmente)
+## Como as tarefas 23 a 25 foram validadas
 
 ### Tarefa 23
 
@@ -129,3 +131,16 @@ Mesma montagem da tarefa 23, agora com o edge nas portas 80/443 e `media.crm-tes
 - O domínio de mídia resolve para o Caddy dentro da rede `edge` (DNS do Docker, também pelo Node).
 - De ponta a ponta, por um cliente de fora da rede Docker: login do OWNER com as 2 etapas → sub-conta → URL pré-assinada em `https://media.…/crm-media/` → `PUT` de 2 MB pelo Caddy (200) → `complete` com o `HEAD` da api pelo endereço público (`READY`) → leitura pública com bytes iguais → listagem do bucket negada (403) → exclusão do asset e objeto removido (404) → corpo de 2 MB em `/api` recusado na borda (413).
 - Logs de api e worker sem erros de conexão ou de certificado.
+
+### Tarefa 25 (primeiro deploy na VPS, 07/12/2026)
+
+VPS `srv1273056` (KVM 1: 1 vCPU, 4 GB, 50 GB), a mesma do Financeiro. Domínios: `crmsociais.maispacientes.ia.br` (app), `media.crmsociais.…` e `status.crmsociais.…`; Financeiro em `financeiro.maispacientes.ia.br`. Imagens no GHCR públicas (repositório público): a VPS não precisa de `docker login`.
+
+- **Janela (07/12):** backup do Financeiro (dump + Compose + `.env`) em `/root/manutencao-20261207-164315`; edge subiu em 80/443 e o `web` do Financeiro foi para a rede `edge` com `docker-compose.edge.yml` (fora do ar por 14 s); certificado novo do Let's Encrypt; reboot do kernel (≈ 75 s, tudo voltou sozinho). O repositório do Financeiro passou a versionar o override e a usá-lo no deploy (commit `b42141e`), e o deploy dele seguiu verde.
+- **Primeiro deploy pelo CI** (`dc30ecc`): imagens, migrations, api saudável. De fora: app, `/api/v1/health`, `/api/v1/health/scheduler`, `media./health` e o Financeiro respondendo 200; `status.` pede basic auth.
+- **Seed** do OWNER e `SEED_OWNER_PASSWORD` apagada do `.env`. Achado: o `seed` exigia a variável com `:?`, e sem ela todo `docker compose` (inclusive o `deploy.sh`) falhava; agora usa `:-` e o próprio seed recusa senha fora da política.
+- **SMTP** da Hostinger (`crmsociais@maispacientes.ia.br`) com login testado.
+- **Ponta a ponta:** OWNER com 2 etapas; sub-conta criada; imagem enviada pela URL pré-assinada e `READY` (gravada no RustFS).
+- **Backup e restauração:** `backup.sh` gerou e validou o dump; `restore-test.sh` com contagens iguais em todas as tabelas.
+- **Kuma:** admin `maispacientes` (senha em `/root/kuma-admin-senha.txt`; basic auth em `/root/edge-status-senha.txt`); notificação por e-mail para `contatomaispacientes@gmail.com` com teste enviado; monitores API, Scheduler, Site, Mídia, Disco (cron `/etc/cron.d/crmsociais-disk`) e Backup do dia (`KUMA_BACKUP_PUSH_URL`), todos UP. URLs de push em `/root/kuma-push.env`.
+- **Uso após o deploy:** ≈ 940 MB de RAM para os dois sistemas e o edge, 2,6 GB disponíveis, swap sem uso; disco em 45%.
