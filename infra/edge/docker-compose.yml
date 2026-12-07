@@ -14,6 +14,7 @@ services:
       ACME_EMAIL: ${ACME_EMAIL:?defina ACME_EMAIL em .env}
       APP_DOMAIN: ${APP_DOMAIN:?defina APP_DOMAIN em .env}
       STATUS_DOMAIN: ${STATUS_DOMAIN:?defina STATUS_DOMAIN em .env}
+      MEDIA_DOMAIN: ${MEDIA_DOMAIN:?defina MEDIA_DOMAIN em .env}
       STATUS_USER: ${STATUS_USER:?defina STATUS_USER em .env}
       STATUS_PASSWORD_HASH: ${STATUS_PASSWORD_HASH:?defina STATUS_PASSWORD_HASH em .env}
     volumes:
@@ -21,7 +22,10 @@ services:
       - ./sites:/etc/caddy/sites:ro
       - caddy_data:/data
       - caddy_config:/config
-    networks: [edge]
+    # O domínio de mídia como alias (ADR-016): api e worker chegam ao storage pelo host assinado na URL
+    # pré-assinada sem sair da VPS (sem depender de hairpin NAT).
+    networks:
+      edge: { aliases: ['${MEDIA_DOMAIN}'] }
     deploy:
       resources: { limits: { cpus: '0.5', memory: 128M } }
     logging:

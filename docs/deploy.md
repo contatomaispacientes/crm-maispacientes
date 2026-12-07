@@ -1,18 +1,29 @@
 # Deploy em produção
 
-> Cobre FND-14. Topologia e decisões: `docs/architecture/overview.md`, ADR-007 e ADR-010. Os artefatos foram validados localmente na tarefa 23 da spec 00; o primeiro deploy real é a tarefa 24.
+> Cobre FND-14. Topologia e decisões: `docs/architecture/overview.md`, ADR-007, ADR-010 e ADR-016 (mídia provisória no RustFS). Os artefatos foram validados localmente nas tarefas 23 e 24 da spec 00; o primeiro deploy real é a tarefa 25.
 
 ## Peças
 
 | Onde                 | O quê                                                                                                                            |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `Dockerfile`         | Alvos `server` (api, worker, scheduler), `tools` (migrations e seed) e `web` (SPA em Caddy interno, porta 80)                    |
-| `infra/edge/`        | Caddy de borda (único com 80/443) + Uptime Kuma. Um arquivo por site extra em `infra/edge/sites/*.caddy`                         |
-| `infra/`             | `docker-compose.yml` do crmsociais: `web`, `api`, `worker`, `scheduler`, `postgres`, `redis`, `backup`; `migrate` e `seed` (sob demanda) |
+| `infra/edge/`        | Caddy de borda (único com 80/443: `app.`, `status.` e `media.`) + Uptime Kuma. Um arquivo por site extra em `infra/edge/sites/*.caddy` |
+| `infra/`             | `docker-compose.yml` do crmsociais: `web`, `api`, `worker`, `scheduler`, `postgres`, `redis`, `rustfs` + `s3-init` (ADR-016), `backup`; `migrate` e `seed` (sob demanda) |
 | `infra/scripts/`     | `deploy.sh` (deploy e rollback), `restore-test.sh`, `disk-check.sh`                                                              |
 | `.github/workflows/` | `ci.yml` (todo push e PR) e `deploy.yml` (main, depois do CI verde)                                                              |
 
-Nenhum serviço publica porta. `web` e `api` entram na rede externa `edge` com os aliases `crm-web` e `crm-api`; Postgres e Redis ficam só na rede interna do projeto.
+Nenhum serviço publica porta. `web` e `api` entram na rede externa `edge` com os aliases `crm-web` e `crm-api`, e o `rustfs` com `crm-media`; Postgres e Redis ficam só na rede interna do projeto.
+
+## Mídia provisória no RustFS (ADR-016)
+
+Enquanto não houver conta Cloudflare, a mídia fica no RustFS da própria VPS, servido em `media.<dominio>` pelo Caddy de borda.
+
+- **Um endereço só.** `S3_ENDPOINT=https://media.<dominio>` vale para o navegador e para a api, porque a URL pré-assinada assina o host. Dentro da VPS, o domínio de mídia é alias do Caddy na rede `edge`: api e worker (que entra nessa rede só para isso) chegam ao storage sem sair da máquina e com o certificado válido do Caddy.
+- **Bucket e CORS.** O serviço `s3-init` roda a cada `up` (idempotente) e aplica `infra/s3/init-bucket.sh`: leitura pública por chave, sem listagem, e CORS só para `APP_URL` (`PUT`, `GET`, `HEAD`). O CORS sai do RustFS; o site `media.` do Caddy não acrescenta cabeçalhos de CORS (sairiam duplicados).
+- **Tamanho.** O site `media.` não tem o limite de 1 MB do app; o tamanho máximo vem da URL pré-assinada.
+- **Credenciais.** `S3_ACCESS_KEY`/`S3_SECRET_KEY` próprias de produção (`openssl rand -hex 24`), iguais em `infra/.env` e `app.env`.
+- **Disco e backup.** A mídia divide o disco com o Postgres e com o Financeiro: o monitor de disco (80%) é crítico. A mídia não tem backup próprio, só o snapshot semanal da VPS.
+- **Voltar ao R2** (gatilhos e passo a passo no ADR-016): `rclone sync` do RustFS para o bucket do R2, trocar `S3_*` e `MEDIA_PUBLIC_URL` no `app.env`, reiniciar api e worker, conferir, e então remover `rustfs`, `s3-init`, o site `media.` e o alias do Caddy.
 
 ## Arquivos de configuração na VPS
 
@@ -21,15 +32,15 @@ Em `/opt/crmsociais/infra` (o `deploy.yml` envia o resto da pasta; estes dois fi
 - `.env` — a partir de `infra/.env.production.example` (imagens, senhas do Postgres, backup).
 - `app.env` — a partir de `infra/app.env.example` (variáveis da api, do worker e do scheduler).
 
-Em `/opt/edge`: `docker-compose.yml`, `Caddyfile`, `sites/` e `.env` (a partir de `infra/edge/.env.example`).
+Em `/opt/edge`: `docker-compose.yml`, `Caddyfile`, `sites/` e `.env` (a partir de `infra/edge/.env.example`, com `APP_DOMAIN`, `STATUS_DOMAIN` e `MEDIA_DOMAIN`).
 
 ## Segredos do GitHub
 
 `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (chave só do deploy), `VPS_KNOWN_HOSTS` (`ssh-keyscan -t ed25519 <host>`). Variável opcional `VITE_SENTRY_DSN`. O push no GHCR usa o `GITHUB_TOKEN`; na VPS, um `docker login ghcr.io` único com um token `read:packages`.
 
-## Primeiro deploy (resumo; o passo a passo é a tarefa 24)
+## Primeiro deploy (resumo; o passo a passo é a tarefa 25)
 
-1. Checklist de hardening (abaixo) e `docker network create edge`.
+1. Checklist de hardening (abaixo), registros A de `app.`, `status.` e `media.` apontando para a VPS e `docker network create edge`.
 2. Subir o edge (`/opt/edge`): `caddy validate`, depois `docker compose up -d`. Só então mover o Financeiro (próxima seção).
 3. Preencher `.env` e `app.env`; rodar o `deploy.yml` (ou `infra/scripts/deploy.sh <sha>` na VPS).
 4. Uma única vez, criar a agência e o OWNER: `docker compose --profile tools run --rm seed` (em produção não cria dados de exemplo). Depois, apagar `SEED_OWNER_PASSWORD` do `.env`.
@@ -77,6 +88,7 @@ Cadastrar no primeiro acesso:
 | API             | HTTP, 60 s                                | `http://crm-api:3000/api/v1/health`                                  |
 | Scheduler       | HTTP, 60 s, 2 falhas seguidas             | `http://crm-api:3000/api/v1/health/scheduler` (ciclo recente < 2 min) |
 | Site            | HTTP, 60 s                                | `https://app.<dominio>/`                                             |
+| Mídia           | HTTP, 60 s                                | `https://media.<dominio>/health` (RustFS pelo Caddy)                 |
 | Disco           | Push, intervalo 10 min                    | Token vai em `KUMA_DISK_PUSH_URL`; cron abaixo                       |
 | Backup do dia   | Push, intervalo 26 h                      | Token vai em `KUMA_BACKUP_PUSH_URL` (`infra/.env`)                   |
 
@@ -102,6 +114,18 @@ A VPS já é do Financeiro: conferir o que existe e ajustar só o que faltar. Re
 - [ ] Sentry no front e no back (`VITE_SENTRY_DSN` e `SENTRY_DSN`).
 - [ ] `.env` e `app.env` com `chmod 600`; chave SSH do deploy só com acesso a `/opt/crmsociais`.
 
-## Como a tarefa 23 foi validada (localmente)
+## Como as tarefas 23 e 24 foram validadas (localmente)
+
+### Tarefa 23
 
 Imagens construídas com `docker build --target server|tools|web`; stack de produção subida com `infra/scripts/deploy.sh` (com `SKIP_PULL=1`, imagens locais) atrás do edge em `app.crm-test.localhost`/`status.crm-test.localhost` (portas 8080/8443): `caddy validate`; web e API roteados por HTTPS; fallback da SPA; corpo de 2 MB em `/api` recusado com 413; `status.` pede basic auth; migrations e seed pelo serviço `tools`; backup seguido de `restore-test.sh` com contagens iguais; deploy de uma versão quebrada (`v2`) voltando sozinho para a `v1`.
+
+### Tarefa 24 (mídia no RustFS, 07/12/2026)
+
+Mesma montagem da tarefa 23, agora com o edge nas portas 80/443 e `media.crm-test.localhost`. Só no teste, a CA interna do Caddy foi montada na api e no worker (`NODE_EXTRA_CA_CERTS`), porque certificados de `*.localhost` não são públicos; em produção o Caddy usa Let's Encrypt.
+
+- `caddy validate` com o site `media.`; `s3-init` criou o bucket e o CORS; `deploy.sh` subiu tudo saudável; seed de produção criou o OWNER.
+- Preflight de `PUT` vindo de `APP_URL`: 200 com um único `Access-Control-Allow-Origin` (o CORS é do RustFS, o Caddy não acrescenta); de outra origem: 403 sem cabeçalhos de CORS.
+- O domínio de mídia resolve para o Caddy dentro da rede `edge` (DNS do Docker, também pelo Node).
+- De ponta a ponta, por um cliente de fora da rede Docker: login do OWNER com as 2 etapas → sub-conta → URL pré-assinada em `https://media.…/crm-media/` → `PUT` de 2 MB pelo Caddy (200) → `complete` com o `HEAD` da api pelo endereço público (`READY`) → leitura pública com bytes iguais → listagem do bucket negada (403) → exclusão do asset e objeto removido (404) → corpo de 2 MB em `/api` recusado na borda (413).
+- Logs de api e worker sem erros de conexão ou de certificado.

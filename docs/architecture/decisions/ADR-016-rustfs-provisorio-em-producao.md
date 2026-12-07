@@ -9,8 +9,8 @@ O código já é neutro: o `S3StorageAdapter` fala só S3, e o banco guarda apen
 
 ## Decisão
 - **RustFS** (mesma imagem fixada do ADR-013) como serviço `rustfs` no `infra/docker-compose.yml` de produção, com volume nomeado próprio. O serviço não publica porta e entra na rede `edge` com o alias `crm-media`. O console web fica desligado.
-- O Caddy de borda serve `media.<dominio>` → `crm-media:9000`, com o registro A no DNS da Hostinger. Esse site não herda o limite de 2 MB do `/api`; o tamanho máximo continua garantido pela URL pré-assinada.
-- **Uma variável só para o endpoint.** `S3_ENDPOINT=https://media.<dominio>`. A URL pré-assinada assina o host, então o navegador e a api usam o mesmo endereço público, e a api chega ao RustFS dando a volta pelo Caddy. Não muda nenhuma linha de código.
+- O Caddy de borda serve `media.<dominio>` → `crm-media:9000`, com o registro A no DNS da Hostinger. Esse site não herda o limite de 1 MB do app; o tamanho máximo continua garantido pela URL pré-assinada.
+- **Uma variável só para o endpoint.** `S3_ENDPOINT=https://media.<dominio>`. A URL pré-assinada assina o host, então o navegador e a api usam o mesmo endereço público, e a api chega ao RustFS dando a volta pelo Caddy. Para isso não depender de hairpin NAT, o Caddy de borda tem o domínio de mídia como alias na rede `edge`, e o `worker` (que apaga objetos) também entra nessa rede. Não muda nenhuma linha de código.
 - `MEDIA_PUBLIC_URL=https://media.<dominio>/<bucket>` (path-style, já usado pelo adapter).
 - O bucket de mídia é criado com política de leitura pública, como no R2 (o Instagram exige URL pública; as chaves são UUIDs). A criação usa um serviço de inicialização com `amazon/aws-cli`, como no dev.
 - **CORS para `APP_URL`** (`PUT`, `GET`, `HEAD`; cabeçalhos `content-type` e `content-length`). Fica no RustFS se ele aceitar CORS por bucket; senão, no site `media.` do Caddy. A tarefa de implementação confere qual dos dois responde e garante que os cabeçalhos não saiam duplicados.

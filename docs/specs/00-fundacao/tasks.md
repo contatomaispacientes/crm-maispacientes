@@ -1,7 +1,7 @@
 # 00 — Fundação · Tarefas
 
 > Status: **Aprovado** · Regras: uma tarefa por vez, na ordem; cada tarefa termina com testes passando, `graphify update .` e commit. Marque `[x]` ao concluir.
-> As tarefas 1 a 22 rodam 100% local (MVP local). As 23 e 24 dependem do subdomínio, do SMTP da Hostinger e da conta Cloudflare.
+> As tarefas 1 a 24 rodam 100% local (MVP local). A 25 depende do subdomínio e do SMTP da Hostinger; a conta Cloudflare ficou para depois (ADR-016).
 
 ## Base
 
@@ -135,7 +135,12 @@
   - Testes: stack de produção sobe localmente com o edge e um subdomínio de teste (`*.localhost`); `caddy validate`; backup e restauração com contagens iguais; rollback para a imagem anterior funciona; body > 1 MB barrado no Caddy.
   - _Requisitos: FND-14.1, FND-14.2, FND-14.3, FND-14.4, FND-07.5 (proxy), FND-NF4 (HSTS)_
 
-- [ ] 24. Primeiro deploy na VPS do Financeiro
-  - Conferir plano e uso da VPS; criar subdomínio e DNS; SMTP da Hostinger; bucket R2 e credenciais; janela combinada para mover o Financeiro para trás do edge (ADR-010); hardening conferido (SSH por chave, firewall 22/80/443, fail2ban, atualizações automáticas, swap); primeiro deploy pelo CI; Kuma com alertas.
-  - Testes (manual, registrado em `docs/deploy.md`): os dois sistemas respondem por HTTPS; `/health` e `/health/scheduler` verdes no Kuma; alerta de queda recebido; backup do dia no R2; restauração testada.
+- [x] 24. Mídia provisória no RustFS da VPS (ADR-016, validada localmente)
+  - Serviços `rustfs` e `s3-init` no `infra/docker-compose.yml`; site `media.<dominio>` no Caddy de borda (sem limite de corpo, alias na rede `edge`); `worker` na rede `edge`; CORS para `APP_URL` sem cabeçalho duplicado; `.env` de exemplo e `docs/deploy.md` (monitor, disco, backup sem R2).
+  - Testes (manual, registrado em `docs/deploy.md`): stack de produção em `*.localhost` atrás do edge; `caddy validate`; upload pela URL pré-assinada através do Caddy, `complete` pela api (HEAD pelo endereço público) e leitura pública; preflight CORS de `APP_URL` aceito e de outra origem sem cabeçalho; arquivo > 1 MB aceito em `media.` e recusado em `/api`.
+  - _Requisitos: FND-14.1, FND-09 (upload em produção)_
+
+- [ ] 25. Primeiro deploy na VPS do Financeiro
+  - Conferir plano e uso da VPS; criar subdomínios (`app.`, `status.`, `media.`) e DNS; SMTP da Hostinger; segredos do GitHub (`VPS_*`) e login no GHCR; janela combinada para mover o Financeiro para trás do edge (ADR-010); hardening conferido (SSH por chave, firewall 22/80/443, fail2ban, atualizações automáticas, swap); primeiro deploy pelo CI; Kuma com alertas.
+  - Testes (manual, registrado em `docs/deploy.md`): os dois sistemas respondem por HTTPS; `/health` e `/health/scheduler` verdes no Kuma; alerta de queda recebido; upload de mídia de ponta a ponta; backup do dia no volume (R2 quando existir); restauração testada.
   - _Requisitos: FND-14.2, FND-14.3, FND-14.4, FND-14.5_

@@ -44,5 +44,13 @@
 	reverse_proxy kuma:3001
 }
 
+# Mídia provisória no RustFS (ADR-016). Sem o limite de 1 MB: o tamanho é garantido pela URL
+# pré-assinada. O Caddy repassa o Host sem mudar (a assinatura depende dele). O CORS é do bucket
+# (init-bucket.sh); o Caddy não acrescenta cabeçalhos de CORS, para não saírem duplicados.
+{$MEDIA_DOMAIN} {
+	import seguranca
+	reverse_proxy crm-media:9000
+}
+
 # Outros sites da VPS (ex.: o SisteminhaFinanceiro): um arquivo por site em sites/*.caddy.
 import /etc/caddy/sites/*.caddy

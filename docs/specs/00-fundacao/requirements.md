@@ -151,9 +151,9 @@ Base técnica de todo o produto: monorepo, processos api/worker/scheduler, tenan
 
 ### FND-14 — Produção
 
-- FND-14.1 — O sistema DEVE ter Dockerfile de produção e um Compose com caddy, api, worker, scheduler, postgres, redis e uptime-kuma, em que postgres e redis não expõem portas.
+- FND-14.1 — O sistema DEVE ter Dockerfile de produção e um Compose com caddy, api, worker, scheduler, postgres, redis, uptime-kuma e, enquanto a mídia não for para o R2, o storage de mídia RustFS servido pelo Caddy (ADR-016), em que postgres, redis e o storage não expõem portas.
 - FND-14.2 — O deploy DEVE rodar pelo CI: build da imagem, publicação no registro, migrations e atualização dos serviços na VPS, com rollback documentado para a versão anterior.
-- FND-14.3 — DEVE haver backup diário do Postgres no R2 com retenção de 30 dias e procedimento de restauração testado e documentado.
+- FND-14.3 — DEVE haver backup diário do Postgres com retenção de 30 dias e procedimento de restauração testado e documentado. Com a conta Cloudflare, a cópia vai para o R2; até lá, fica no volume local, coberta pelo snapshot semanal da VPS (ADR-016).
 - FND-14.4 — O monitoramento DEVE alertar quando `/health` ou `/health/scheduler` falhar ou o disco passar de 80%.
 - FND-14.5 — A VPS DEVE seguir o checklist de hardening (SSH só por chave, firewall só 22/80/443, fail2ban, atualizações automáticas, swap).
 
@@ -172,7 +172,7 @@ Base técnica de todo o produto: monorepo, processos api/worker/scheduler, tenan
 - [x] VPS — a mesma do SisteminhaFinanceiro (ADR-010).
 - [x] Repositório — no GitHub da empresa.
 - [x] E-mail transacional — SMTP da Hostinger, criado junto com o subdomínio. Até lá, Mailpit em dev.
-- [ ] Conta Cloudflare para o R2 — ainda não criada. Não bloqueia o MVP local (RustFS em dev); criar antes da tarefa de produção (FND-14).
+- [x] Conta Cloudflare para o R2 — ainda não criada. Adiada: a produção começa com RustFS na VPS e backup local + snapshot (ADR-016); volta ao R2 pelos gatilhos do ADR.
 - [x] Limite de vídeo — 1 GB é suficiente (constante no `shared`).
 - [ ] Limite do `refresh` (FND-07.1) — decidir antes da tarefa 18 (telas de autenticação). O requisito diz 5/min por IP + e-mail, mas o `refresh` não envia e-mail e, em geral, não tem sessão válida; pelo design (Regra 6) o limite fica **5/min só por IP**. Com a equipe da agência na mesma internet, poucas pessoas abrindo ou recarregando o app juntas já receberiam 429. Recomendação (tarefa 8): contar o `auth` do `refresh` pelo HMAC do cookie de refresh; como cookies inventados criariam contadores novos, manter o teto por IP (o `anonymous`, 60/min, já se soma) e testar que ele segura esse caso. Considerar que o `anonymous` também é compartilhado pelo mesmo IP. Se aprovada, atualizar FND-07.1, a Regra 6 do design e `rate-limits.ts`.
 
@@ -186,4 +186,5 @@ Base técnica de todo o produto: monorepo, processos api/worker/scheduler, tenan
 | 30/11/2026 | FND-01.5: em produção o seed cria só a agência e o OWNER (usuários de exemplo teriam login conhecido na internet), aprovado por Gabriel durante a tarefa 6. |
 | 01/12/2026 | Nova pergunta em aberto sobre o limite do `refresh` (risco visto na tarefa 8). Nenhum requisito mudou. |
 | 01/12/2026 | Tarefa 9: criado o FND-03.7. Sem ele, quem tivesse a senha tentaria códigos TOTP freado só pelo limite por IP (com 100 IPs, invasão quase certa em um dia). A regra existia no Financeiro e se perdeu no porte. Aprovado pelo dono. |
+| 07/12/2026 | ADR-016: FND-14.1 inclui o RustFS como storage de mídia provisório em produção; FND-14.3 aceita o backup local + snapshot semanal da VPS enquanto não houver R2. Aprovado pelo dono. |
 | 01/12/2026 | Tarefa 10: FND-10.1 passa a dizer que falha de login com e-mail sem conta fica só no log da aplicação (toda linha de `audit_logs` tem agência). Aprovado pelo dono. |

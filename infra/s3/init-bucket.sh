@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cria o bucket de mídia no storage S3 de dev (RustFS, ADR-013). Idempotente.
+# Cria o bucket de mídia no RustFS (dev e testes, ADR-013; produção provisória, ADR-016). Idempotente.
 # Política: leitura pública só por chave (s3:GetObject), sem listagem (FND-09.6).
 set -eu
 
@@ -26,7 +26,7 @@ s3 s3api put-bucket-policy --bucket "$BUCKET" --policy "{
 s3 s3api put-bucket-cors --bucket "$BUCKET" --cors-configuration "{
   \"CORSRules\": [{
     \"AllowedOrigins\": [\"$APP_URL\"],
-    \"AllowedMethods\": [\"PUT\", \"GET\"],
+    \"AllowedMethods\": [\"PUT\", \"GET\", \"HEAD\"],
     \"AllowedHeaders\": [\"*\"],
     \"MaxAgeSeconds\": 3000
   }]

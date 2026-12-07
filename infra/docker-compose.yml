@@ -4,6 +4,7 @@
 #   APP_VERSION=<sha> docker compose up -d
 # Banco e Redis só na rede interna; `web` e `api` entram também na rede externa `edge`, com alias
 # `crm-web` e `crm-api` para não colidir com os nomes do SisteminhaFinanceiro nessa rede.
+# Mídia provisória no RustFS (ADR-016): `media.<dominio>` -> Caddy de borda -> `crm-media:9000`.
 name: crmsociais
 
 x-app: &app
@@ -56,9 +57,13 @@ services:
       start_period: 20s
 
   # Compartilha a VPS com o Financeiro (ADR-010): limite de CPU baixo e fila de mídia com pouca concorrência.
+  # Na rede `edge` só para alcançar o storage pelo endereço público (ADR-016); não recebe tráfego.
   worker:
     <<: *app
     command: ['node', '--enable-source-maps', 'dist/main.worker.js']
+    networks:
+      default: {}
+      edge: {}
     deploy:
       resources: { limits: { cpus: '1.0', memory: 1G } }
 
@@ -113,6 +118,50 @@ services:
       timeout: 5s
       retries: 10
 
+  # Storage de mídia provisório (ADR-016; sai quando a mídia for para o R2). Sem porta: o Caddy de borda
+  # serve `media.<dominio>` pela rede `edge`. Console web desligado. Sem backup próprio (snapshot da VPS).
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: 'false'
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?defina S3_ACCESS_KEY em .env}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?defina S3_SECRET_KEY em .env}
+    volumes:
+      - mediadata:/data
+    networks:
+      default: {}
+      edge: { aliases: [crm-media] }
+    deploy:
+      resources: { limits: { cpus: '0.5', memory: 512M } }
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:9000/health']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+
+  # Cria o bucket (leitura pública por chave, sem listagem) e o CORS de APP_URL. Idempotente: roda a cada deploy.
+  s3-init:
+    image: amazon/aws-cli:2.42.7
+    restart: 'no'
+    depends_on:
+      rustfs: { condition: service_healthy }
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+      BUCKET: ${S3_BUCKET_MEDIA:-crm-media}
+      APP_URL: ${APP_URL:?defina APP_URL em .env}
+    volumes:
+      - ./s3/init-bucket.sh:/init-bucket.sh:ro
+    entrypoint: ['sh', '/init-bucket.sh']
+
   # pg_dump diário às 03:30 (America/Sao_Paulo) -> volume local + R2 (FND-14.3).
   backup:
     build: ./backup
@@ -166,3 +215,4 @@ volumes:
   pgdata:
   redisdata:
   backups:
+  mediadata:
