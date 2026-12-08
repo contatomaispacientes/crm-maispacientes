@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EnvValidationError, loadEnvOrExit, parseEnv } from './env';
+import { EnvValidationError, loadEnvOrExit, META_CONFIG_IDS, parseEnv } from './env';
 
 const VALID = {
   DATABASE_URL: 'postgresql://crm_app:segredo-db@127.0.0.1:5434/crmsociais',
@@ -167,13 +167,14 @@ describe('[FND-01.4] variáveis de ambiente', () => {
 describe('[CON-NF2] credenciais dos apps das redes', () => {
   const PAIRS = [
     ['META_APP_ID', 'META_APP_SECRET'],
-    ['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET'],
     ['TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET'],
     ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
   ] as const;
 
   it('[CON-NF2] sem credenciais o ambiente é válido; vazio vale como ausente', () => {
-    const blank = Object.fromEntries([...PAIRS.flat(), 'META_GRAPH_VERSION'].map((name) => [name, '']));
+    const blank = Object.fromEntries(
+      [...PAIRS.flat(), 'META_GRAPH_VERSION', ...META_CONFIG_IDS].map((name) => [name, '']),
+    );
     const env = parseEnv({ ...VALID, ...blank });
     expect(env.META_APP_ID).toBeUndefined();
     expect(env.GOOGLE_CLIENT_SECRET).toBeUndefined();
@@ -196,5 +197,16 @@ describe('[CON-NF2] credenciais dos apps das redes', () => {
       'META_GRAPH_VERSION',
     ]);
     expect(parseEnv({ ...VALID, META_GRAPH_VERSION: 'v99.0' }).META_GRAPH_VERSION).toBe('v99.0');
+  });
+
+  it.each(META_CONFIG_IDS)('[CON-NF2] %s precisa ter só dígitos', (name) => {
+    const meta = { META_APP_ID: 'id', META_APP_SECRET: 'segredo' };
+    expect(problemsOf({ ...VALID, ...meta, [name]: '12&x=1' }).map((p) => p.name)).toEqual([name]);
+    expect(parseEnv({ ...VALID, ...meta, [name]: '1234567890' })[name]).toBe('1234567890');
+  });
+
+  it.each(META_CONFIG_IDS)('[CON-NF2] %s sem o app da Meta falha no boot', (name) => {
+    const problems = problemsOf({ ...VALID, [name]: '1234567890' });
+    expect(problems).toEqual([{ name: 'META_APP_ID', message: `obrigatória junto com ${name}` }]);
   });
 });

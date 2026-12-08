@@ -47,8 +47,8 @@ export class FakeSocialProvider implements SocialProvider {
   ) {
     if (env.NODE_ENV !== 'test') throw new Error('FakeSocialProvider só existe com NODE_ENV=test');
     this.usesPkce = provider === 'TIKTOK' || provider === 'GOOGLE';
-    // Mesmas capacidades da rede real (tabela do design): o Facebook não renova; só o TikTok revoga.
-    if (provider !== 'META_FACEBOOK') {
+    // Mesmas capacidades da rede real (tabela do design): a Meta não renova; só o TikTok revoga.
+    if (provider === 'TIKTOK' || provider === 'GOOGLE') {
       this.refresh = async (grant) => {
         this.record('refresh', grant);
         return { ...this.grant };

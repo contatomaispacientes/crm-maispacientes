@@ -1,0 +1,16 @@
+{
+  "data": {
+    "app_id": "111111111111111",
+    "type": "SYSTEM_USER",
+    "application": "crmsociais teste",
+    "expires_at": 0,
+    "is_valid": true,
+    "scopes": [
+      "instagram_basic",
+      "instagram_content_publish",
+      "instagram_manage_insights",
+      "instagram_manage_messages"
+    ],
+    "user_id": "700000000000001"
+  }
+}

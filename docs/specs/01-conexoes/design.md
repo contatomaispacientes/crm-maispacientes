@@ -1,6 +1,6 @@
 # 01 — Conexões com redes sociais · Design
 
-> Status: **Aprovado** · 07/12/2026 · Implementa: `CON-01` … `CON-13`, `CON-NF1` … `CON-NF7` · Depende de: design da spec 00 · ADR novo: [ADR-017](../../architecture/decisions/ADR-017-conexoes-oauth.md)
+> Status: **Aprovado** · 08/12/2026 · Implementa: `CON-01` … `CON-13`, `CON-NF1` … `CON-NF7` · Depende de: design da spec 00 · ADRs novos: [ADR-017](../../architecture/decisions/ADR-017-conexoes-oauth.md), [ADR-019](../../architecture/decisions/ADR-019-instagram-unified-login.md)
 
 ## Visão geral
 
@@ -9,7 +9,8 @@ apps/server/src/
 ├── integrations/social/                                   (CON-NF2)
 │   ├── social-provider.ts          contrato comum + erros classificados
 │   ├── meta-facebook.provider.ts   Login do Facebook → Páginas e Instagram vinculado
-│   ├── meta-instagram.provider.ts  Login do Instagram (Business Login) → conta profissional
+│   ├── meta-instagram.provider.ts  Unified Login (Instagram sem Página) → contas profissionais do portfólio
+│   ├── meta-graph.ts               partes comuns da Meta: debug_token, erro → motivo, chamada com appsecret_proof
 │   ├── tiktok.provider.ts          Login Kit v2 (PKCE)
 │   ├── google-youtube.provider.ts  OAuth do Google → canais
 │   ├── http.ts                     fetch com timeout, appsecret_proof (Meta), sem logar corpo
@@ -65,10 +66,11 @@ Mudanças de schema, registradas em `data-model.md` (seção "Tabelas da spec 01
 Enums novos: `SocialPlatform` (`FACEBOOK`, `INSTAGRAM`, `TIKTOK`, `YOUTUBE`), `SocialAuthProvider` (`META_FACEBOOK`, `META_INSTAGRAM`, `TIKTOK`, `GOOGLE`), `SocialAccountType` (`FACEBOOK_PAGE`, `INSTAGRAM_BUSINESS`, `INSTAGRAM_CREATOR`, `TIKTOK_PROFILE`, `YOUTUBE_CHANNEL`), `SocialAccountStatus` (`ACTIVE`, `NEEDS_REAUTH`, `DISCONNECTED`), `SocialGrantStatus` (`PENDING`, `ACTIVE`), `SocialReauthReason` (`TOKEN_REVOKED`, `TOKEN_EXPIRED`, `PASSWORD_CHANGED`, `PERMISSION_REMOVED`, `ACCOUNT_UNAVAILABLE`, `AUTH_ERROR`), `SocialNoticeKind` (`EXPIRY_7D`, `EXPIRY_1D`, `NEEDS_REAUTH`).
 
 Pontos de projeto:
-- **Grant ≠ conta** (CON-01.2): o grant guarda o token do usuário; a conta guarda só o token próprio do ativo quando a rede dá um (token da Página no Facebook, usado também pelo Instagram vinculado a ela). TikTok, YouTube e Login do Instagram usam o token do grant.
+- **Grant ≠ conta** (CON-01.2): o grant guarda o token do usuário; a conta guarda só o token próprio do ativo quando a rede dá um (token da Página no Facebook, usado também pelo Instagram vinculado a ela). TikTok, YouTube e o Instagram sem Página usam o token do grant.
 - **Validade exibida** (CON-04.1, 04.2): `social_grants.reauth_at` = quando a pessoa terá de entrar de novo. `null` = "renovação automática". Os prazos operacionais (`access_expires_at`, `refresh_expires_at`) são internos.
 - **Unicidade** (CON-03.1): `social_account_claims` tem único `(agency_id, platform, external_id)`, existe enquanto a conta não está `DISCONNECTED` e é visível em toda a agência pelo RLS de agência, sem cliente de sistema. Em `social_accounts`, único `(location_id, platform, external_id)`.
-- **Mesma conta do Instagram pelos dois caminhos** (CON-02.5): o id externo é o id da conta profissional do Instagram nos dois provedores (`instagram_business_account.id` no Facebook, `user_id` do `/me` no Login do Instagram), então cai no mesmo registro; mudam só `auth_provider` e `grant_id`. A tarefa do Login do Instagram confere essa igualdade com a conta de teste antes de fechar.
+- **Mesma conta do Instagram pelos dois caminhos** (CON-02.5): o id externo é o id da conta profissional do Instagram nos dois provedores (`instagram_business_account.id` no Facebook, `id` de `/me/assigned_instagram_accounts` no Unified Login; os dois na Graph API do Facebook), então cai no mesmo registro; mudam só `auth_provider` e `grant_id`. A tarefa 5 confere essa igualdade com uma conta real antes de fechar.
+- **`META_INSTAGRAM` é o Unified Login** (ADR-019): o nome do enum ficou do desenho anterior (Login do Instagram, que a Meta não libera mais para apps novos) e não muda, para não exigir migration. Usa o mesmo app da Meta do Facebook, com outra configuração do Login do Facebook para Empresas.
 - **Fotos no storage** (CON-04.4): `locations/{locationId}/social-accounts/{accountId}/avatar`; as dos candidatos ficam em `locations/{locationId}/oauth/{grantId}/{n}` e são apagadas na confirmação ou na limpeza. O `StorageAdapter` ganha `put(key, bytes, mime)` e `copy(from, to)`.
 - **Tokens** com `SecretCipher` (AES-256-GCM, `TOKEN_ENCRYPTION_KEY`, com `keyVersion`) (CON-11.5, CON-NF1). Nenhum DTO tem campo de token.
 
@@ -78,8 +80,8 @@ Conferido na documentação vigente em 07/12/2026; fecha a pergunta em aberto do
 
 | Provedor | Escopos pedidos (publicar + métricas, CON-01.1) | Tokens e validade | Renovação (CON-05.1) | `reauth_at` mostrado | Revogação ao desconectar (CON-08.2) |
 | --- | --- | --- | --- | --- | --- |
-| `META_FACEBOOK` (Facebook Login for Business) | `pages_show_list`, `pages_manage_posts`, `pages_read_engagement`, `read_insights`, `business_management`, `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights` | Usuário: curto → longo (~60 dias). Página (obtida com o token longo): **sem data de expiração**; cai com senha trocada, permissão removida ou saída da Página. `debug_token` devolve `expires_at` (0 = sem expiração) e `data_access_expires_at` (janela de 90 dias de acesso a dados) | Não há renovação sem a pessoa | `data_access_expires_at` quando vier; senão `null` | **Não revoga**: `DELETE /{user}/permissions` derruba o app para a pessoa inteira, inclusive Páginas de outras sub-contas |
-| `META_INSTAGRAM` (Business Login for Instagram) | `instagram_business_basic`, `instagram_business_content_publish`, `instagram_business_manage_insights` | Curto (1 h) → longo (60 dias) | `GET /refresh_access_token?grant_type=ig_refresh_token` com token de ≥ 24 h; nova validade de 60 dias. Renovar quando faltar ≤ 30 dias | `null` (renova sozinho) | Sem endpoint documentado: só apaga localmente |
+| `META_FACEBOOK` (Facebook Login for Business, configuração de **token de usuário**: o consentimento leva `config_id`, não `scope`) | `pages_show_list`, `pages_manage_posts`, `pages_read_engagement`, `read_insights`, `business_management`, `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights` (definidos na configuração) | Usuário: curto → longo (~60 dias). Página (obtida com o token longo): **sem data de expiração**; cai com senha trocada, permissão removida ou saída da Página. `debug_token` devolve `expires_at` (0 = sem expiração) e `data_access_expires_at` (janela de 90 dias de acesso a dados) | Não há renovação sem a pessoa | `data_access_expires_at` quando vier; senão `null` | **Não revoga**: `DELETE /{user}/permissions` derruba o app para a pessoa inteira, inclusive Páginas de outras sub-contas |
+| `META_INSTAGRAM` (Instagram API with **Unified Login**: Facebook Login for Business, configuração "Instagram Login Compatible" de token de **usuário de sistema de integração** do portfólio do cliente; consentimento com `config_id`) | `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights` (definidos na configuração; o que a Meta exigir a mais na configuração é pedido, mas não conferido) | Configuração com token **sem expiração** (padrão da Meta). Sem troca curto → longo. O token cai se o cliente remover o app do portfólio ou levar a conta para outro portfólio | Não há renovação sem a pessoa | Menor entre `expires_at` e `data_access_expires_at` do `debug_token`, quando vierem (≠ 0); senão `null` | Sem endpoint documentado: só apaga localmente |
 | `TIKTOK` (Login Kit v2, PKCE) | `user.info.basic`, `user.info.stats`, `video.publish`, `video.list` | Acesso de 24 h; refresh com prazo em `refresh_expires_in` (a documentação diverge entre 180 e 365 dias: **ler sempre da resposta**); o refresh pode mudar a cada renovação | Renovar o acesso quando faltar ≤ 1 h; gravar sempre o refresh da última resposta | `refresh_expires_at` | `POST /v2/oauth/revoke/` (o grant é de um perfil só) |
 | `GOOGLE` (YouTube) | `youtube.upload`, `youtube.readonly`, `yt-analytics.readonly`; `access_type=offline`, `prompt=consent` | Acesso de 1 h; refresh sem data com o app em produção. **Com o app em "Testing", o refresh vence em 7 dias** (vale para o sandbox) | Renovar no uso quando faltar ≤ 5 min | `null` | **Não revoga**: `oauth2.googleapis.com/revoke` derruba a autorização da conta Google, que pode ter canais em outras sub-contas |
 
@@ -190,12 +192,12 @@ Com o Redis fora, `oauth` e `connect_invite` respondem 503 (fail closed, como `a
 2. Gera `flowId` (16 bytes) e, nos provedores que aceitam PKCE (TikTok, Google), um `codeVerifier` (32 bytes).
 3. Grava `oauth:flow:{flowId}` no Redis com `PX 900000` (15 min): `{ agencyId, locationId, actor: { kind: 'user', userId } | { kind: 'invite', inviteId }, provider, mode: 'connect' | 'reconnect', accountId?, codeVerifier? }`.
 4. `state = flowId + '.' + base64url(HMAC-SHA256(HASH_SECRET, 'oauth-state:' + flowId))`.
-5. Devolve a URL de consentimento do adapter com `redirect_uri = APP_URL + /api/v1/oauth/{slug}/callback` e os `REQUIRED_SCOPES`.
+5. Devolve a URL de consentimento do adapter com `redirect_uri = APP_URL + /api/v1/oauth/{slug}/callback` e os `REQUIRED_SCOPES` (na Meta, o `config_id` do provedor, cuja configuração lista os escopos).
 
 **2. Callback** (CON-01.2, 01.5–01.7, 01.9, 07, 11.2, NF4). Toda saída é um 302 para `APP_URL/conexao/retorno`, com `?grant=`, `?reconectada=` ou `?erro=<CÓDIGO>` (mais `rede` e `faltam` quando servem).
 1. Confere a assinatura do `state` em tempo constante e faz `GETDEL oauth:flow:{flowId}`. Assinatura ruim, `state` ausente ou fluxo inexistente (vencido ou já usado) → `OAUTH_STATE_INVALID`, **sem trocar o código** (CON-11.2). O `provider` da rota tem de ser o do fluxo.
 2. `error` presente (`access_denied`, `user_denied` etc.) ou sem `code` → `OAUTH_DENIED` (CON-01.5).
-3. Abre o contexto do tenant do fluxo (`runInTenant`). Troca o código (com o `codeVerifier`); no Facebook e no Instagram, troca o token curto pelo longo.
+3. Abre o contexto do tenant do fluxo (`runInTenant`). Troca o código (com o `codeVerifier`); no Facebook, troca o token curto pelo longo.
 4. Lê os escopos concedidos (Meta: `debug_token`; TikTok e Google: `scope` da resposta do token). Faltando algum de `REQUIRED_SCOPES` → `OAUTH_SCOPES_MISSING` com `faltam`; o token obtido é descartado (CON-01.6).
 5. Lista os candidatos (adapter, Regra 4). Nenhum elegível → `NO_ELIGIBLE_ACCOUNTS` com a dica do provedor (CON-01.7).
 6. Baixa as fotos em paralelo (até 4 simultâneas, 3 s cada; falha = sem foto) para `locations/{locationId}/oauth/{grantId}/{n}`.
@@ -225,13 +227,13 @@ Disponibilidade na lista de candidatos (CON-01.4), recalculada a cada pedido: `C
 
 **4. Elegibilidade por provedor** (CON-02.1, 02.3, 02.4, 01.7)
 - `META_FACEBOOK`: `GET /me/accounts?fields=id,name,picture,tasks,access_token,instagram_business_account{id,username,name,profile_picture_url}`. Página com `CREATE_CONTENT` em `tasks` → `FACEBOOK_PAGE` elegível; sem → `NOT_SUPPORTED` ("Você precisa poder publicar nesta Página"). Cada Instagram vinculado vira **item separado** `INSTAGRAM_BUSINESS` (CON-02.3), usando o token da Página. Dica sem elegíveis: "Confira se você administra a Página e se o Instagram é profissional e vinculado a ela".
-- `META_INSTAGRAM`: `GET /me?fields=user_id,username,name,account_type,profile_picture_url`. `BUSINESS` → `INSTAGRAM_BUSINESS`; `MEDIA_CREATOR` → `INSTAGRAM_CREATOR`; outro → `NOT_SUPPORTED` ("Mude a conta para profissional nas configurações do Instagram").
+- `META_INSTAGRAM`: `GET /me/assigned_instagram_accounts?fields=id,username,name,profile_picture_url` (paginado por cursor, como o `/me/accounts`). Cada item → `INSTAGRAM_BUSINESS` elegível: a Meta só deixa conectar contas profissionais nesse login, e a API não informa se é Business ou Creator (o mesmo vale para o caminho pelo Facebook; `INSTAGRAM_CREATOR` fica no enum, sem uso por enquanto). Lista vazia → `NO_ELIGIBLE_ACCOUNTS` com a dica "Mude a conta para profissional nas configurações do Instagram". `external_user_id` do grant = `user_id` do `debug_token` (o usuário de sistema do portfólio do cliente).
 - `TIKTOK`: `GET /v2/user/info/?fields=open_id,display_name,avatar_url,username` → um `TIKTOK_PROFILE`; `external_id = open_id`.
 - `GOOGLE`: `GET youtube/v3/channels?part=snippet&mine=true` → um `YOUTUBE_CHANNEL` por canal. Nenhum canal → "Esta conta Google não tem canal no YouTube".
 
 **5. Token válido para uso e renovação** (CON-05.1, 05.2, 05.4, NF5)
 - `GrantTokensService.getCredentials(accountId)` é a **única** porta das specs 02 e 04 para tokens: conta que não está `ACTIVE` → `AccountNotUsableError` (CON-05.4); devolve o token da conta ou o do grant, renovando antes se estiver na janela.
-- Janelas: `META_INSTAGRAM` ≤ 30 dias para vencer (e token com ≥ 24 h); `TIKTOK` ≤ 1 h; `GOOGLE` ≤ 5 min; `META_FACEBOOK` não renova. Assim a renovação sempre começa antes dos 7 dias do NF5, ou no prazo que a rede permite.
+- Janelas: `TIKTOK` ≤ 1 h; `GOOGLE` ≤ 5 min; `META_FACEBOOK` e `META_INSTAGRAM` não renovam. Assim a renovação sempre começa antes dos 7 dias do NF5, ou no prazo que a rede permite.
 - Trava: `SET social:grant-refresh:{grantId} <id> NX PX 60000`. Sem a trava, espera até 10 s e relê o grant (outro processo renovou). Com a trava: relê o grant, chama o adapter (timeout 15 s), grava **todos** os valores devolvidos numa transação (o refresh do TikTok pode mudar) e solta a trava. Sem isso, duas renovações concorrentes perderiam o refresh novo.
 - Erro temporário → `PlatformUnavailableError`: o job tenta de novo com espera crescente e o status não muda enquanto `access_expires_at > now` (CON-05.2).
 - Erro de autorização → Regra 6 em todas as contas do grant.
@@ -239,7 +241,7 @@ Disponibilidade na lista de candidatos (CON-01.4), recalculada a cada pedido: `C
 **6. Marcar `NEEDS_REAUTH`** (CON-05.3, 06.3, 13.1)
 1. `UPDATE social_accounts SET status = 'NEEDS_REAUTH', status_reason = $motivo, status_changed_at = now() WHERE id = ANY($ids) AND status = 'ACTIVE' RETURNING id`: só quem mudou de fato segue (uma transição, mesmo com várias instâncias).
 2. Para cada uma: auditoria `social_account.needs_reauth` com autor sistema e Regra 7 com o marco `NEEDS_REAUTH`.
-3. Mapa de erro → motivo, por adapter: Meta `code 190` com `error_subcode 460` → `PASSWORD_CHANGED`, `458` → `TOKEN_REVOKED`, `463` → `TOKEN_EXPIRED`; `code 10`/`200` → `PERMISSION_REMOVED`. TikTok `access_token_invalid` ou refresh inválido → `TOKEN_REVOKED`/`TOKEN_EXPIRED`. Google `invalid_grant` → `TOKEN_REVOKED`. Conta ausente na verificação → `ACCOUNT_UNAVAILABLE`. Outro 401/403 → `AUTH_ERROR`. Escopo ausente na verificação → `PERMISSION_REMOVED`.
+3. Mapa de erro → motivo, por adapter (o mesmo nos dois provedores da Meta, em `meta-graph.ts`): Meta `code 190` com `error_subcode 460` → `PASSWORD_CHANGED`, `458` → `TOKEN_REVOKED`, `463` → `TOKEN_EXPIRED`; `code 10`/`200` → `PERMISSION_REMOVED`. TikTok `access_token_invalid` ou refresh inválido → `TOKEN_REVOKED`/`TOKEN_EXPIRED`. Google `invalid_grant` → `TOKEN_REVOKED`. Conta ausente na verificação → `ACCOUNT_UNAVAILABLE`. Outro 401/403 → `AUTH_ERROR`. Escopo ausente na verificação → `PERMISSION_REMOVED`.
 4. `reauth_at` no passado (acesso vencido sem renovação) → `TOKEN_EXPIRED`, pela varredura.
 
 **7. Avisos uma vez só** (CON-06.2–06.5)
@@ -327,7 +329,7 @@ Os códigos do callback chegam ao front pela URL e têm mensagem pt-BR em `OAUTH
 | `/conectar` | Página pública do convite (lê `#token`, guarda no `sessionStorage` da aba e limpa o fragmento com `history.replaceState`) | público |
 | `/conectar/selecionar/:grantId`, `/conectar/concluido` | Seleção e confirmação pelo cliente (CON-10.6) | público |
 
-- **Lista** (CON-04): cartão por conta com ícone da rede, foto (ou iniciais), nome, `@usuário`, tipo, "conectada em … por …" (ou "pelo convite"), validade ("renovação automática" ou "vence em N dias") e selo de status com **ícone e texto**: `CheckCircle` "Conectada", `AlertTriangle` "Precisa reconectar" + motivo, `CircleOff` "Desconectada" (CON-04.6). Contas `NEEDS_REAUTH` ou com ≤ 7 dias ganham destaque e o botão "Reconectar" visível, só para quem tem `MANAGE` (CON-04.3, 04.5). Menu da conta: Reconectar, Desconectar. "Conectar rede" abre um menu: Facebook e Instagram (pelo Facebook) · Instagram (login do Instagram) · TikTok · YouTube; provedor não configurado (`GET social-providers`) aparece desabilitado com "em breve".
+- **Lista** (CON-04): cartão por conta com ícone da rede, foto (ou iniciais), nome, `@usuário`, tipo, "conectada em … por …" (ou "pelo convite"), validade ("renovação automática" ou "vence em N dias") e selo de status com **ícone e texto**: `CheckCircle` "Conectada", `AlertTriangle` "Precisa reconectar" + motivo, `CircleOff` "Desconectada" (CON-04.6). Contas `NEEDS_REAUTH` ou com ≤ 7 dias ganham destaque e o botão "Reconectar" visível, só para quem tem `MANAGE` (CON-04.3, 04.5). Menu da conta: Reconectar, Desconectar. "Conectar rede" abre um menu: Facebook e Instagram (pelo Facebook) · Instagram sem Página · TikTok · YouTube; provedor não configurado (`GET social-providers`) aparece desabilitado com "em breve".
 - **Seleção** (CON-01.2, 01.4, 02.3): caixas de seleção agrupadas por tipo; item desabilitado mostra o motivo; contador do tempo restante (30 min); "Cancelar" chama o `DELETE` do grant. Um 409 desmarca as contas de `details` e explica; um 410 volta à lista com "A autorização venceu. Conecte de novo."
 - **Desconectar** (CON-08.1): `AlertDialog` com "N posts agendados ficarão retidos até reconectar" (o preview é buscado ao abrir).
 - **Convites** (CON-09): tabela com redes, criador, criação, expiração, estado (selo com texto) e contas conectadas. "Novo convite" abre `Dialog` com as redes e o campo de dias (1–30, padrão 7); o link aparece **uma vez**, com botão copiar e o aviso "Copie agora: este link não será mostrado de novo". "Revogar" pede confirmação.
@@ -338,7 +340,7 @@ Os códigos do callback chegam ao front pela URL e têm mensagem pt-BR em `OAUTH
 
 ## Variáveis de ambiente
 
-Opcionais por provedor (sem elas o provedor fica "não configurado"): `META_APP_ID`, `META_APP_SECRET`, `META_GRAPH_VERSION`, `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. Cada par é validado junto (um sem o outro falha no boot). O `redirect_uri` sai de `APP_URL`; em dev, `APP_URL` é a URL do túnel (cloudflared) já prevista na spec 00. Os segredos ficam em `infra/app.env`, nunca no front.
+Opcionais por provedor (sem elas o provedor fica "não configurado"): `META_APP_ID`, `META_APP_SECRET`, `META_GRAPH_VERSION`, `META_FACEBOOK_CONFIG_ID`, `META_INSTAGRAM_CONFIG_ID`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. Cada par é validado junto (um sem o outro falha no boot); um `META_*_CONFIG_ID` (só dígitos) sem o par `META_APP_*` também falha. `META_FACEBOOK` fica configurado com o par da Meta e `META_FACEBOOK_CONFIG_ID`; `META_INSTAGRAM`, com o par e `META_INSTAGRAM_CONFIG_ID`. As duas configurações são do mesmo app da Meta (ADR-019). O `redirect_uri` sai de `APP_URL`; em dev, `APP_URL` é a URL do túnel (cloudflared) já prevista na spec 00. Os segredos ficam em `infra/app.env`, nunca no front.
 
 ## Testes
 
@@ -355,7 +357,7 @@ Opcionais por provedor (sem elas o provedor fica "não configurado"): `META_APP_
 | Desempenho | callback com adapter falso sem latência: p95 ≤ 3 s em 200 execuções | CON-NF4 |
 | Componente (web) | lista com os três status (ícone + texto), "renovação automática" e dias, destaque ≤ 7 dias, ações só para MANAGER, seleção com itens desabilitados e motivo, confirmação de desconexão com a contagem, link do convite mostrado uma vez, banner aparece e some, `/conexao/retorno` com cada código, página pública sem dados extras e com link inválido | CON-04.*, 01.4, 06.1, 06.5, 08.1, 09.2, 10.1, 10.3, 10.4, 10.6 |
 | Acessibilidade | `axe` em contas, seleção, convites e página pública | CON-NF7 |
-| Manual documentado (sandbox) | conectar a conta de teste de cada rede pelos apps de teste; Instagram pelos dois caminhos; remover o app na rede e ver `NEEDS_REAUTH` na verificação diária | CON-01.1, 02.*, 05.3, NF2 |
+| Manual documentado (sandbox) | conectar a conta de teste de cada rede pelos apps de teste; Instagram pelos dois caminhos; remover o app na rede e ver `NEEDS_REAUTH` na verificação diária. O Unified Login não aceita usuários de teste: usa uma conta profissional real do portfólio da agência, com quem tem papel no app | CON-01.1, 02.*, 05.3, NF2 |
 
 Cada teste cita o ID: `it('[CON-03.2] conta em outra sub-conta é recusada sem revelar o nome')`.
 
@@ -380,5 +382,6 @@ Cada teste cita o ID: `it('[CON-03.2] conta em outra sub-conta é recusada sem r
 | 07/12/2026 | Lacuna achada ao escrever as tarefas: o front não tinha como saber quais provedores estão configurados. Rota `GET /locations/:locationId/social-providers` e campo `providers` em `PublicInvite`. Aprovado pelo usuário. |
 | 07/12/2026 | Tarefa 1: os escopos do Google em `REQUIRED_SCOPES` são as URLs completas (`https://www.googleapis.com/auth/…`), forma em que o Google os recebe e devolve; a tabela de escopos mostra só o nome curto. |
 | 08/12/2026 | Tarefa 2, aprovado pelo usuário: referências entre as tabelas de conexões compostas com `location_id` (ADR-018) e `crm_system` lendo também `social_grants.auth_provider`. Detalhes em `data-model.md`. |
+| 08/12/2026 | Achado na tarefa 5: a Meta não libera mais o Login do Instagram para apps novos. `META_INSTAGRAM` passa a ser o Unified Login (ADR-019): mesmo app da Meta, consentimento com `config_id`, token de usuário de sistema sem expiração nem renovação, contas por `/me/assigned_instagram_accounts`, escopos `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`. Saem `INSTAGRAM_APP_ID`/`INSTAGRAM_APP_SECRET`; entram `META_FACEBOOK_CONFIG_ID` e `META_INSTAGRAM_CONFIG_ID`. O Facebook (tarefa 4) também passa a usar `config_id`, como pede o Login do Facebook para Empresas. Partes comuns da Meta em `meta-graph.ts`. Sem mudança de schema. Aprovado pelo usuário. |
 | 08/12/2026 | Tarefa 3, aprovado pelo usuário: lacuna na Regra 13. O log HTTP gravaria `code` e `state` na URL do callback; nas rotas `/api/v1/oauth/*` a query string sai do log. |
 | 08/12/2026 | Tarefa 4, detalhes que o design não fixava: a verificação de saúde do Facebook usa o token da Página (`debug_token` e o próprio nó), porque o token do usuário vence em ~60 dias; `code 100` com subcódigo 33 → `ACCOUNT_UNAVAILABLE`; só os códigos mapeados e 401/403 viram `NEEDS_REAUTH`, e outro 400 (ou recusa do token do app) é falha temporária; sem `META_GRAPH_VERSION`, usa `v27.0`; Instagram vinculado a Página sem token fica `NOT_SUPPORTED`. |

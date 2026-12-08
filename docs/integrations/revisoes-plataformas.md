@@ -16,7 +16,9 @@
 ## Meta (Facebook, Instagram, Threads)
 
 - [ ] Business Manager da agência com **Business Verification** (CNPJ, documentos)
-- [ ] App do tipo Business criado
+- [ ] App do tipo Business criado, dono: o portfólio empresarial da agência
+- [ ] Login do Facebook para Empresas com duas configurações (ADR-019): **token de usuário** com os escopos de Página e Instagram vinculado (`META_FACEBOOK_CONFIG_ID`) e **Instagram Login Compatible**, token de usuário de sistema **sem expiração**, com `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights` (`META_INSTAGRAM_CONFIG_ID`). Callbacks: `APP_URL/api/v1/oauth/meta-facebook/callback` e `.../meta-instagram/callback`
+- [ ] Advanced Access de `public_profile` e dos escopos acima (sem ele, só quem tem papel no app conecta)
 - [ ] Escopos: `pages_show_list`, `pages_manage_posts`, `pages_read_engagement`, `read_insights`, `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`, `instagram_manage_comments`, `business_management`
 - [ ] Screencast por escopo, mostrando o fluxo exato no app
 - [ ] App Review enviado

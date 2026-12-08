@@ -23,8 +23,8 @@ const PUBLISH_AND_METRICS: Record<SocialAuthProvider, { publish: string[]; metri
     metrics: ['read_insights', 'instagram_manage_insights'],
   },
   META_INSTAGRAM: {
-    publish: ['instagram_business_content_publish'],
-    metrics: ['instagram_business_manage_insights'],
+    publish: ['instagram_content_publish'],
+    metrics: ['instagram_manage_insights'],
   },
   TIKTOK: { publish: ['video.publish'], metrics: ['user.info.stats', 'video.list'] },
   GOOGLE: {
@@ -52,11 +52,7 @@ describe('[CON-01.1] provedores e escopos', () => {
         'instagram_content_publish',
         'instagram_manage_insights',
       ],
-      META_INSTAGRAM: [
-        'instagram_business_basic',
-        'instagram_business_content_publish',
-        'instagram_business_manage_insights',
-      ],
+      META_INSTAGRAM: ['instagram_basic', 'instagram_content_publish', 'instagram_manage_insights'],
       TIKTOK: ['user.info.basic', 'user.info.stats', 'video.publish', 'video.list'],
       GOOGLE: [google('youtube.upload'), google('youtube.readonly'), google('yt-analytics.readonly')],
     });

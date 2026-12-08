@@ -4,24 +4,31 @@ import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import { FakeSocialProvider } from './fake.provider';
 import { MetaFacebookProvider } from './meta-facebook.provider';
+import { MetaInstagramProvider } from './meta-instagram.provider';
 import { ProviderNotConfiguredError, type SocialProvider } from './social-provider';
 
-/** Variável que indica as credenciais de cada provedor (o par é garantido pelo `envSchema`). */
-const CREDENTIAL = {
-  META_FACEBOOK: 'META_APP_ID',
-  META_INSTAGRAM: 'INSTAGRAM_APP_ID',
-  TIKTOK: 'TIKTOK_CLIENT_KEY',
-  GOOGLE: 'GOOGLE_CLIENT_ID',
-} as const satisfies Record<SocialAuthProvider, keyof Env>;
+/**
+ * Variáveis que configuram cada provedor (cada par é garantido pelo `envSchema`). Os dois da Meta
+ * dividem o app e mudam só a configuração do login (ADR-019).
+ */
+const CREDENTIALS = {
+  META_FACEBOOK: ['META_APP_ID', 'META_FACEBOOK_CONFIG_ID'],
+  META_INSTAGRAM: ['META_APP_ID', 'META_INSTAGRAM_CONFIG_ID'],
+  TIKTOK: ['TIKTOK_CLIENT_KEY'],
+  GOOGLE: ['GOOGLE_CLIENT_ID'],
+} as const satisfies Record<SocialAuthProvider, readonly (keyof Env)[]>;
+
+const metaApp = (env: Env, configId: string | undefined) => ({
+  appId: env.META_APP_ID!,
+  appSecret: env.META_APP_SECRET!,
+  configId: configId!,
+  graphVersion: env.META_GRAPH_VERSION,
+});
 
 /** Adapters reais; cada tarefa de rede registra o seu. */
 const ADAPTERS: Partial<Record<SocialAuthProvider, (env: Env) => SocialProvider>> = {
-  META_FACEBOOK: (env) =>
-    new MetaFacebookProvider({
-      appId: env.META_APP_ID!,
-      appSecret: env.META_APP_SECRET!,
-      graphVersion: env.META_GRAPH_VERSION,
-    }),
+  META_FACEBOOK: (env) => new MetaFacebookProvider(metaApp(env, env.META_FACEBOOK_CONFIG_ID)),
+  META_INSTAGRAM: (env) => new MetaInstagramProvider(metaApp(env, env.META_INSTAGRAM_CONFIG_ID)),
 };
 
 /**
@@ -34,7 +41,7 @@ export class SocialProviderRegistry {
 
   constructor(@Inject(ENV) env: Env) {
     for (const provider of SOCIAL_AUTH_PROVIDERS) {
-      if (!env[CREDENTIAL[provider]]) continue;
+      if (!CREDENTIALS[provider].every((name) => env[name])) continue;
       const adapter =
         env.NODE_ENV === 'test' ? new FakeSocialProvider(provider, env) : ADAPTERS[provider]?.(env);
       if (adapter) this.providers.set(provider, adapter);

@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { Env } from '../../config/env';
 import { FakeSocialProvider } from './fake.provider';
 import { MetaFacebookProvider } from './meta-facebook.provider';
+import { MetaInstagramProvider } from './meta-instagram.provider';
 import { SocialProviderRegistry } from './provider-registry';
 import { ProviderAuthError, ProviderNotConfiguredError, ProviderTemporaryError } from './social-provider';
 
 const env = (overrides: Partial<Env> = {}) => ({ NODE_ENV: 'test', ...overrides }) as Env;
-const META = { META_APP_ID: 'id', META_APP_SECRET: 'segredo' };
+const META = { META_APP_ID: 'id', META_APP_SECRET: 'segredo', META_FACEBOOK_CONFIG_ID: '1' };
 
 describe('[CON-NF2] registro dos provedores', () => {
   it('[CON-NF2] sem credenciais o provedor fica não configurado', () => {
@@ -31,6 +32,9 @@ describe('[CON-NF2] registro dos provedores', () => {
       expect(() => new FakeSocialProvider('TIKTOK', { NODE_ENV })).toThrow(/NODE_ENV=test/);
       const registry = new SocialProviderRegistry(env({ ...META, NODE_ENV }));
       expect(registry.get('META_FACEBOOK')).toBeInstanceOf(MetaFacebookProvider);
+      expect(registry.isConfigured('META_INSTAGRAM')).toBe(false);
+      const both = new SocialProviderRegistry(env({ ...META, META_INSTAGRAM_CONFIG_ID: '2', NODE_ENV }));
+      expect(both.get('META_INSTAGRAM')).toBeInstanceOf(MetaInstagramProvider);
       // Enquanto o adapter real não existe, o provedor segue como não configurado.
       const tiktok = { TIKTOK_CLIENT_KEY: 'id', TIKTOK_CLIENT_SECRET: 'segredo', NODE_ENV };
       expect(new SocialProviderRegistry(env(tiktok)).isConfigured('TIKTOK')).toBe(false);
@@ -74,10 +78,13 @@ describe('[CON-NF2] adapter falso', () => {
     expect(provider.candidates.length).toBeGreaterThan(0);
   });
 
+  it.each(['META_FACEBOOK', 'META_INSTAGRAM'] as const)('[CON-05.1] %s não renova nem revoga', (provider) => {
+    const meta = new FakeSocialProvider(provider, { NODE_ENV: 'test' });
+    expect(meta.refresh).toBeUndefined();
+    expect(meta.revoke).toBeUndefined();
+  });
+
   it('[CON-05.1] só renova e revoga onde a rede permite', () => {
-    const facebook = new FakeSocialProvider('META_FACEBOOK', { NODE_ENV: 'test' });
-    expect(facebook.refresh).toBeUndefined();
-    expect(facebook.revoke).toBeUndefined();
     expect(fake().refresh).toBeDefined();
     expect(fake().revoke).toBeDefined();
   });

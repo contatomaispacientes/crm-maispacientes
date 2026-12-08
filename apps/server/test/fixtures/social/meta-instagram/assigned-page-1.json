@@ -1,0 +1,14 @@
+{
+  "data": [
+    {
+      "id": "17840000000000001",
+      "username": "clinicateste",
+      "name": "Clínica Teste IG",
+      "profile_picture_url": "https://scontent.cdninstagram.com/ig-1.jpg"
+    }
+  ],
+  "paging": {
+    "cursors": { "before": "a", "after": "cursor-2" },
+    "next": "https://graph.facebook.com/v27.0/me/assigned_instagram_accounts?after=cursor-2"
+  }
+}

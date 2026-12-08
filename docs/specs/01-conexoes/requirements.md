@@ -45,7 +45,7 @@ Desenho de referência: seções 3.1 a 3.3 de `docs/reference/spec-gestao-market
 
 **Critérios de aceite**
 - CON-02.1 — O sistema DEVE aceitar: **Facebook** — Páginas em que a pessoa tem permissão para publicar; **Instagram** — contas profissionais (Business ou Creator); **TikTok** — o perfil da pessoa que autorizou; **YouTube** — os canais da conta Google que autorizou.
-- CON-02.2 — O sistema DEVE oferecer dois caminhos para o Instagram: pelo login do Facebook (contas vinculadas a uma Página, trazendo Página e Instagram no mesmo fluxo) e pelo login do Instagram (contas profissionais sem Página).
+- CON-02.2 — O sistema DEVE oferecer dois caminhos para o Instagram: pelo login do Facebook (contas vinculadas a uma Página, trazendo Página e Instagram no mesmo fluxo) e pelo caminho **sem Página** (contas profissionais do portfólio empresarial do cliente, com login pelo Instagram ou pelo Facebook).
 - CON-02.3 — QUANDO o caminho pelo Facebook trouxer Páginas com Instagram vinculado, o sistema DEVE listar Página e Instagram como itens separados, para o MANAGER escolher um, outro ou os dois.
 - CON-02.4 — SE a conta escolhida for de um tipo não suportado (ex.: Instagram pessoal), ENTÃO o sistema DEVE recusá-la com a instrução de como torná-la elegível (código `ACCOUNT_TYPE_NOT_SUPPORTED`).
 - CON-02.5 — ONDE a mesma conta do Instagram for conectada pelos dois caminhos, o sistema DEVE tratá-la como **uma conta só** (mesma identidade externa), atualizando o acesso em vez de duplicar.
@@ -192,3 +192,4 @@ Desenho de referência: seções 3.1 a 3.3 de `docs/reference/spec-gestao-market
 | 07/12/2026 | Versão inicial. Decisões do dono: as 4 redes do MVP na mesma spec, com IG+FB primeiro; Instagram pelo login do Facebook e pelo login do Instagram; convite por link com expiração, sem senha, e redes escolhidas pela agência; uma conta externa em uma só sub-conta; avisos por e-mail a MANAGERs e OWNER/ADMIN com 7 e 1 dia; desconectar mantém histórico e retém os agendados; só MANAGER conecta e convida. |
 | 07/12/2026 | Respostas às perguntas em aberto: e-mail ao criador do convite quando o cliente conecta (CON-10.7); validade do convite escolhida pelo MANAGER, 1 a 30 dias, padrão 7 (CON-09.1, CON-09.6, CON-09.7); desconectadas na lista principal com indicador de cada status (CON-04.6); TikTok e YouTube seguem em sandbox até a verificação. |
 | 07/12/2026 | Aprovado pelo dono. |
+| 08/12/2026 | CON-02.2: o caminho do Instagram sem Página deixa de ser o "Login do Instagram" (a Meta não o libera mais para apps novos) e passa a ser o Unified Login da Meta, que aceita login pelo Instagram ou pelo Facebook (ADR-019). Decisão do dono: trocar agora, antes do M2. Aprovado pelo dono. |

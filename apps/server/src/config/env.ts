@@ -25,10 +25,17 @@ const credential = z.preprocess(
   z.string(required('um texto')).min(1, { error: 'não pode ficar vazia' }).optional(),
 );
 
+const metaConfigId = z.preprocess(
+  emptyAsUnset,
+  z.string().regex(/^\d+$/, { error: 'precisa ter só dígitos' }).optional(),
+);
+
+/** Configurações que só valem com o app da Meta. */
+export const META_CONFIG_IDS = ['META_FACEBOOK_CONFIG_ID', 'META_INSTAGRAM_CONFIG_ID'] as const;
+
 /** Cada app precisa do identificador e do segredo juntos. */
 export const SOCIAL_CREDENTIAL_PAIRS = [
   ['META_APP_ID', 'META_APP_SECRET'],
-  ['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET'],
   ['TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET'],
   ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
 ] as const;
@@ -86,8 +93,12 @@ const envShape = z.object({
       .regex(/^v\d+\.\d+$/, { error: 'precisa ter o formato v00.0' })
       .optional(),
   ),
-  INSTAGRAM_APP_ID: credential,
-  INSTAGRAM_APP_SECRET: credential,
+  /**
+   * Configurações do Login do Facebook para Empresas, no mesmo app da Meta (ADR-019): Páginas e
+   * Instagram vinculado, e Instagram sem Página (Unified Login). Vão para a URL: só dígitos.
+   */
+  META_FACEBOOK_CONFIG_ID: metaConfigId,
+  META_INSTAGRAM_CONFIG_ID: metaConfigId,
   TIKTOK_CLIENT_KEY: credential,
   TIKTOK_CLIENT_SECRET: credential,
   GOOGLE_CLIENT_ID: credential,
@@ -108,6 +119,10 @@ export const envSchema = envShape
       if (Boolean(env[id]) === Boolean(env[secret])) continue;
       const [missing, present] = env[id] ? [secret, id] : [id, secret];
       ctx.addIssue({ code: 'custom', path: [missing], message: `obrigatória junto com ${present}` });
+    }
+    const config = META_CONFIG_IDS.find((name) => env[name]);
+    if (config && !env.META_APP_ID && !env.META_APP_SECRET) {
+      ctx.addIssue({ code: 'custom', path: ['META_APP_ID'], message: `obrigatória junto com ${config}` });
     }
   });
 

@@ -22,3 +22,4 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [016](ADR-016-rustfs-provisorio-em-producao.md) | RustFS na VPS como storage de mídia provisório em produção | Aceito |
 | [017](ADR-017-conexoes-oauth.md) | Conexões OAuth: redirecionamento, reivindicação na agência, convite autocontido, revogação restrita | Aceito (spec 01) |
 | [018](ADR-018-fk-composta-com-location-id.md) | FK composta com `location_id` entre tabelas de tenant | Aceito (spec 01) |
+| [019](ADR-019-instagram-unified-login.md) | Instagram sem Página pelo Unified Login da Meta | Aceito (spec 01) |

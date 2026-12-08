@@ -1,6 +1,6 @@
 # 01 — Conexões com redes sociais · Tarefas
 
-> Status: **Aprovado** · Regras: uma tarefa por vez, na ordem; cada tarefa termina com testes passando, `graphify update .` e commit. Marque `[x]` ao concluir.
+> Status: **Aprovado** (tarefa 5 reescrita em 08/12/2026) · Regras: uma tarefa por vez, na ordem; cada tarefa termina com testes passando, `graphify update .` e commit. Marque `[x]` ao concluir.
 > As tarefas 1 a 17 rodam sem rede externa (adapter falso e respostas gravadas), **menos a conferência da tarefa 5**, que precisa do app de teste da Meta. A 18 fecha o M2 (Instagram e Facebook); a 19 e a 20 completam TikTok e YouTube em sandbox.
 
 ## Base
@@ -27,11 +27,11 @@
   - Testes de contrato com respostas gravadas em `test/fixtures/social/meta-facebook/`: Página e Instagram como itens separados; Página sem `CREATE_CONTENT` vira `NOT_SUPPORTED`; escopos concedidos lidos; subcódigos 460, 458, 463 e códigos 10/200 mapeados; sem renovação; `reauth_at` correto.
   - _Requisitos: CON-01.1, CON-02.1, CON-02.3, CON-05.3, CON-NF2_
 
-- [ ] 5. Implementar o adapter do Login do Instagram
-  - `meta-instagram.provider.ts`: consentimento, token curto → longo, `/me`, renovação `ig_refresh_token` (token com ≥ 24 h), saúde e mapa de erro.
-  - Antes de fechar (manual, registrar em `docs/testes/conexoes-sandbox.md`): conferir com a conta de teste que o `user_id` do `/me` é igual ao `instagram_business_account.id` do caminho pelo Facebook. Se não for, parar e atualizar o design.
-  - Testes de contrato: `BUSINESS` e `MEDIA_CREATOR` elegíveis; outro tipo `NOT_SUPPORTED` com a instrução; renovação devolve nova validade; mapa de erro.
-  - _Requisitos: CON-02.1, CON-02.2, CON-02.4, CON-02.5, CON-05.1, CON-05.3, CON-NF2_
+- [x] 5. Implementar o adapter do Instagram sem Página (Unified Login) — conferência manual pendente até o app da Meta existir (`docs/testes/conexoes-sandbox.md`)
+  - `meta-graph.ts` com o que os dois provedores da Meta dividem (`debug_token`, erro → motivo, chamada com `appsecret_proof`), tirado do `meta-facebook.provider.ts`; `meta-instagram.provider.ts`: consentimento com `config_id`, troca do código sem token longo, `debug_token` (escopos, `user_id`, validade), `/me/assigned_instagram_accounts` paginado, saúde e mapa de erro. O adapter do Facebook passa a mandar `config_id` em vez de `scope`. `REQUIRED_SCOPES.META_INSTAGRAM` com os escopos novos; `env.ts`, `infra/app.env.example` e registro: saem `INSTAGRAM_APP_*`, entram `META_FACEBOOK_CONFIG_ID` e `META_INSTAGRAM_CONFIG_ID`.
+  - Antes de fechar (manual, registrar em `docs/testes/conexoes-sandbox.md`, com uma conta profissional real do portfólio da agência, porque o Unified Login não aceita usuários de teste): o `id` de `/me/assigned_instagram_accounts` é igual ao `instagram_business_account.id` do caminho pelo Facebook; o `debug_token` funciona no token de usuário de sistema e devolve os escopos; a configuração gera token sem expiração. Se algo divergir, parar e atualizar o design.
+  - Testes de contrato com respostas em `test/fixtures/social/meta-instagram/`: consentimento com `config_id` e sem `scope` (nos dois provedores da Meta); escopos concedidos lidos; cada conta vira `INSTAGRAM_BUSINESS` elegível; paginação; lista vazia; `reauth_at` pelo menor prazo ou nulo; sem renovação nem revogação; mapa de erro igual ao do Facebook; par incompleto e `CONFIG_ID` sem o app falham no boot.
+  - _Requisitos: CON-01.1, CON-02.1, CON-02.2, CON-02.4, CON-02.5, CON-05.1, CON-05.3, CON-NF2_
 
 ## Serviço e API
 

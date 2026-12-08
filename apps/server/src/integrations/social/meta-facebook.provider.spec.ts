@@ -17,7 +17,8 @@ const fixture = (name: string) =>
   );
 const errors = fixture('errors');
 
-const provider = new MetaFacebookProvider({ appId: APP_ID, appSecret: SECRET });
+const CONFIG_ID = '222222222222222';
+const provider = new MetaFacebookProvider({ appId: APP_ID, appSecret: SECRET, configId: CONFIG_ID });
 
 type Reply = { status?: number; body: unknown };
 
@@ -63,7 +64,7 @@ afterEach(() => {
 });
 
 describe('[CON-01.1] consentimento do Facebook', () => {
-  it('[CON-01.1] leva à tela oficial com os escopos de publicação e de métricas', () => {
+  it('[CON-01.1] leva à tela oficial com a configuração que pede os escopos, sem `scope`', () => {
     const url = new URL(provider.authorizeUrl({ state: 's.1', redirectUri: REDIRECT }));
     expect(url.origin + url.pathname).toBe('https://www.facebook.com/v27.0/dialog/oauth');
     expect(Object.fromEntries(url.searchParams)).toEqual({
@@ -71,13 +72,18 @@ describe('[CON-01.1] consentimento do Facebook', () => {
       redirect_uri: REDIRECT,
       state: 's.1',
       response_type: 'code',
-      scope: REQUIRED_SCOPES.META_FACEBOOK.join(','),
+      config_id: CONFIG_ID,
     });
     expect(url.toString()).not.toContain(SECRET);
   });
 
   it('[CON-01.1] usa a versão da Graph API configurada', () => {
-    const custom = new MetaFacebookProvider({ appId: APP_ID, appSecret: SECRET, graphVersion: 'v28.0' });
+    const custom = new MetaFacebookProvider({
+      appId: APP_ID,
+      appSecret: SECRET,
+      configId: CONFIG_ID,
+      graphVersion: 'v28.0',
+    });
     expect(new URL(custom.authorizeUrl({ state: 's', redirectUri: REDIRECT })).pathname).toBe(
       '/v28.0/dialog/oauth',
     );

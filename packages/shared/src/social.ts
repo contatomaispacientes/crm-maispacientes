@@ -69,11 +69,8 @@ export const REQUIRED_SCOPES: Record<SocialAuthProvider, readonly string[]> = {
     'instagram_content_publish',
     'instagram_manage_insights',
   ],
-  META_INSTAGRAM: [
-    'instagram_business_basic',
-    'instagram_business_content_publish',
-    'instagram_business_manage_insights',
-  ],
+  // Unified Login (ADR-019): os mesmos nomes do caminho pelo Facebook.
+  META_INSTAGRAM: ['instagram_basic', 'instagram_content_publish', 'instagram_manage_insights'],
   TIKTOK: ['user.info.basic', 'user.info.stats', 'video.publish', 'video.list'],
   GOOGLE: [
     `${GOOGLE_SCOPE}youtube.upload`,

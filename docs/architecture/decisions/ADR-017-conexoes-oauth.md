@@ -13,7 +13,7 @@ A spec 01 liga contas de Instagram, Facebook, TikTok e YouTube às sub-contas. Q
 1. **Redirecionamento de página inteira.** O start devolve a URL de consentimento; o callback (`/api/v1/oauth/:provider/callback`, público) sempre responde 302 para `/conexao/retorno`, e o front decide o destino pelo `sessionStorage` da aba. O `state` é `flowId + HMAC`; o fluxo (tenant, ator, provedor, verificador PKCE) fica no Redis por 15 min e é consumido com `GETDEL` (uso único).
 2. **Tabela `social_account_claims`, classe Agência**, com PK `(agency_id, platform, external_id)`: uma linha por conta conectada (não `DISCONNECTED`). A checagem e a gravação acontecem na mesma transação da confirmação, sob o RLS de agência; o índice resolve corridas entre sub-contas.
 3. **Token do convite autocontido**: `b64url(agencyId).b64url(locationId).segredo`. As rotas públicas abrem o contexto com os ids do token e buscam o hash do segredo sob o RLS. Ids trocados não acham nada e respondem `INVITE_INVALID`, como qualquer link inválido.
-4. **Revogação só quando o token é exclusivo da conta desconectada** e o grant ficou sem contas. Hoje, só o TikTok (um grant = um perfil). Meta e Google: os tokens são apagados localmente e a auditoria registra `NOT_SUPPORTED`. O Login do Instagram não tem endpoint de revogação documentado.
+4. **Revogação só quando o token é exclusivo da conta desconectada** e o grant ficou sem contas. Hoje, só o TikTok (um grant = um perfil). Meta e Google: os tokens são apagados localmente e a auditoria registra `NOT_SUPPORTED`. O Instagram sem Página (Unified Login, ADR-019) não tem endpoint de revogação documentado.
 
 ## Consequências
 - Nenhuma exceção nova no RLS e nenhum uso novo do cliente de sistema fora do scheduler.
