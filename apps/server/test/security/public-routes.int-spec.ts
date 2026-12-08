@@ -18,6 +18,12 @@ const DESIGN_PUBLIC_ROUTES = [
   'POST /invites/accept',
   'GET /health',
   'GET /health/scheduler',
+  // Spec 01 (design, API).
+  'GET /oauth/:provider/callback',
+  'POST /connect-invites/inspect',
+  'POST /connect-invites/oauth/start',
+  'POST /connect-invites/grants/:grantId/candidates',
+  'POST /connect-invites/grants/:grantId/confirm',
 ];
 
 /** As da lista que já existem. Cada tarefa que criar uma das outras a acrescenta aqui. */
@@ -29,6 +35,7 @@ const IMPLEMENTED_PUBLIC_ROUTES = [
   'POST /auth/refresh',
   'POST /invites/accept',
   'POST /invites/inspect',
+  'GET /oauth/:provider/callback',
 ];
 
 /** Lista fechada do design (Regra 1): o que o token de configuração das 2 etapas alcança. */

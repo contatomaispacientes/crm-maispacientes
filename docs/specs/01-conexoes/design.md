@@ -313,7 +313,8 @@ Varreduras no `scheduler` (`modules/scheduling/connections-sweeps.ts`, cliente d
 | `OAUTH_SCOPES_MISSING` | 302 → `?erro=&faltam=` | escopos concedidos pela metade (CON-01.6) |
 | `NO_ELIGIBLE_ACCOUNTS` | 302 → `?erro=&rede=` | nenhuma conta elegível (CON-01.7) |
 | `RECONNECT_ACCOUNT_MISMATCH` | 302 → `?erro=` | reconexão feita com outro login (CON-07.2) |
-| `PLATFORM_UNAVAILABLE` | 302 → `?erro=` | plataforma falhou durante o callback (CON-01.9) |
+| `PLATFORM_UNAVAILABLE` | 302 → `?erro=` | plataforma falhou durante o callback, inclusive código recusado na troca (CON-01.9) |
+| `INTERNAL_ERROR` | 302 → `?erro=` | erro inesperado no callback (vai ao Sentry); o front mostra a mensagem genérica |
 
 Os códigos do callback chegam ao front pela URL e têm mensagem pt-BR em `OAUTH_ERROR_MESSAGES`. Formato das respostas JSON: o da spec 00.
 
@@ -383,5 +384,6 @@ Cada teste cita o ID: `it('[CON-03.2] conta em outra sub-conta é recusada sem r
 | 07/12/2026 | Tarefa 1: os escopos do Google em `REQUIRED_SCOPES` são as URLs completas (`https://www.googleapis.com/auth/…`), forma em que o Google os recebe e devolve; a tabela de escopos mostra só o nome curto. |
 | 08/12/2026 | Tarefa 2, aprovado pelo usuário: referências entre as tabelas de conexões compostas com `location_id` (ADR-018) e `crm_system` lendo também `social_grants.auth_provider`. Detalhes em `data-model.md`. |
 | 08/12/2026 | Achado na tarefa 5: a Meta não libera mais o Login do Instagram para apps novos. `META_INSTAGRAM` passa a ser o Unified Login (ADR-019): mesmo app da Meta, consentimento com `config_id`, token de usuário de sistema sem expiração nem renovação, contas por `/me/assigned_instagram_accounts`, escopos `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`. Saem `INSTAGRAM_APP_ID`/`INSTAGRAM_APP_SECRET`; entram `META_FACEBOOK_CONFIG_ID` e `META_INSTAGRAM_CONFIG_ID`. O Facebook (tarefa 4) também passa a usar `config_id`, como pede o Login do Facebook para Empresas. Partes comuns da Meta em `meta-graph.ts`. Sem mudança de schema. Aprovado pelo usuário. |
+| 08/12/2026 | Tarefa 6, detalhes do callback que o design não fixava: erro inesperado sai como `?erro=INTERNAL_ERROR` (fora de `OAUTH_RETURN_ERRORS`, o front mostra a mensagem genérica); código recusado pela rede na troca (`ProviderAuthError`) vira `PLATFORM_UNAVAILABLE`; parâmetro fora de `OAuthCallbackQuerySchema` ou rede desconhecida na rota vira `OAUTH_STATE_INVALID` sem consumir o fluxo. |
 | 08/12/2026 | Tarefa 3, aprovado pelo usuário: lacuna na Regra 13. O log HTTP gravaria `code` e `state` na URL do callback; nas rotas `/api/v1/oauth/*` a query string sai do log. |
 | 08/12/2026 | Tarefa 4, detalhes que o design não fixava: a verificação de saúde do Facebook usa o token da Página (`debug_token` e o próprio nó), porque o token do usuário vence em ~60 dias; `code 100` com subcódigo 33 → `ACCOUNT_UNAVAILABLE`; só os códigos mapeados e 401/403 viram `NEEDS_REAUTH`, e outro 400 (ou recusa do token do app) é falha temporária; sem `META_GRAPH_VERSION`, usa `v27.0`; Instagram vinculado a Página sem token fica `NOT_SUPPORTED`. |

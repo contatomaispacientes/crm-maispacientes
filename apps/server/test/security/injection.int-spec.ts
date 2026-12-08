@@ -312,6 +312,8 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['get', '/members'],
   ['get', '/assets'],
   ['post', '/assets/uploads'],
+  ['get', '/social-providers'],
+  ['post', '/social-oauth/start'],
 ];
 
 describe('[FND-08.4] id de rota', () => {
@@ -451,6 +453,12 @@ const BODIES: Record<string, BodyCase> = {
     strict: ['sizeBytes'],
     literal: { mime: [[422, 'MEDIA_TYPE_NOT_ALLOWED']] },
   },
+  'POST /locations/:locationId/social-oauth/start': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/social-oauth/start`,
+    valid: () => ({ provider: 'META_FACEBOOK' }),
+    strict: ['provider'],
+  },
 };
 
 describe('[FND-08.1] corpo', () => {
@@ -542,6 +550,41 @@ describe('[FND-08.4] texto livre é gravado como foi digitado', () => {
   });
 });
 
+/**
+ * Rotas que recebem parâmetros de terceiros e nunca respondem JSON: tudo o que não confere vira
+ * o mesmo redirecionamento de erro, sem tocar no banco.
+ */
+const REDIRECT_ONLY = ['GET /oauth/:provider/callback'];
+
+describe('[CON-11.2] retorno do OAuth', () => {
+  const callback = (provider: string, query: Record<string, string | string[]>) =>
+    send('get', `/oauth/${provider}/callback`, { anonymous: true, query });
+  const expectStateInvalid = (res: request.Response, context: string) => {
+    expect(res.status, context).toBe(302);
+    expect(res.headers.location, context).toMatch(/\/conexao\/retorno\?erro=OAUTH_STATE_INVALID$/);
+  };
+
+  it('[CON-11.2][FND-08.4] payload em qualquer parâmetro só redireciona com OAUTH_STATE_INVALID', async () => {
+    const fields = ['code', 'state', 'scope', 'error', 'error_description'];
+    for (const field of fields) {
+      for (const payload of PAYLOADS) {
+        expectStateInvalid(await callback('meta-facebook', { [field]: payload }), `${field}=${payload}`);
+      }
+    }
+  });
+
+  it('[CON-11.2][FND-08.4] rede da rota e chaves extras também', async () => {
+    for (const provider of [...PAYLOADS, '__proto__', 'constructor'].map(encodeURIComponent)) {
+      expectStateInvalid(await callback(provider, { code: 'c', state: 's' }), provider);
+    }
+    for (const query of ['where[agencyId]=x', 'state=a&state=b', '__proto__[polluted]=1', 'extra=1']) {
+      const res = await send('get', `/oauth/meta-facebook/callback?${query}`, { anonymous: true });
+      expectStateInvalid(res, query);
+    }
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
+  });
+});
+
 describe('[FND-08.1] rota que não declara query ou corpo', () => {
   /** A rota com todos os ids válidos: a única coisa errada no pedido é a sobra. */
   const urlOf = (path: string) => {
@@ -612,8 +655,9 @@ describe('[FND-08] cobertura e integridade', () => {
       param: new Set([
         ...ID_PARAMS.map((c) => c.route),
         ...LOCATION_ONLY.map(([m, t]) => `${m.toUpperCase()} /locations/:locationId${t}`),
+        ...REDIRECT_ONLY,
       ]),
-      query: new Set(Object.keys(QUERY_FIELDS)),
+      query: new Set([...Object.keys(QUERY_FIELDS), ...REDIRECT_ONLY]),
       body: new Set(Object.keys(BODIES)),
     };
     const missing = listRoutes(app).flatMap((route) => {

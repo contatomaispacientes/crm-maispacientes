@@ -29,6 +29,12 @@ function appWithCapturedLogs() {
     );
     res.json({ ok: true });
   });
+  app.get('/api/v1/oauth/meta-facebook/callback', (_req, res) => {
+    res.redirect(302, '/conexao/retorno?grant=x');
+  });
+  app.get('/api/v1/locations/abc/assets', (_req, res) => {
+    res.json({ ok: true });
+  });
   return { app, lines };
 }
 
@@ -71,6 +77,24 @@ describe('[FND-13.3] logs estruturados sem dados sensíveis', () => {
     for (const secret of ['acesso-oauth', 'refresh-oauth', 'state-oauth']) {
       expect(output).not.toContain(secret);
     }
+  });
+
+  it('[CON-11.5] o retorno do OAuth é logado sem query: code e state não aparecem', async () => {
+    const { app, lines } = appWithCapturedLogs();
+    await request(app).get(
+      '/api/v1/oauth/meta-facebook/callback?code=codigo-secreto-xyz&state=state-secreto-abc',
+    );
+    const output = lines.join('\n');
+    expect(output).toContain('/api/v1/oauth/meta-facebook/callback');
+    for (const secret of ['codigo-secreto-xyz', 'state-secreto-abc']) {
+      expect(output).not.toContain(secret);
+    }
+  });
+
+  it('[CON-11.5] fora do OAuth a URL continua inteira no log', async () => {
+    const { app, lines } = appWithCapturedLogs();
+    await request(app).get('/api/v1/locations/abc/assets?page=2');
+    expect(lines.join('\n')).toContain('/api/v1/locations/abc/assets?page=2');
   });
 
   it('[FND-13.3] x-request-id recebido é reaproveitado só se for seguro', async () => {

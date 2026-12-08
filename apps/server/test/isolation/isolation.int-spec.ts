@@ -51,6 +51,8 @@ const snapshot = async (locationId: string) => ({
   location: await db.location.findUnique({ where: { id: locationId } }),
   members: await db.locationUser.findMany({ where: { locationId }, orderBy: { userId: 'asc' } }),
   assets: await db.asset.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
+  socialGrants: await db.socialGrant.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
+  oauthFlows: await redis.keys('oauth:flow:*'),
 });
 
 beforeAll(async () => {

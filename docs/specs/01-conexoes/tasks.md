@@ -35,7 +35,7 @@
 
 ## Serviço e API
 
-- [ ] 6. Implementar o início do fluxo e o callback OAuth
+- [x] 6. Implementar o início do fluxo e o callback OAuth
   - `oauth-flow.service.ts`: `state` (HMAC, fluxo no Redis por 15 min, `GETDEL`), PKCE, `POST .../social-oauth/start`, `GET .../social-providers`, `GET /oauth/:provider/callback` (modo `connect`): escopos, candidatos, fotos no storage, grant `PENDING` cifrado, redirecionamento com cada código de erro, log `oauth_callback_own_ms`. Callback na lista `@Public()`; rotas de sub-conta na suíte de isolamento.
   - Testes: assinatura adulterada, `state` ausente, vencido e reusado não trocam o código; `OAUTH_DENIED`, `OAUTH_SCOPES_MISSING` com `faltam`, `NO_ELIGIBLE_ACCOUNTS`, `PLATFORM_UNAVAILABLE` sem grant nem fotos sobrando; `PROVIDER_NOT_CONFIGURED`; `social-providers` marca o que tem credenciais, sem devolvê-las; nenhuma conta criada no callback; tokens cifrados no banco; EDITOR recebe 403; p95 ≤ 3 s em 200 execuções com o adapter falso.
   - _Requisitos: CON-01.1, CON-01.2, CON-01.5, CON-01.6, CON-01.7, CON-01.9, CON-02.2, CON-11.1, CON-11.2, CON-NF4_

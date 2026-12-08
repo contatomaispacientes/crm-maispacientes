@@ -31,6 +31,21 @@ export const REDACT_PATHS = [
   ...SENSITIVE_KEYS.map((key) => `*.*.${key}`),
 ];
 
+/** Rotas cuja query traz `code` e `state` do OAuth (CON-11.5): o `redact` não alcança a URL. */
+const QUERYLESS_LOG = /^\/api\/v1\/oauth\//;
+
+interface SerializedReq {
+  url?: string;
+  query?: unknown;
+  [key: string]: unknown;
+}
+
+/** Recebe a requisição já serializada pelo pino-http e tira a query das rotas de OAuth. */
+export function serializeRequest(req: SerializedReq): SerializedReq {
+  if (typeof req.url !== 'string' || !QUERYLESS_LOG.test(req.url)) return req;
+  return { ...req, url: req.url.split('?')[0], query: {} };
+}
+
 export function buildPinoHttpOptions(env: Pick<Env, 'NODE_ENV' | 'LOG_LEVEL'>): Options {
   return {
     level: env.NODE_ENV === 'test' ? 'silent' : env.LOG_LEVEL,
@@ -38,5 +53,6 @@ export function buildPinoHttpOptions(env: Pick<Env, 'NODE_ENV' | 'LOG_LEVEL'>): 
       env.NODE_ENV === 'development' ? { target: 'pino-pretty', options: { colorize: true } } : undefined,
     genReqId: resolveRequestId,
     redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
+    serializers: { req: serializeRequest },
   };
 }

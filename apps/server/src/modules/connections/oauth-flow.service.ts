@@ -1,0 +1,327 @@
+import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
+import {
+  type OAuthReturnError,
+  type OAuthStartResult,
+  PROVIDER_SLUG,
+  type ProviderAvailability,
+  SOCIAL_AUTH_PROVIDERS,
+  type SocialAuthProvider,
+  OAuthCallbackQuerySchema,
+  z,
+} from '@crmsociais/shared';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import type Redis from 'ioredis';
+import { DEFAULT_ERRORS, DomainException } from '../../common/filters/domain-exception.filter';
+import { captureServerError } from '../../common/observability/sentry';
+import { SecretCipher } from '../../common/security/secret-cipher';
+import { runInTenant, tenantContext } from '../../common/tenant/tenant-context';
+import type { Env } from '../../config/env';
+import { ENV } from '../../config/env.module';
+import { REDIS } from '../../infra/redis/redis.module';
+import { downloadPicture } from '../../integrations/social/picture';
+import { SocialProviderRegistry } from '../../integrations/social/provider-registry';
+import {
+  type AccountCandidate,
+  ProviderAuthError,
+  type ProviderGrant,
+  ProviderTemporaryError,
+} from '../../integrations/social/social-provider';
+import { StorageAdapter } from '../../integrations/storage/storage.adapter';
+import { AppPrismaService } from '../../prisma/app-prisma.service';
+import { providerNotConfigured } from './connections.errors';
+import { missingScopes, newFlowId, pkcePair, readState, signState } from './oauth-state';
+import { type PendingCandidate, pendingPicturePrefix, sealCandidates } from './pending-candidates';
+
+/** CON-11.1: o fluxo vale no máximo 15 min. */
+export const FLOW_TTL_MS = 15 * 60_000;
+/** CON-01.8: a seleção tem 30 min depois da autorização. */
+export const PENDING_GRANT_TTL_MS = 30 * 60_000;
+const PICTURE_CONCURRENCY = 4;
+
+const flowKey = (flowId: string) => `oauth:flow:${flowId}`;
+
+/** O que fica no Redis entre o início e o retorno (design, Regra 1). */
+const FlowSchema = z.strictObject({
+  agencyId: z.uuid(),
+  locationId: z.uuid(),
+  actor: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('user'), userId: z.uuid() }),
+    z.strictObject({ kind: z.literal('invite'), inviteId: z.uuid() }),
+  ]),
+  provider: z.enum(SOCIAL_AUTH_PROVIDERS),
+  mode: z.literal('connect'),
+  codeVerifier: z.string().optional(),
+});
+type Flow = z.infer<typeof FlowSchema>;
+
+/** Código de saída do callback: os da lista do front, mais o genérico de erro inesperado. */
+type ReturnError = OAuthReturnError | 'INTERNAL_ERROR';
+
+/** Sai como 302 para `/conexao/retorno`; nunca vira JSON. */
+class CallbackExit extends Error {
+  constructor(
+    readonly code: ReturnError,
+    readonly extra: Record<string, string> = {},
+  ) {
+    super(code);
+  }
+}
+
+const SLUG_TO_PROVIDER = new Map<string, SocialAuthProvider>(
+  SOCIAL_AUTH_PROVIDERS.map((provider) => [PROVIDER_SLUG[provider], provider]),
+);
+
+/** Mede o tempo gasto na rede, que o NF4 não conta. */
+class Stopwatch {
+  private readonly startedAt = performance.now();
+  private platformMs = 0;
+
+  async platform<T>(call: () => Promise<T>): Promise<T> {
+    const startedAt = performance.now();
+    try {
+      return await call();
+    } finally {
+      this.platformMs += performance.now() - startedAt;
+    }
+  }
+
+  ownMs() {
+    return Math.round(performance.now() - this.startedAt - this.platformMs);
+  }
+}
+
+/**
+ * Início do fluxo e callback OAuth (design, Regras 1 e 2). O retorno da rede só grava o grant
+ * `PENDING`; as contas nascem na confirmação (CON-01.2).
+ */
+@Injectable()
+export class OAuthFlowService {
+  private readonly logger = new Logger(OAuthFlowService.name);
+
+  constructor(
+    private readonly prisma: AppPrismaService,
+    private readonly providers: SocialProviderRegistry,
+    private readonly storage: StorageAdapter,
+    private readonly cipher: SecretCipher,
+    @Inject(REDIS) private readonly redis: Redis,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  /** CON-01.1, CON-02.2: os quatro provedores, com o que tem credenciais marcado. */
+  availability(): ProviderAvailability[] {
+    return SOCIAL_AUTH_PROVIDERS.map((provider) => ({
+      provider,
+      configured: this.providers.isConfigured(provider),
+    }));
+  }
+
+  /** CON-01.1, CON-11.1: grava o fluxo (15 min) e devolve a URL de consentimento. */
+  async start(locationId: string, userId: string, provider: SocialAuthProvider): Promise<OAuthStartResult> {
+    if (!this.providers.isConfigured(provider)) throw providerNotConfigured();
+    const adapter = this.providers.get(provider);
+    const flowId = newFlowId();
+    const pkce = adapter.usesPkce ? pkcePair() : undefined;
+    const flow: Flow = {
+      agencyId: tenantContext.get().agencyId!,
+      locationId,
+      actor: { kind: 'user', userId },
+      provider,
+      mode: 'connect',
+      ...(pkce && { codeVerifier: pkce.verifier }),
+    };
+    try {
+      await this.redis.set(flowKey(flowId), JSON.stringify(flow), 'PX', FLOW_TTL_MS);
+    } catch {
+      throw new DomainException(
+        DEFAULT_ERRORS[503]!.code,
+        DEFAULT_ERRORS[503]!.message,
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+    return {
+      authorizeUrl: adapter.authorizeUrl({
+        state: signState(flowId, this.env.HASH_SECRET),
+        redirectUri: this.redirectUri(provider),
+        codeChallenge: pkce?.challenge,
+      }),
+    };
+  }
+
+  /**
+   * Retorno da rede (design, Regra 2). Devolve a URL do 302: `?grant=<id>` ou `?erro=<CÓDIGO>`.
+   * Nada é gravado no banco antes do último passo, então qualquer falha sai sem estado parcial.
+   */
+  async callback(slug: string, rawQuery: unknown): Promise<string> {
+    const clock = new Stopwatch();
+    let provider: SocialAuthProvider | undefined;
+    let outcome = 'grant';
+    try {
+      const flow = await this.takeFlow(slug, rawQuery);
+      provider = flow.provider;
+      const { code, error } = OAuthCallbackQuerySchema.parse(rawQuery);
+      if (error || !code) throw new CallbackExit('OAUTH_DENIED');
+      const grantId = await runInTenant(
+        {
+          agencyId: flow.agencyId,
+          locationId: flow.locationId,
+          ...(flow.actor.kind === 'user' && { userId: flow.actor.userId }),
+        },
+        () => this.connect(flow, code, clock),
+      );
+      return this.returnUrl({ grant: grantId });
+    } catch (error) {
+      const exit = this.toExit(error);
+      outcome = exit.code;
+      return this.returnUrl({ erro: exit.code, ...exit.extra });
+    } finally {
+      this.logger.log({ msg: 'oauth_callback_own_ms', provider, outcome, ms: clock.ownMs() });
+    }
+  }
+
+  /** CON-11.2: assinatura, uso único (`GETDEL`) e provedor da rota. Nada disso troca o código. */
+  private async takeFlow(slug: string, rawQuery: unknown): Promise<Flow> {
+    const provider = SLUG_TO_PROVIDER.get(slug);
+    const query = OAuthCallbackQuerySchema.safeParse(rawQuery);
+    const flowId = query.success ? readState(query.data.state, this.env.HASH_SECRET) : null;
+    if (!provider || !flowId) throw new CallbackExit('OAUTH_STATE_INVALID');
+    const stored = await this.redis.getdel(flowKey(flowId));
+    const flow = stored === null ? undefined : FlowSchema.safeParse(JSON.parse(stored)).data;
+    if (!flow || flow.provider !== provider) throw new CallbackExit('OAUTH_STATE_INVALID');
+    return flow;
+  }
+
+  private async connect(flow: Flow, code: string, clock: Stopwatch): Promise<string> {
+    const adapter = this.providers.get(flow.provider);
+    const grant = await clock.platform(() =>
+      adapter.exchangeCode({
+        code,
+        redirectUri: this.redirectUri(flow.provider),
+        codeVerifier: flow.codeVerifier,
+      }),
+    );
+
+    const missing = missingScopes(flow.provider, grant.scopes);
+    if (missing.length > 0) {
+      // O token obtido é descartado (CON-01.6).
+      throw new CallbackExit('OAUTH_SCOPES_MISSING', { rede: flow.provider, faltam: missing.join(',') });
+    }
+
+    const candidates = await clock.platform(() => adapter.listCandidates(grant));
+    if (!candidates.some((candidate) => candidate.ineligibleReason === null)) {
+      throw new CallbackExit('NO_ELIGIBLE_ACCOUNTS', { rede: flow.provider });
+    }
+
+    const grantId = randomUUID();
+    const pictures = await clock.platform(() => this.copyPictures(flow.locationId, grantId, candidates));
+    try {
+      await this.savePendingGrant(flow, grantId, grant, candidates, pictures);
+    } catch (error) {
+      await this.discardPictures(pictures);
+      throw error;
+    }
+    return grantId;
+  }
+
+  /** CON-01.2: grant `PENDING` com tokens e candidatos cifrados, válido por 30 min. */
+  private async savePendingGrant(
+    flow: Flow,
+    grantId: string,
+    grant: ProviderGrant,
+    candidates: AccountCandidate[],
+    pictures: (string | null)[],
+  ): Promise<void> {
+    const pending: PendingCandidate[] = candidates.map((candidate, index) => ({
+      platform: candidate.platform,
+      type: candidate.type,
+      externalId: candidate.externalId,
+      name: candidate.name,
+      username: candidate.username,
+      pictureKey: pictures[index] ?? null,
+      accessToken: candidate.accessToken,
+      ineligibleReason: candidate.ineligibleReason,
+    }));
+    await this.prisma.db.socialGrant.create({
+      data: {
+        id: grantId,
+        locationId: flow.locationId,
+        authProvider: flow.provider,
+        externalUserId: grant.externalUserId,
+        status: 'PENDING',
+        accessTokenEnc: this.cipher.encrypt(grant.accessToken),
+        refreshTokenEnc: grant.refreshToken === null ? null : this.cipher.encrypt(grant.refreshToken),
+        accessExpiresAt: grant.accessExpiresAt,
+        refreshExpiresAt: grant.refreshExpiresAt,
+        reauthAt: grant.reauthAt,
+        scopes: grant.scopes,
+        pendingCandidatesEnc: sealCandidates(this.cipher, pending),
+        pendingExpiresAt: new Date(Date.now() + PENDING_GRANT_TTL_MS),
+        ...(flow.actor.kind === 'user'
+          ? { createdByUserId: flow.actor.userId }
+          : { inviteId: flow.actor.inviteId }),
+      },
+    });
+  }
+
+  /** Até 4 downloads ao mesmo tempo, 3 s cada; falha = sem foto (CON-04.4). Devolve a chave por candidato. */
+  private async copyPictures(
+    locationId: string,
+    grantId: string,
+    candidates: AccountCandidate[],
+  ): Promise<(string | null)[]> {
+    const keys: (string | null)[] = candidates.map(() => null);
+    const allowHttp = this.env.NODE_ENV === 'test';
+    let next = 0;
+    const worker = async () => {
+      while (next < candidates.length) {
+        const index = next++;
+        const url = candidates[index]!.pictureUrl;
+        if (!url) continue;
+        const picture = await downloadPicture(url, { allowHttp });
+        if (!picture) continue;
+        const key = `${pendingPicturePrefix(locationId, grantId)}${index}`;
+        try {
+          await this.storage.put(key, picture.bytes, picture.mime);
+          keys[index] = key;
+        } catch {
+          this.logger.warn({ msg: 'oauth_picture_store_failed', locationId, grantId });
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PICTURE_CONCURRENCY, candidates.length) }, worker));
+    return keys;
+  }
+
+  private async discardPictures(keys: (string | null)[]): Promise<void> {
+    await Promise.all(
+      keys.filter((key) => key !== null).map((key) => this.storage.delete(key).catch(() => undefined)),
+    );
+  }
+
+  /** CON-01.9: a rede fora vira `PLATFORM_UNAVAILABLE`; o resto inesperado vai ao Sentry. */
+  private toExit(error: unknown): CallbackExit {
+    if (error instanceof CallbackExit) return error;
+    // Código recusado ou acesso negado na troca: a pessoa só pode tentar de novo.
+    if (error instanceof ProviderTemporaryError || error instanceof ProviderAuthError) {
+      return new CallbackExit('PLATFORM_UNAVAILABLE');
+    }
+    captureServerError(error);
+    this.logger.error({
+      msg: 'oauth_callback_failed',
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    return new CallbackExit('INTERNAL_ERROR');
+  }
+
+  private redirectUri(provider: SocialAuthProvider) {
+    return `${this.appUrl()}/api/v1/oauth/${PROVIDER_SLUG[provider]}/callback`;
+  }
+
+  private returnUrl(params: Record<string, string>) {
+    return `${this.appUrl()}/conexao/retorno?${new URLSearchParams(params).toString()}`;
+  }
+
+  private appUrl() {
+    return this.env.APP_URL.replace(/\/+$/, '');
+  }
+}

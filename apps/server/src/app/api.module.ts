@@ -7,6 +7,7 @@ import { UndeclaredInputInterceptor } from '../common/http/undeclared-input.inte
 import { ThrottlingModule } from '../common/throttling/throttling.module';
 import { AuditModule } from '../modules/audit/audit.module';
 import { AuthModule } from '../modules/auth/auth.module';
+import { ConnectionsModule } from '../modules/connections/connections.module';
 import { HealthModule } from '../modules/health/health.module';
 import { MediaModule } from '../modules/media/media.module';
 import { TenancyModule } from '../modules/tenancy/tenancy.module';
@@ -25,6 +26,7 @@ import { CoreModule } from './core.module';
     AccessModule,
     AuditModule,
     AuthModule,
+    ConnectionsModule,
     HealthModule,
     MediaModule,
     TenancyModule,

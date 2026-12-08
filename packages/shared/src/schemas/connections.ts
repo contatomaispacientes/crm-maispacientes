@@ -1,4 +1,9 @@
-import { INVITE_VALIDITY, SocialAuthProviderEnum, SocialPlatformEnum } from '../social.js';
+import {
+  INVITE_VALIDITY,
+  type SocialAuthProvider,
+  SocialAuthProviderEnum,
+  SocialPlatformEnum,
+} from '../social.js';
 import { z } from '../zod.js';
 import { PaginationSchema } from './common.js';
 
@@ -13,6 +18,17 @@ const externalIds = z
 
 export const OAuthStartSchema = z.strictObject({ provider: SocialAuthProviderEnum });
 export type OAuthStartInput = z.infer<typeof OAuthStartSchema>;
+
+/** Resposta do início do fluxo: o front faz `location.assign(authorizeUrl)`. */
+export interface OAuthStartResult {
+  authorizeUrl: string;
+}
+
+/** Se o ambiente tem as credenciais do app da rede; nenhuma credencial sai na resposta. */
+export interface ProviderAvailability {
+  provider: SocialAuthProvider;
+  configured: boolean;
+}
 
 /** Só o Instagram escolhe o caminho na reconexão (CON-07.1). */
 export const ReconnectSchema = z.strictObject({
