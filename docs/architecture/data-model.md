@@ -123,6 +123,8 @@ Portada do SisteminhaFinanceiro sem mudança de regra (refresh opaco guardado co
 
 Enums: `social_platform` (`FACEBOOK`, `INSTAGRAM`, `TIKTOK`, `YOUTUBE`) · `social_auth_provider` (`META_FACEBOOK`, `META_INSTAGRAM`, `TIKTOK`, `GOOGLE`) · `social_account_type` (`FACEBOOK_PAGE`, `INSTAGRAM_BUSINESS`, `INSTAGRAM_CREATOR`, `TIKTOK_PROFILE`, `YOUTUBE_CHANNEL`) · `social_account_status` (`ACTIVE`, `NEEDS_REAUTH`, `DISCONNECTED`) · `social_grant_status` (`PENDING`, `ACTIVE`) · `social_reauth_reason` (`TOKEN_REVOKED`, `TOKEN_EXPIRED`, `PASSWORD_CHANGED`, `PERMISSION_REMOVED`, `ACCOUNT_UNAVAILABLE`, `AUTH_ERROR`) · `social_notice_kind` (`EXPIRY_7D`, `EXPIRY_1D`, `NEEDS_REAUTH`).
 
+**Referências entre estas tabelas são compostas com `location_id`** (`(grant_id, location_id)`, `(invite_id, location_id)`, `(connected_via_invite_id, location_id)`, `(account_id, location_id)`), com único `(id, location_id)` no alvo: o Postgres confere FK sem aplicar o RLS, e assim o banco recusa apontar para a linha de outra sub-conta.
+
 Colunas `*_enc` guardam texto cifrado com AES-256-GCM (`TOKEN_ENCRYPTION_KEY`, com `keyVersion`); nunca saem da api/worker.
 
 ### social_grants — classe Tenant
@@ -150,7 +152,7 @@ Colunas `*_enc` guardam texto cifrado com AES-256-GCM (`TOKEN_ENCRYPTION_KEY`, c
 | --- | --- | --- |
 | id | uuid PK | |
 | location_id | uuid FK → locations | |
-| grant_id | uuid FK → social_grants nulo | `null` quando `DISCONNECTED`; `ON DELETE SET NULL` |
+| grant_id | uuid FK → social_grants nulo | `null` quando `DISCONNECTED`; FK composta com `location_id`, `ON DELETE SET NULL (grant_id)` |
 | platform | `social_platform` | |
 | auth_provider | `social_auth_provider` | Caminho da última conexão |
 | type | `social_account_type` | |
@@ -178,7 +180,7 @@ Uma linha por conta externa conectada (não `DISCONNECTED`) na agência. Garante
 | platform | `social_platform` | |
 | external_id | text | PK (`agency_id`, `platform`, `external_id`) |
 | location_id | uuid | FK composta (`location_id`, `agency_id`) → locations (`id`, `agency_id`) |
-| account_id | uuid FK → social_accounts | Único; `ON DELETE CASCADE` |
+| account_id | uuid FK → social_accounts | Único; FK composta com `location_id`, `ON DELETE CASCADE` |
 | created_at | timestamptz | |
 
 ### social_connect_invites — classe Tenant
@@ -203,7 +205,7 @@ Uma linha por conta externa conectada (não `DISCONNECTED`) na agência. Garante
 | cycle | int | `social_accounts.notice_cycle` no envio |
 | sent_at | timestamptz | PK (`account_id`, `kind`, `cycle`): um aviso por conta, marco e ciclo |
 
-Roles: `crm_app` com DML nas cinco; `crm_system` lê `social_grants` (`id`, `location_id`, prazos, `status`) e `social_accounts` (`id`, `location_id`, `status`, `grant_id`) para as varreduras do scheduler.
+Roles: `crm_app` com DML nas cinco; `crm_system` lê só colunas: `social_grants` (`id`, `location_id`, `auth_provider`, `status`, `access_expires_at`, `refresh_expires_at`, `reauth_at`, `pending_expires_at`) e `social_accounts` (`id`, `location_id`, `status`, `grant_id`), para as varreduras do scheduler. Nas outras três não lê nada.
 
 ## Changelog
 
@@ -212,3 +214,4 @@ Roles: `crm_app` com DML nas cinco; `crm_system` lê `social_grants` (`id`, `loc
 | 30/11/2026 | Versão inicial (spec 00). |
 | 30/11/2026 | Tarefa 5 (migrations `20261130000000_roles_and_rls` e `20261130000100_fundacao`): `auth_lockouts.window_started_at` (janela de 15 min do FND-02.5); FK composta `location_users → locations (id, agency_id)`; índice parcial do nome único entre ativas, sem diferenciar maiúsculas; extensão `citext`. `users` fica sem RLS por decisão (classe Sistema) e consta da lista justificada do teste `rls-coverage`. |
 | 07/12/2026 | Spec 01 (design aprovado em 07/12/2026): `social_grants`, `social_accounts`, `social_account_claims` (classe Agência, unicidade da conta externa na agência), `social_connect_invites`, `social_account_notices` e sete enums. A migration entra na tarefa de schema da spec 01, depois da aprovação. |
+| 08/12/2026 | Spec 01, tarefa 2 (migration `20261208000000_conexoes`), aprovado pelo usuário: referências entre as tabelas de conexões compostas com `location_id`; `crm_system` também lê `social_grants.auth_provider` (a janela de renovação depende do provedor); `CHECK` de pelo menos uma rede no convite. |

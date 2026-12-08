@@ -47,6 +47,11 @@ model Location {
   members LocationUser[]
   assets  Asset[]
 
+  socialGrants   SocialGrant[]
+  socialAccounts SocialAccount[]
+  socialClaims   SocialAccountClaim[]
+  connectInvites SocialConnectInvite[]
+
   // Alvo da FK composta de location_users: garante que o vínculo é da mesma agência.
   @@unique([id, agencyId])
   @@index([agencyId, status])
@@ -90,6 +95,11 @@ model User {
   invitesCreated UserInvite[]   @relation("InviteCreatedBy")
   refreshTokens  RefreshToken[]
   assetsCreated  Asset[]
+
+  socialGrantsCreated     SocialGrant[]
+  socialAccountsConnected SocialAccount[]
+  connectInvitesCreated   SocialConnectInvite[] @relation("ConnectInviteCreatedBy")
+  connectInvitesRevoked   SocialConnectInvite[] @relation("ConnectInviteRevokedBy")
 
   @@index([agencyId])
   @@map("users")
@@ -209,4 +219,198 @@ model Asset {
   @@index([locationId, createdAt(sort: Desc)])
   @@index([status, createdAt])
   @@map("assets")
+}
+
+// ───────── Conexões com redes sociais (spec 01) ─────────
+// As referências entre estas tabelas levam o location_id: o Postgres confere FK sem aplicar o RLS,
+// e a chave composta impede apontar para a linha de outra sub-conta.
+// Colunas *_enc: AES-256-GCM, nunca saem da api/worker.
+
+enum SocialPlatform {
+  FACEBOOK
+  INSTAGRAM
+  TIKTOK
+  YOUTUBE
+
+  @@map("social_platform")
+}
+
+enum SocialAuthProvider {
+  META_FACEBOOK
+  META_INSTAGRAM
+  TIKTOK
+  GOOGLE
+
+  @@map("social_auth_provider")
+}
+
+enum SocialAccountType {
+  FACEBOOK_PAGE
+  INSTAGRAM_BUSINESS
+  INSTAGRAM_CREATOR
+  TIKTOK_PROFILE
+  YOUTUBE_CHANNEL
+
+  @@map("social_account_type")
+}
+
+enum SocialAccountStatus {
+  ACTIVE
+  NEEDS_REAUTH
+  DISCONNECTED
+
+  @@map("social_account_status")
+}
+
+enum SocialGrantStatus {
+  PENDING
+  ACTIVE
+
+  @@map("social_grant_status")
+}
+
+enum SocialReauthReason {
+  TOKEN_REVOKED
+  TOKEN_EXPIRED
+  PASSWORD_CHANGED
+  PERMISSION_REMOVED
+  ACCOUNT_UNAVAILABLE
+  AUTH_ERROR
+
+  @@map("social_reauth_reason")
+}
+
+enum SocialNoticeKind {
+  EXPIRY_7D
+  EXPIRY_1D
+  NEEDS_REAUTH
+
+  @@map("social_notice_kind")
+}
+
+/// Classe Tenant. Acesso obtido num login OAuth. Na migration: índice único parcial entre os ACTIVE
+/// e CHECK de um único autor (usuário ou convite).
+model SocialGrant {
+  id                   String             @id @default(uuid()) @db.Uuid
+  locationId           String             @map("location_id") @db.Uuid
+  authProvider         SocialAuthProvider @map("auth_provider")
+  externalUserId       String             @map("external_user_id")
+  status               SocialGrantStatus
+  accessTokenEnc       String             @map("access_token_enc")
+  refreshTokenEnc      String?            @map("refresh_token_enc")
+  accessExpiresAt      DateTime?          @map("access_expires_at") @db.Timestamptz
+  refreshExpiresAt     DateTime?          @map("refresh_expires_at") @db.Timestamptz
+  reauthAt             DateTime?          @map("reauth_at") @db.Timestamptz
+  scopes               String[]
+  pendingCandidatesEnc String?            @map("pending_candidates_enc")
+  pendingExpiresAt     DateTime?          @map("pending_expires_at") @db.Timestamptz
+  createdByUserId      String?            @map("created_by_user_id") @db.Uuid
+  inviteId             String?            @map("invite_id") @db.Uuid
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  location Location             @relation(fields: [locationId], references: [id])
+  creator  User?                @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  invite   SocialConnectInvite? @relation(fields: [inviteId, locationId], references: [id, locationId], onDelete: Restrict)
+  accounts SocialAccount[]
+
+  @@unique([id, locationId])
+  @@index([status, pendingExpiresAt])
+  @@index([accessExpiresAt])
+  @@index([reauthAt])
+  @@map("social_grants")
+}
+
+/// Classe Tenant. Um registro por (sub-conta, rede, id externo), reaproveitado na reconexão.
+model SocialAccount {
+  id                   String              @id @default(uuid()) @db.Uuid
+  locationId           String              @map("location_id") @db.Uuid
+  grantId              String?             @map("grant_id") @db.Uuid
+  platform             SocialPlatform
+  authProvider         SocialAuthProvider  @map("auth_provider")
+  type                 SocialAccountType
+  externalId           String              @map("external_id")
+  name                 String
+  username             String?
+  avatarKey            String?             @map("avatar_key")
+  accessTokenEnc       String?             @map("access_token_enc")
+  status               SocialAccountStatus
+  statusReason         SocialReauthReason? @map("status_reason")
+  statusChangedAt      DateTime            @map("status_changed_at") @db.Timestamptz
+  noticeCycle          Int                 @default(0) @map("notice_cycle")
+  connectedAt          DateTime            @map("connected_at") @db.Timestamptz
+  connectedByUserId    String?             @map("connected_by_user_id") @db.Uuid
+  connectedViaInviteId String?             @map("connected_via_invite_id") @db.Uuid
+  disconnectedAt       DateTime?           @map("disconnected_at") @db.Timestamptz
+  lastCheckedAt        DateTime?           @map("last_checked_at") @db.Timestamptz
+  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  location           Location              @relation(fields: [locationId], references: [id])
+  // No banco é ON DELETE SET NULL (grant_id): só a coluna do grant é anulada, e o Prisma não
+  // expressa a lista de colunas. Não deixe um `migrate diff` trocar a ação desta FK.
+  grant              SocialGrant?          @relation(fields: [grantId, locationId], references: [id, locationId], onDelete: NoAction)
+  connectedBy        User?                 @relation(fields: [connectedByUserId], references: [id], onDelete: Restrict)
+  connectedViaInvite SocialConnectInvite?  @relation(fields: [connectedViaInviteId, locationId], references: [id, locationId], onDelete: Restrict)
+  claims             SocialAccountClaim[]
+  notices            SocialAccountNotice[]
+
+  @@unique([id, locationId])
+  @@unique([locationId, platform, externalId])
+  @@index([locationId, status])
+  @@index([grantId])
+  @@map("social_accounts")
+}
+
+/// Classe Agência. Uma linha por conta externa conectada na agência (CON-03.1).
+model SocialAccountClaim {
+  agencyId   String         @map("agency_id") @db.Uuid
+  platform   SocialPlatform
+  externalId String         @map("external_id")
+  locationId String         @map("location_id") @db.Uuid
+  accountId  String         @unique @map("account_id") @db.Uuid
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  location Location      @relation(fields: [locationId, agencyId], references: [id, agencyId], onDelete: Cascade)
+  account  SocialAccount @relation(fields: [accountId, locationId], references: [id, locationId], onDelete: Cascade)
+
+  @@id([agencyId, platform, externalId])
+  @@map("social_account_claims")
+}
+
+/// Classe Tenant. Só o hash do segredo é guardado. Na migration: CHECK de pelo menos uma rede.
+model SocialConnectInvite {
+  id         String           @id @default(uuid()) @db.Uuid
+  locationId String           @map("location_id") @db.Uuid
+  tokenHash  String           @unique @map("token_hash")
+  platforms  SocialPlatform[]
+  expiresAt  DateTime         @map("expires_at") @db.Timestamptz
+  revokedAt  DateTime?        @map("revoked_at") @db.Timestamptz
+  revokedBy  String?          @map("revoked_by") @db.Uuid
+  createdBy  String           @map("created_by") @db.Uuid
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  location Location        @relation(fields: [locationId], references: [id])
+  creator  User            @relation("ConnectInviteCreatedBy", fields: [createdBy], references: [id])
+  revoker  User?           @relation("ConnectInviteRevokedBy", fields: [revokedBy], references: [id], onDelete: Restrict)
+  grants   SocialGrant[]
+  accounts SocialAccount[]
+
+  @@unique([id, locationId])
+  @@index([locationId, createdAt(sort: Desc)])
+  @@map("social_connect_invites")
+}
+
+/// Classe Tenant. Um aviso por conta, marco e ciclo (CON-06.4).
+model SocialAccountNotice {
+  accountId  String           @map("account_id") @db.Uuid
+  locationId String           @map("location_id") @db.Uuid
+  kind       SocialNoticeKind
+  cycle      Int
+  sentAt     DateTime         @default(now()) @map("sent_at") @db.Timestamptz
+
+  account SocialAccount @relation(fields: [accountId, locationId], references: [id, locationId], onDelete: Cascade)
+
+  @@id([accountId, kind, cycle])
+  @@map("social_account_notices")
 }

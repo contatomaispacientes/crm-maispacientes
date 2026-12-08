@@ -379,3 +379,4 @@ Cada teste cita o ID: `it('[CON-03.2] conta em outra sub-conta é recusada sem r
 | 07/12/2026 | Aprovado pelo usuário; ADR-017 aceito. |
 | 07/12/2026 | Lacuna achada ao escrever as tarefas: o front não tinha como saber quais provedores estão configurados. Rota `GET /locations/:locationId/social-providers` e campo `providers` em `PublicInvite`. Aprovado pelo usuário. |
 | 07/12/2026 | Tarefa 1: os escopos do Google em `REQUIRED_SCOPES` são as URLs completas (`https://www.googleapis.com/auth/…`), forma em que o Google os recebe e devolve; a tabela de escopos mostra só o nome curto. |
+| 08/12/2026 | Tarefa 2, aprovado pelo usuário: referências entre as tabelas de conexões compostas com `location_id` (ADR-018) e `crm_system` lendo também `social_grants.auth_provider`. Detalhes em `data-model.md`. |

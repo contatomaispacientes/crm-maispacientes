@@ -10,7 +10,7 @@
   - Testes: schemas rejeitam chave desconhecida, ids repetidos e token de convite fora do formato; validade 1–30 com padrão 7; `daysLeft`; `can()` nas células novas; `REQUIRED_SCOPES` de cada provedor cobre publicação e métricas; os dois limites estouram no valor certo e respondem 503 com Redis parado.
   - _Requisitos: CON-01.1, CON-04.2, CON-04.5, CON-09.6, CON-09.7, CON-NF3_
 
-- [ ] 2. Criar as tabelas de conexões com RLS
+- [x] 2. Criar as tabelas de conexões com RLS
   - `schema.prisma` e migration `<timestamp>_conexoes` com os sete enums e as cinco tabelas de `data-model.md`: `ENABLE` + `FORCE`, políticas por classe, índices (inclusive os parciais), CHECK de ator do grant, FKs compostas, grants de `crm_app` e leitura por coluna para `crm_system`.
   - Testes: `rls-coverage` cobre as tabelas novas; contexto A não lê nem insere em B; `social_account_claims` visível na agência inteira e invisível sem contexto; claim duplicada na agência viola a PK; `crm_system` não lê colunas de token.
   - _Requisitos: CON-03.1, CON-11.4_
