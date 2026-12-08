@@ -142,5 +142,5 @@ VPS `srv1273056` (KVM 1: 1 vCPU, 4 GB, 50 GB), a mesma do Financeiro. Domínios:
 - **SMTP** da Hostinger (`crmsociais@maispacientes.ia.br`) com login testado.
 - **Ponta a ponta:** OWNER com 2 etapas; sub-conta criada; imagem enviada pela URL pré-assinada e `READY` (gravada no RustFS).
 - **Backup e restauração:** `backup.sh` gerou e validou o dump; `restore-test.sh` com contagens iguais em todas as tabelas.
-- **Kuma:** admin `maispacientes` (senha em `/root/kuma-admin-senha.txt`; basic auth em `/root/edge-status-senha.txt`); notificação por e-mail para `contatomaispacientes@gmail.com` com teste enviado; monitores API, Scheduler, Site, Mídia, Disco (cron `/etc/cron.d/crmsociais-disk`) e Backup do dia (`KUMA_BACKUP_PUSH_URL`), todos UP. URLs de push em `/root/kuma-push.env`.
+- **Kuma:** admin `maispacientes` (senha em `/root/kuma-admin-senha.txt`; basic auth em `/root/edge-status-senha.txt`); notificação por e-mail (teste enviado no deploy para `contatomaispacientes@gmail.com`; em 08/12/2026 o destinatário passou a ser `gabrielaraujolima2003@gmail.com`); monitores API, Scheduler, Site, Mídia, Disco (cron `/etc/cron.d/crmsociais-disk`) e Backup do dia (`KUMA_BACKUP_PUSH_URL`), todos UP. URLs de push em `/root/kuma-push.env`.
 - **Uso após o deploy:** ≈ 940 MB de RAM para os dois sistemas e o edge, 2,6 GB disponíveis, swap sem uso; disco em 45%.
