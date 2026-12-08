@@ -1,0 +1,60 @@
+{
+  "passwordChanged": {
+    "error": {
+      "message": "Error validating access token",
+      "type": "OAuthException",
+      "code": 190,
+      "error_subcode": 460
+    }
+  },
+  "appRemoved": {
+    "error": {
+      "message": "Error validating access token",
+      "type": "OAuthException",
+      "code": 190,
+      "error_subcode": 458
+    }
+  },
+  "expired": {
+    "error": {
+      "message": "Error validating access token",
+      "type": "OAuthException",
+      "code": 190,
+      "error_subcode": 463
+    }
+  },
+  "invalidToken": {
+    "error": { "message": "Invalid OAuth access token", "type": "OAuthException", "code": 190 }
+  },
+  "permissionApi": {
+    "error": {
+      "message": "Application does not have permission for this action",
+      "type": "OAuthException",
+      "code": 10
+    }
+  },
+  "permissionDenied": { "error": { "message": "Permissions error", "type": "OAuthException", "code": 200 } },
+  "objectGone": {
+    "error": {
+      "message": "Unsupported get request",
+      "type": "GraphMethodException",
+      "code": 100,
+      "error_subcode": 33
+    }
+  },
+  "badParameter": { "error": { "message": "Invalid parameter", "type": "OAuthException", "code": 100 } },
+  "rateLimit": {
+    "error": { "message": "Application request limit reached", "type": "OAuthException", "code": 4 }
+  },
+  "pageRateLimit": {
+    "error": { "message": "Page request limit reached", "type": "OAuthException", "code": 32 }
+  },
+  "transient": {
+    "error": {
+      "message": "An unexpected error has occurred",
+      "type": "OAuthException",
+      "code": 2,
+      "is_transient": true
+    }
+  }
+}

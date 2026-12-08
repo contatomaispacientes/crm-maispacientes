@@ -3,6 +3,7 @@ import { SOCIAL_AUTH_PROVIDERS, type SocialAuthProvider } from '@crmsociais/shar
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import { FakeSocialProvider } from './fake.provider';
+import { MetaFacebookProvider } from './meta-facebook.provider';
 import { ProviderNotConfiguredError, type SocialProvider } from './social-provider';
 
 /** Variável que indica as credenciais de cada provedor (o par é garantido pelo `envSchema`). */
@@ -14,7 +15,14 @@ const CREDENTIAL = {
 } as const satisfies Record<SocialAuthProvider, keyof Env>;
 
 /** Adapters reais; cada tarefa de rede registra o seu. */
-const ADAPTERS: Partial<Record<SocialAuthProvider, (env: Env) => SocialProvider>> = {};
+const ADAPTERS: Partial<Record<SocialAuthProvider, (env: Env) => SocialProvider>> = {
+  META_FACEBOOK: (env) =>
+    new MetaFacebookProvider({
+      appId: env.META_APP_ID!,
+      appSecret: env.META_APP_SECRET!,
+      graphVersion: env.META_GRAPH_VERSION,
+    }),
+};
 
 /**
  * Um adapter por provedor configurado (credenciais no ambiente **e** adapter existente).

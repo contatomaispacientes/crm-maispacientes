@@ -1,0 +1,22 @@
+{
+  "data": {
+    "app_id": "111111111111111",
+    "type": "USER",
+    "application": "crmsociais teste",
+    "data_access_expires_at": 1804464000,
+    "expires_at": 1801872000,
+    "is_valid": true,
+    "scopes": [
+      "pages_show_list",
+      "pages_manage_posts",
+      "pages_read_engagement",
+      "read_insights",
+      "business_management",
+      "instagram_basic",
+      "instagram_content_publish",
+      "instagram_manage_insights",
+      "public_profile"
+    ],
+    "user_id": "900000000000001"
+  }
+}

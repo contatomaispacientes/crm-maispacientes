@@ -1,0 +1,11 @@
+{
+  "data": [
+    {
+      "id": "100000000000002",
+      "name": "Página Só Análise",
+      "tasks": ["ANALYZE"],
+      "access_token": "token-da-pagina-2"
+    }
+  ],
+  "paging": { "cursors": { "before": "b", "after": "cursor-3" } }
+}

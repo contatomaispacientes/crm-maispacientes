@@ -22,7 +22,7 @@
   - Testes: par incompleto falha no boot e lista só o nome; sem credenciais o provedor fica não configurado; adapter falso não carrega fora de teste; `http.ts` não loga `code` nem `access_token` e converte timeout, 5xx e rate limit em erro temporário; `put`/`copy` no RustFS.
   - _Requisitos: CON-NF2, CON-NF1, CON-11.5_
 
-- [ ] 4. Implementar o adapter do Login do Facebook
+- [x] 4. Implementar o adapter do Login do Facebook
   - `meta-facebook.provider.ts`: URL de consentimento, troca do código e token longo, `debug_token` (escopos e `data_access_expires_at`), `/me/accounts` com Instagram vinculado, elegibilidade por `CREATE_CONTENT`, verificação de saúde, mapa de erro → motivo.
   - Testes de contrato com respostas gravadas em `test/fixtures/social/meta-facebook/`: Página e Instagram como itens separados; Página sem `CREATE_CONTENT` vira `NOT_SUPPORTED`; escopos concedidos lidos; subcódigos 460, 458, 463 e códigos 10/200 mapeados; sem renovação; `reauth_at` correto.
   - _Requisitos: CON-01.1, CON-02.1, CON-02.3, CON-05.3, CON-NF2_

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Env } from '../../config/env';
 import { FakeSocialProvider } from './fake.provider';
+import { MetaFacebookProvider } from './meta-facebook.provider';
 import { SocialProviderRegistry } from './provider-registry';
 import { ProviderAuthError, ProviderNotConfiguredError, ProviderTemporaryError } from './social-provider';
 
@@ -29,8 +30,10 @@ describe('[CON-NF2] registro dos provedores', () => {
     (NODE_ENV) => {
       expect(() => new FakeSocialProvider('TIKTOK', { NODE_ENV })).toThrow(/NODE_ENV=test/);
       const registry = new SocialProviderRegistry(env({ ...META, NODE_ENV }));
+      expect(registry.get('META_FACEBOOK')).toBeInstanceOf(MetaFacebookProvider);
       // Enquanto o adapter real não existe, o provedor segue como não configurado.
-      expect(registry.isConfigured('META_FACEBOOK')).toBe(false);
+      const tiktok = { TIKTOK_CLIENT_KEY: 'id', TIKTOK_CLIENT_SECRET: 'segredo', NODE_ENV };
+      expect(new SocialProviderRegistry(env(tiktok)).isConfigured('TIKTOK')).toBe(false);
     },
   );
 });
