@@ -269,7 +269,7 @@ Disponibilidade na lista de candidatos (CON-01.4), recalculada a cada pedido: `C
 
 **12. Auditoria** (CON-13): ações `social_account.connected`, `social_account.reconnected`, `social_account.disconnected`, `social_account.needs_reauth`, `connect_invite.created`, `connect_invite.revoked`, `connect_invite.used`. `data = { platform, externalId, name, authProvider, actor: 'user' | 'invite' | 'system', inviteId? }`. O `data` é montado com campos escolhidos, nunca com o objeto da conta ou do grant; `redactForAudit` continua removendo `token`, `code` e `secret` por garantia (CON-13.2).
 
-**13. Logs e segredos** (CON-11.5, NF1): o `http.ts` dos adapters nunca loga URL com `code` ou `access_token`, corpo ou cabeçalhos; o `redact` do pino ganha `*.accessToken`, `*.refreshToken` e `*.state`. Chamadas à Meta levam `appsecret_proof`. Token em claro só existe dentro do adapter e do `GrantTokensService`.
+**13. Logs e segredos** (CON-11.5, NF1): o `http.ts` dos adapters nunca loga URL com `code` ou `access_token`, corpo ou cabeçalhos; o `redact` do pino ganha `*.accessToken`, `*.refreshToken` e `*.state`. Chamadas à Meta levam `appsecret_proof`. Token em claro só existe dentro do adapter e do `GrantTokensService`. O log HTTP da api grava a URL inteira, e o `redact` não alcança valores dentro dela: nas rotas `/api/v1/oauth/*` o log da requisição sai sem a query string, tanto em `req.url` quanto em `req.query` (entra junto com a rota do callback, na tarefa 6, com teste que procura `code` e `state` no log capturado).
 
 ## Jobs e eventos
 
@@ -380,3 +380,4 @@ Cada teste cita o ID: `it('[CON-03.2] conta em outra sub-conta é recusada sem r
 | 07/12/2026 | Lacuna achada ao escrever as tarefas: o front não tinha como saber quais provedores estão configurados. Rota `GET /locations/:locationId/social-providers` e campo `providers` em `PublicInvite`. Aprovado pelo usuário. |
 | 07/12/2026 | Tarefa 1: os escopos do Google em `REQUIRED_SCOPES` são as URLs completas (`https://www.googleapis.com/auth/…`), forma em que o Google os recebe e devolve; a tabela de escopos mostra só o nome curto. |
 | 08/12/2026 | Tarefa 2, aprovado pelo usuário: referências entre as tabelas de conexões compostas com `location_id` (ADR-018) e `crm_system` lendo também `social_grants.auth_provider`. Detalhes em `data-model.md`. |
+| 08/12/2026 | Tarefa 3, aprovado pelo usuário: lacuna na Regra 13. O log HTTP gravaria `code` e `state` na URL do callback; nas rotas `/api/v1/oauth/*` a query string sai do log. |

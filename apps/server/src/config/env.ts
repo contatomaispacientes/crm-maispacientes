@@ -17,6 +17,22 @@ const urlWithProtocol = (protocols: string[], what: string) =>
     { error: `precisa ser ${what}` },
   );
 
+const emptyAsUnset = (value: unknown) => (value === '' ? undefined : value);
+
+/** Credencial de app de rede social: sem ela o provedor fica "não configurado" (spec 01). */
+const credential = z.preprocess(
+  emptyAsUnset,
+  z.string(required('um texto')).min(1, { error: 'não pode ficar vazia' }).optional(),
+);
+
+/** Cada app precisa do identificador e do segredo juntos. */
+export const SOCIAL_CREDENTIAL_PAIRS = [
+  ['META_APP_ID', 'META_APP_SECRET'],
+  ['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET'],
+  ['TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET'],
+  ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
+] as const;
+
 const envShape = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'production'], required('development, test ou production'))
@@ -28,7 +44,7 @@ const envShape = z.object({
     .default('info'),
   /** Sentry (FND-13.4): vazio ou ausente = desligado. */
   SENTRY_DSN: z.preprocess(
-    (value) => (value === '' ? undefined : value),
+    emptyAsUnset,
     urlWithProtocol(['https:', 'http:'], 'uma URL do Sentry').optional(),
   ),
   /** crm_app: api e worker, sujeito ao RLS (ADR-002). */
@@ -59,6 +75,23 @@ const envShape = z.object({
   TOKEN_ENCRYPTION_KEY: z
     .string(required('um texto'))
     .regex(/^[0-9a-fA-F]{64}$/, { error: 'deve ter 64 caracteres hex' }),
+  /** Apps das redes (CON-NF2): em dev e testes, só apps de teste. */
+  META_APP_ID: credential,
+  META_APP_SECRET: credential,
+  /** Versão da Graph API; vai para a URL, por isso o formato é fechado. */
+  META_GRAPH_VERSION: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .regex(/^v\d+\.\d+$/, { error: 'precisa ter o formato v00.0' })
+      .optional(),
+  ),
+  INSTAGRAM_APP_ID: credential,
+  INSTAGRAM_APP_SECRET: credential,
+  TIKTOK_CLIENT_KEY: credential,
+  TIKTOK_CLIENT_SECRET: credential,
+  GOOGLE_CLIENT_ID: credential,
+  GOOGLE_CLIENT_SECRET: credential,
 });
 
 export const envSchema = envShape
@@ -69,6 +102,13 @@ export const envSchema = envShape
   .refine((env) => ![env.HASH_SECRET, env.JWT_SECRET].includes(env.TOKEN_ENCRYPTION_KEY), {
     path: ['TOKEN_ENCRYPTION_KEY'],
     error: 'precisa ser diferente do HASH_SECRET e do JWT_SECRET',
+  })
+  .superRefine((env, ctx) => {
+    for (const [id, secret] of SOCIAL_CREDENTIAL_PAIRS) {
+      if (Boolean(env[id]) === Boolean(env[secret])) continue;
+      const [missing, present] = env[id] ? [secret, id] : [id, secret];
+      ctx.addIssue({ code: 'custom', path: [missing], message: `obrigatória junto com ${present}` });
+    }
   });
 
 export type Env = z.infer<typeof envSchema>;

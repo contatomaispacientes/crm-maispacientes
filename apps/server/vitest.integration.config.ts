@@ -8,6 +8,7 @@ export default defineConfig({
   test: {
     include: ['test/**/*.int-spec.ts'],
     globalSetup: ['test/setup-containers.ts'],
+    setupFiles: ['test/block-social-network.ts'],
     testTimeout: 30_000,
     hookTimeout: 180_000,
     pool: 'forks',

@@ -163,3 +163,38 @@ describe('[FND-01.4] variáveis de ambiente', () => {
     expect(output).not.toContain('segredo-xyz');
   });
 });
+
+describe('[CON-NF2] credenciais dos apps das redes', () => {
+  const PAIRS = [
+    ['META_APP_ID', 'META_APP_SECRET'],
+    ['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET'],
+    ['TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET'],
+    ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
+  ] as const;
+
+  it('[CON-NF2] sem credenciais o ambiente é válido; vazio vale como ausente', () => {
+    const blank = Object.fromEntries([...PAIRS.flat(), 'META_GRAPH_VERSION'].map((name) => [name, '']));
+    const env = parseEnv({ ...VALID, ...blank });
+    expect(env.META_APP_ID).toBeUndefined();
+    expect(env.GOOGLE_CLIENT_SECRET).toBeUndefined();
+    expect(env.META_GRAPH_VERSION).toBeUndefined();
+  });
+
+  it.each(PAIRS)('[CON-NF2] %s sem %s falha e lista só o nome que falta', (id, secret) => {
+    for (const [present, missing] of [
+      [id, secret],
+      [secret, id],
+    ] as const) {
+      const problems = problemsOf({ ...VALID, [present]: 'valor-que-nao-pode-aparecer' });
+      expect(problems.map((p) => p.name)).toEqual([missing]);
+      expect(JSON.stringify(problems)).not.toContain('valor-que-nao-pode-aparecer');
+    }
+  });
+
+  it('[CON-NF2] META_GRAPH_VERSION precisa ter o formato vNN.N', () => {
+    expect(problemsOf({ ...VALID, META_GRAPH_VERSION: '../x' }).map((p) => p.name)).toEqual([
+      'META_GRAPH_VERSION',
+    ]);
+    expect(parseEnv({ ...VALID, META_GRAPH_VERSION: 'v99.0' }).META_GRAPH_VERSION).toBe('v99.0');
+  });
+});

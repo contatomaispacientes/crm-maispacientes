@@ -7,5 +7,6 @@ export default defineConfig({
   oxc: false,
   test: {
     include: ['src/**/*.spec.ts'],
+    setupFiles: ['test/block-social-network.ts'],
   },
 });

@@ -20,7 +20,11 @@ function appWithCapturedLogs() {
   app.post('/eco', express.json(), (req, res) => {
     // Simula um service que loga dados sensíveis por engano.
     req.log.info(
-      { user: { email: 'ana@clinica.com', password: 'senha-super-secreta' }, token: 'tok-123' },
+      {
+        user: { email: 'ana@clinica.com', password: 'senha-super-secreta' },
+        token: 'tok-123',
+        oauth: { accessToken: 'acesso-oauth', refreshToken: 'refresh-oauth', state: 'state-oauth' },
+      },
       'evento',
     );
     res.json({ ok: true });
@@ -58,6 +62,15 @@ describe('[FND-13.3] logs estruturados sem dados sensíveis', () => {
       expect(output).not.toContain(secret);
     }
     expect(output).toContain('[REDACTED]');
+  });
+
+  it('[CON-11.5] tokens das redes e state do OAuth não aparecem no log', async () => {
+    const { app, lines } = appWithCapturedLogs();
+    await request(app).post('/eco').send({});
+    const output = lines.join('\n');
+    for (const secret of ['acesso-oauth', 'refresh-oauth', 'state-oauth']) {
+      expect(output).not.toContain(secret);
+    }
   });
 
   it('[FND-13.3] x-request-id recebido é reaproveitado só se for seguro', async () => {

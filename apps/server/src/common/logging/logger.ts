@@ -16,6 +16,8 @@ const SENSITIVE_KEYS = [
   'challengeToken',
   'secret',
   'totpSecret',
+  // `state` do OAuth: assinado e de uso único (CON-11.5).
+  'state',
   'email',
 ];
 

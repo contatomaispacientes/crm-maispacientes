@@ -17,7 +17,7 @@
 
 ## Integração com as redes
 
-- [ ] 3. Criar o contrato dos adapters, o adapter falso e o suporte de infraestrutura
+- [x] 3. Criar o contrato dos adapters, o adapter falso e o suporte de infraestrutura
   - `integrations/social/social-provider.ts` (contrato e erros classificados: autorização com motivo, temporário), `http.ts` (timeout, `appsecret_proof`, sem logar URL, corpo ou cabeçalho), `fake.provider.ts` (só `NODE_ENV=test`), registro por provedor; variáveis de ambiente opcionais validadas em par (`infra/app.env.example`, `.env.example`); `StorageAdapter.put` e `copy`; `redact` do pino com `*.accessToken`, `*.refreshToken`, `*.state`; trava nos testes que falha em `fetch` real para as redes.
   - Testes: par incompleto falha no boot e lista só o nome; sem credenciais o provedor fica não configurado; adapter falso não carrega fora de teste; `http.ts` não loga `code` nem `access_token` e converte timeout, 5xx e rate limit em erro temporário; `put`/`copy` no RustFS.
   - _Requisitos: CON-NF2, CON-NF1, CON-11.5_

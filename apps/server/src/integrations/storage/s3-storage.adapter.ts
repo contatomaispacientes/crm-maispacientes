@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -43,6 +44,18 @@ export class S3StorageAdapter extends StorageAdapter implements OnModuleDestroy 
       // Por padrão o presigner deixa o Content-Type fora da assinatura.
       signableHeaders: new Set(['content-type', 'content-length']),
     });
+  }
+
+  async put(key: string, bytes: Uint8Array, mime: string): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: bytes, ContentType: mime }),
+    );
+  }
+
+  async copy(from: string, to: string): Promise<void> {
+    // O CopySource vai num cabeçalho: precisa de codificação de URL.
+    const source = encodeURI(`${this.bucket}/${from}`);
+    await this.client.send(new CopyObjectCommand({ Bucket: this.bucket, CopySource: source, Key: to }));
   }
 
   async head(key: string): Promise<StoredObject | null> {
