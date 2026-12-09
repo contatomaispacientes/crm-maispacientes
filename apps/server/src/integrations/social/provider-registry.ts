@@ -6,6 +6,7 @@ import { FakeSocialProvider } from './fake.provider';
 import { MetaFacebookProvider } from './meta-facebook.provider';
 import { MetaInstagramProvider } from './meta-instagram.provider';
 import { ProviderNotConfiguredError, type SocialProvider } from './social-provider';
+import { TikTokProvider } from './tiktok.provider';
 
 /**
  * Variáveis que configuram cada provedor (cada par é garantido pelo `envSchema`). Os dois da Meta
@@ -29,6 +30,8 @@ const metaApp = (env: Env, configId: string | undefined) => ({
 const ADAPTERS: Partial<Record<SocialAuthProvider, (env: Env) => SocialProvider>> = {
   META_FACEBOOK: (env) => new MetaFacebookProvider(metaApp(env, env.META_FACEBOOK_CONFIG_ID)),
   META_INSTAGRAM: (env) => new MetaInstagramProvider(metaApp(env, env.META_INSTAGRAM_CONFIG_ID)),
+  TIKTOK: (env) =>
+    new TikTokProvider({ clientKey: env.TIKTOK_CLIENT_KEY!, clientSecret: env.TIKTOK_CLIENT_SECRET! }),
 };
 
 /**

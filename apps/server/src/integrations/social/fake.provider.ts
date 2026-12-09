@@ -46,6 +46,8 @@ export class FakeSocialProvider implements SocialProvider {
     env: Pick<Env, 'NODE_ENV'>,
   ) {
     if (env.NODE_ENV !== 'test') throw new Error('FakeSocialProvider só existe com NODE_ENV=test');
+    // O TikTok real (app Web) não usa PKCE; o falso mantém, para os testes de integração exercitarem
+    // o PKCE com um provedor configurado no ambiente de teste (o Google ainda não tem credenciais lá).
     this.usesPkce = provider === 'TIKTOK' || provider === 'GOOGLE';
     // Mesmas capacidades da rede real (tabela do design): a Meta não renova; só o TikTok revoga.
     if (provider === 'TIKTOK' || provider === 'GOOGLE') {

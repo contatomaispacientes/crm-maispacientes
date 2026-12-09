@@ -105,9 +105,9 @@
   - Testes (manual, em `docs/testes/conexoes-sandbox.md`, só contas de teste): conectar Página e Instagram; Instagram pelos dois caminhos = um registro; convite de ponta a ponta no celular; remover o app na rede e ver `NEEDS_REAUTH`, banner e e-mail; reconectar; desconectar.
   - _Requisitos: CON-01.1, CON-02.1, CON-02.2, CON-02.3, CON-02.5, CON-05.3, CON-05.5, CON-06.1, CON-07.1, CON-08.2, CON-10.2, CON-NF2_
 
-- [ ] 19. Implementar o TikTok e validar em sandbox
-  - `tiktok.provider.ts` (Login Kit v2 com PKCE, perfil, renovação com refresh rotativo, `refresh_expires_in` lido da resposta, revogação, mapa de erro); credenciais e registro no ambiente.
-  - Testes de contrato: PKCE; um `TIKTOK_PROFILE`; escopos parciais; refresh novo gravado; revogação ao desconectar o perfil; mapa de erro. Manual: conectar, renovar e desconectar a conta de teste.
+- [x] 19. Implementar o TikTok e validar em sandbox — conferência manual pendente até o app do TikTok existir (`docs/testes/conexoes-sandbox.md`)
+  - `tiktok.provider.ts` (Login Kit v2 para Web, sem PKCE pela documentação — Changelog do design de 09/12/2026, perfil, renovação com refresh rotativo, `refresh_expires_in` lido da resposta, revogação, mapa de erro); credenciais e registro no ambiente.
+  - Testes de contrato: sem PKCE no app Web; um `TIKTOK_PROFILE`; escopos parciais; refresh novo gravado; revogação ao desconectar o perfil; mapa de erro. Manual: conectar, renovar e desconectar a conta de teste.
   - _Requisitos: CON-01.1, CON-01.6, CON-02.1, CON-04.1, CON-05.1, CON-05.3, CON-08.2, CON-08.4, CON-NF2, CON-NF5_
 
 - [ ] 20. Implementar o YouTube e validar em sandbox

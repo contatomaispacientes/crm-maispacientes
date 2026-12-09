@@ -5,6 +5,7 @@ import { MetaFacebookProvider } from './meta-facebook.provider';
 import { MetaInstagramProvider } from './meta-instagram.provider';
 import { SocialProviderRegistry } from './provider-registry';
 import { ProviderAuthError, ProviderNotConfiguredError, ProviderTemporaryError } from './social-provider';
+import { TikTokProvider } from './tiktok.provider';
 
 const env = (overrides: Partial<Env> = {}) => ({ NODE_ENV: 'test', ...overrides }) as Env;
 const META = { META_APP_ID: 'id', META_APP_SECRET: 'segredo', META_FACEBOOK_CONFIG_ID: '1' };
@@ -35,9 +36,11 @@ describe('[CON-NF2] registro dos provedores', () => {
       expect(registry.isConfigured('META_INSTAGRAM')).toBe(false);
       const both = new SocialProviderRegistry(env({ ...META, META_INSTAGRAM_CONFIG_ID: '2', NODE_ENV }));
       expect(both.get('META_INSTAGRAM')).toBeInstanceOf(MetaInstagramProvider);
-      // Enquanto o adapter real não existe, o provedor segue como não configurado.
       const tiktok = { TIKTOK_CLIENT_KEY: 'id', TIKTOK_CLIENT_SECRET: 'segredo', NODE_ENV };
-      expect(new SocialProviderRegistry(env(tiktok)).isConfigured('TIKTOK')).toBe(false);
+      expect(new SocialProviderRegistry(env(tiktok)).get('TIKTOK')).toBeInstanceOf(TikTokProvider);
+      // Enquanto o adapter real não existe, o provedor segue como não configurado.
+      const google = { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'segredo', NODE_ENV };
+      expect(new SocialProviderRegistry(env(google)).isConfigured('GOOGLE')).toBe(false);
     },
   );
 });

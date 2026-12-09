@@ -1,0 +1,9 @@
+{
+  "access_token": "act.fake-access-token-2",
+  "expires_in": 7200,
+  "open_id": "-000fake-open-id",
+  "refresh_expires_in": 15000000,
+  "refresh_token": "rft.fake-refresh-token-2",
+  "scope": "user.info.basic,user.info.stats,video.publish,video.list",
+  "token_type": "Bearer"
+}

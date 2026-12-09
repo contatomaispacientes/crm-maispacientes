@@ -1,0 +1,10 @@
+{
+  "data": {
+    "user": {
+      "open_id": "-000fake-open-id",
+      "display_name": "Dra. Alfa",
+      "avatar_url": "https://p16-sign.tiktokcdn.com/fake-avatar.jpeg"
+    }
+  },
+  "error": { "code": "ok", "message": "", "log_id": "20261209000000FAKE" }
+}

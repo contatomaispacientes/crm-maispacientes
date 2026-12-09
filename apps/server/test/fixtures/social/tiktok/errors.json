@@ -1,0 +1,45 @@
+{
+  "invalid_grant": {
+    "error": "invalid_grant",
+    "error_description": "Refresh token is invalid or expired.",
+    "log_id": "20261209000000FAKE"
+  },
+  "invalid_client": {
+    "error": "invalid_client",
+    "error_description": "Client key or secret is incorrect.",
+    "log_id": "20261209000000FAKE"
+  },
+  "invalid_request": {
+    "error": "invalid_request",
+    "error_description": "Redirect_uri is not matched with the uri when requesting code.",
+    "log_id": "20261209000000FAKE"
+  },
+  "access_token_invalid": {
+    "data": {},
+    "error": {
+      "code": "access_token_invalid",
+      "message": "The access token is invalid or not found in the request.",
+      "log_id": "20261209000000FAKE"
+    }
+  },
+  "scope_not_authorized": {
+    "data": {},
+    "error": {
+      "code": "scope_not_authorized",
+      "message": "The user did not authorize the scope required for completing this request.",
+      "log_id": "20261209000000FAKE"
+    }
+  },
+  "rate_limit_exceeded": {
+    "data": {},
+    "error": {
+      "code": "rate_limit_exceeded",
+      "message": "The API rate limit was exceeded.",
+      "log_id": "20261209000000FAKE"
+    }
+  },
+  "internal_error": {
+    "data": {},
+    "error": { "code": "internal_error", "message": "Internal error.", "log_id": "20261209000000FAKE" }
+  }
+}

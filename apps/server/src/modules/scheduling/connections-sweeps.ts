@@ -15,7 +15,8 @@ export const SWEEP_INTERVAL_MS = 10 * 60_000;
 export const HEALTH_SPREAD_MS = 60 * 60_000;
 /**
  * Renovação proativa pela varredura só onde a rede pede (tabela de provedores do design): o
- * TikTok, com acesso de 24 h. O Google renova no uso (`getCredentials` e a verificação diária).
+ * TikTok, com acesso curto (`expires_in`, hoje 2 h) e janela de 1 h: a varredura de 10 min tem folga.
+ * O Google renova no uso (`getCredentials` e a verificação diária).
  */
 const SWEEP_REFRESH_PROVIDERS: SocialAuthProvider[] = ['TIKTOK'];
 

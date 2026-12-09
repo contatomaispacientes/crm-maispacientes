@@ -17,3 +17,19 @@ Pré-requisitos: app do tipo Business no portfólio da agência, com as duas con
 | 5 | Consentimento do Facebook com `config_id` (configuração de token de usuário) e `/me/accounts` com o token longo | Lista as Páginas com `tasks` e Instagram vinculado | | |
 
 Se algum resultado divergir, parar e atualizar o design antes de seguir (tarefas 5 e 18). Trocar as fixtures de `apps/server/test/fixtures/social/meta-instagram/` pelas respostas reais, sem tokens nem ids de clientes.
+
+## Tarefa 19 — TikTok (Login Kit para Web)
+
+**Estado: pendente.** O app do TikTok ainda não existe (`docs/integrations/revisoes-plataformas.md`).
+
+Pré-requisitos: app no TikTok for Developers com Login Kit (Web) e os produtos de publicação e de métricas no modo sandbox, `redirect_uri` = `APP_URL/api/v1/oauth/tiktok/callback` (em dev, a URL do túnel), conta de teste adicionada como usuário do sandbox, `TIKTOK_CLIENT_KEY` e `TIKTOK_CLIENT_SECRET` em `infra/app.env`.
+
+| # | Conferência | Esperado | Resultado | Data |
+| --- | --- | --- | --- | --- |
+| 1 | Conectar a conta de teste pelo menu "Conectar rede" | Volta à seleção com um perfil; confirmar cria a conta `ACTIVE` com "vence em N dias" (prazo do refresh) | | |
+| 2 | Conferir o retorno real do callback | Parâmetros (`code`, `scopes`, `state`) aceitos pelo `OAuthCallbackQuerySchema`; gravar o que divergir em `test/fixtures/social/tiktok/` | | |
+| 3 | Troca do código **sem PKCE** | Token obtido; se o TikTok exigir `code_verifier` no app Web, voltar o adapter a `usesPkce = true` e conferir o formato do desafio (base64url ou hex) | | |
+| 4 | Negar uma permissão na tela do TikTok | Retorno com "Permissões que faltaram" (CON-01.6), nada gravado | | |
+| 5 | Forçar a renovação (`access_expires_at` no passado no banco de dev) e rodar o `token-refresh` | Acesso e refresh novos gravados; o refresh antigo deixa de valer | | |
+| 6 | Remover o app nas configurações do TikTok e rodar a verificação diária | Conta `NEEDS_REAUTH` (`TOKEN_REVOKED`), banner e e-mail | | |
+| 7 | Desconectar | Revogação feita (`platformRevoke: 'DONE'` na auditoria); o app some dos apps conectados do TikTok | | |
