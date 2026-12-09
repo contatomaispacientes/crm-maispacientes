@@ -93,7 +93,7 @@
   - Testes de componente: padrão 7 e limites 1–30; ao menos uma rede; link some ao fechar; estados com texto; aba invisível sem `SOCIAL_ACCOUNTS_MANAGE`; `axe`.
   - _Requisitos: CON-09.1, CON-09.2, CON-09.3, CON-09.4, CON-09.6, CON-09.7, CON-NF7_
 
-- [ ] 17. Criar a página pública do convite
+- [x] 17. Criar a página pública do convite
   - `/conectar`, `/conectar/selecionar/:grantId`, `/conectar/concluido` e o retorno do tipo convite; token do fragmento para o `sessionStorage` e `history.replaceState`; layout sem menu, utilizável a 375 px; um botão por provedor de `PublicInvite.providers`.
   - Testes de componente: só agência, cliente, redes e capacidades; token nunca na URL de requisição nem na query; link inválido com a mensagem única; rede sem provedor aparece como "em breve"; confirmação lista as contas; nenhuma ação de desconectar; `axe` e teclado.
   - _Requisitos: CON-10.1, CON-10.2, CON-10.3, CON-10.4, CON-10.6, CON-NF7_

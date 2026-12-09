@@ -11,7 +11,8 @@ import { goToExternal } from '@/lib/external-navigation';
 /** Chave do `sessionStorage` lida por `/conexao/retorno` (design, Front). */
 export const OAUTH_RETURN_KEY = 'crm.oauth.return';
 
-export type OAuthReturn = { kind: 'location'; locationId: string };
+/** Para onde voltar: a sub-conta (equipe) ou a página pública do convite (cliente, CON-10.2). */
+export type OAuthReturn = { kind: 'location'; locationId: string } | { kind: 'invite' };
 
 /**
  * Guarda para onde voltar e sai para a tela de consentimento da rede (redirecionamento de página
@@ -27,14 +28,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** O retorno guardado por esta aba, ou `null` se não houver um válido. Não apaga. */
 export function readOAuthReturn(): OAuthReturn | null {
   try {
-    const value = JSON.parse(sessionStorage.getItem(OAUTH_RETURN_KEY) ?? 'null') as unknown;
-    if (
-      value &&
-      typeof value === 'object' &&
-      (value as OAuthReturn).kind === 'location' &&
-      UUID.test(String((value as OAuthReturn).locationId))
-    ) {
-      return { kind: 'location', locationId: (value as OAuthReturn).locationId };
+    const value = JSON.parse(sessionStorage.getItem(OAUTH_RETURN_KEY) ?? 'null') as {
+      kind?: unknown;
+      locationId?: unknown;
+    } | null;
+    if (value?.kind === 'invite') return { kind: 'invite' };
+    if (value?.kind === 'location' && UUID.test(String(value.locationId))) {
+      return { kind: 'location', locationId: String(value.locationId) };
     }
   } catch {
     // JSON inválido conta como "sem retorno".

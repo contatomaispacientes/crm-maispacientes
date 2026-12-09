@@ -3,6 +3,11 @@ import { RequireAuth, RequirePermission, TOTP_SETUP_PATH } from '@/components/gu
 import { NotFound } from '@/components/not-found';
 import { AccountsPage } from '@/features/connections/accounts-page';
 import { OAuthReturnPage } from '@/features/connections/oauth-return-page';
+import {
+  PublicDonePage,
+  PublicInvitePage,
+  PublicSelectPage,
+} from '@/features/connections/public-invite-pages';
 import { SelectAccountsPage } from '@/features/connections/select-accounts-page';
 import { LocationRoute } from '@/features/location/location-context';
 import { AppLayout } from '@/layouts/AppLayout';
@@ -26,6 +31,10 @@ export const routes: RouteObject[] = [
   { path: '/convite', element: <InvitePage /> },
   // Público: a rede devolve a pessoa aqui; a rota de destino é que exige sessão (spec 01, Front).
   { path: '/conexao/retorno', element: <OAuthReturnPage /> },
+  // Página pública do convite: o cliente conecta as próprias redes sem login (CON-10).
+  { path: '/conectar', element: <PublicInvitePage /> },
+  { path: '/conectar/selecionar/:grantId', element: <PublicSelectPage /> },
+  { path: '/conectar/concluido', element: <PublicDonePage /> },
   {
     element: <RequireAuth />,
     children: [
