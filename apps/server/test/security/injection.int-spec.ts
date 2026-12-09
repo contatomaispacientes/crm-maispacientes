@@ -295,6 +295,16 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
     method: 'delete',
     path: (bad) => `/locations/${ids.locationA1}/members/${bad}`,
   },
+  ...[
+    ['GET', '/candidates'],
+    ['POST', '/confirm'],
+    ['DELETE', ''],
+  ].map(([verb, suffix]) => ({
+    route: `${verb} /locations/:locationId/social-grants/:grantId${suffix}`,
+    method: verb!.toLowerCase() as Method,
+    path: (bad: string) => `/locations/${ids.locationA1}/social-grants/${bad}${suffix}`,
+    body: verb === 'POST' ? { externalIds: ['fake-facebook'] } : undefined,
+  })),
   { route: 'PATCH /users/:id', method: 'patch', path: (bad) => `/users/${bad}`, body: { name: 'Nome' } },
   ...['resend-invite', 'deactivate', 'activate', 'reset-totp'].map((action) => ({
     route: `POST /users/:id/${action}`,
@@ -357,6 +367,8 @@ interface BodyCase {
   strict: string[];
   /** Campos de texto que podem passar pelo schema, com a resposta do domínio aceita. */
   literal?: Record<string, Outcome[]>;
+  /** Campos que são lista de texto: `['a']` é do tipo certo e chega ao domínio. */
+  listFields?: string[];
 }
 
 const INVITE_TOKEN = 'A'.repeat(43);
@@ -459,15 +471,26 @@ const BODIES: Record<string, BodyCase> = {
     valid: () => ({ provider: 'META_FACEBOOK' }),
     strict: ['provider'],
   },
+  'POST /locations/:locationId/social-grants/:grantId/confirm': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/social-grants/${randomUUID()}/confirm`,
+    valid: () => ({ externalIds: ['fake-facebook'] }),
+    strict: [],
+    // Um id de conta bem formado chega ao serviço, e o grant sorteado não existe.
+    literal: { externalIds: [[404, 'NOT_FOUND']] },
+    listFields: ['externalIds'],
+  },
 };
 
 describe('[FND-08.1] corpo', () => {
   it.each(Object.keys(BODIES))('[FND-08.1][FND-08.4] %s não deixa payload virar consulta', async (name) => {
-    const { method, path, valid, anonymous, strict, literal = {} } = BODIES[name]!;
+    const { method, path, valid, anonymous, strict, literal = {}, listFields = [] } = BODIES[name]!;
     const fields = [...strict.map((f) => [f, [] as Outcome[]] as const), ...Object.entries(literal)];
     for (const [field, outcomes] of fields) {
       // Operador do Prisma no lugar do texto: o tipo errado é sempre recusado.
-      const wrongTypes = [{ not: null }, ['a'], null, true];
+      const wrongTypes = listFields.includes(field)
+        ? [{ not: null }, null, true]
+        : [{ not: null }, ['a'], null, true];
       const strings =
         field === 'name' ? [...SQL_PAYLOADS.map((p) => `${p}${'x'.repeat(120)}`), NULL_BYTE] : PAYLOADS;
       for (const payload of strings) {

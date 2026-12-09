@@ -29,7 +29,7 @@ Os cenários Gherkin de `docs/reference/spec-gestao-marketing-crm.md` (seções 
 | # | Módulo | Prefixo | requirements | design | tasks | Marco |
 | --- | --- | --- | --- | --- | --- | --- |
 | 00 | [Fundação](00-fundacao/) | FND | Implementado | Aprovado | Aprovado · 25/25 | M1 |
-| 01 | [Conexões com redes sociais](01-conexoes/) | CON | Aprovado | Aprovado | Aprovado · 6/20 | M2 |
+| 01 | [Conexões com redes sociais](01-conexoes/) | CON | Aprovado | Aprovado | Aprovado · 7/20 | M2 |
 | 02 | Motor de agendamento | AGE | — | — | — | M3 |
 | 03 | Composer e calendário | CMP | — | — | — | M4 |
 | 04 | Coleta de métricas | MET | — | — | — | M5 |

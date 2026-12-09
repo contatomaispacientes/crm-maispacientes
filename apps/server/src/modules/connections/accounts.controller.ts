@@ -1,11 +1,15 @@
 import {
+  type GrantCandidates,
+  type GrantConfirmInput,
+  GrantConfirmSchema,
   type OAuthStartInput,
   OAuthStartSchema,
   type OAuthStartResult,
   type ProviderAvailability,
+  type SocialAccountDto,
   UuidSchema,
 } from '@crmsociais/shared';
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AccessTokenPayload } from '../../common/auth/access-token';
 import { CurrentAuth } from '../../common/auth/current-auth.decorator';
@@ -13,14 +17,19 @@ import { Requires } from '../../common/auth/requires.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { RateLimit } from '../../common/throttling/rate-limit.decorator';
 import { OAuthFlowService } from './oauth-flow.service';
+import { SelectionService } from './selection.service';
 
 const uuid = new ZodValidationPipe(UuidSchema);
+const actor = (auth: AccessTokenPayload) => ({ userId: auth.sub, agencyRole: auth.agencyRole });
 
 @ApiTags('social-accounts')
 @ApiBearerAuth()
 @Controller('locations/:locationId')
 export class AccountsController {
-  constructor(private readonly flow: OAuthFlowService) {}
+  constructor(
+    private readonly flow: OAuthFlowService,
+    private readonly selection: SelectionService,
+  ) {}
 
   @Requires('SOCIAL_ACCOUNTS_MANAGE')
   @Get('social-providers')
@@ -40,5 +49,42 @@ export class AccountsController {
     @Body(new ZodValidationPipe(OAuthStartSchema)) body: OAuthStartInput,
   ): Promise<OAuthStartResult> {
     return this.flow.start(locationId, auth.sub, body.provider);
+  }
+
+  @Requires('SOCIAL_ACCOUNTS_MANAGE')
+  @RateLimit('oauth')
+  @Get('social-grants/:grantId/candidates')
+  @ApiOperation({ summary: 'Contas disponíveis no acesso autorizado, para a seleção' })
+  candidates(
+    @CurrentAuth() auth: AccessTokenPayload,
+    @Param('locationId', uuid) locationId: string,
+    @Param('grantId', uuid) grantId: string,
+  ): Promise<GrantCandidates> {
+    return this.selection.candidates(locationId, actor(auth), grantId);
+  }
+
+  @Requires('SOCIAL_ACCOUNTS_MANAGE')
+  @Post('social-grants/:grantId/confirm')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Confirmar a seleção: cria as contas escolhidas' })
+  confirm(
+    @CurrentAuth() auth: AccessTokenPayload,
+    @Param('locationId', uuid) locationId: string,
+    @Param('grantId', uuid) grantId: string,
+    @Body(new ZodValidationPipe(GrantConfirmSchema)) body: GrantConfirmInput,
+  ): Promise<SocialAccountDto[]> {
+    return this.selection.confirm(locationId, actor(auth), grantId, body.externalIds);
+  }
+
+  @Requires('SOCIAL_ACCOUNTS_MANAGE')
+  @Delete('social-grants/:grantId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Cancelar a seleção e descartar o acesso pendente' })
+  cancel(
+    @CurrentAuth() auth: AccessTokenPayload,
+    @Param('locationId', uuid) locationId: string,
+    @Param('grantId', uuid) grantId: string,
+  ): Promise<void> {
+    return this.selection.cancel(locationId, actor(auth), grantId);
   }
 }

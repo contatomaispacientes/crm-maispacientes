@@ -33,4 +33,11 @@ export const ISOLATION_CASES: IsolationCase[] = [
     path: '/locations/:locationId/social-oauth/start',
     body: { provider: 'META_FACEBOOK' },
   },
+  { method: 'GET', path: '/locations/:locationId/social-grants/:grantId/candidates' },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/social-grants/:grantId/confirm',
+    body: { externalIds: ['fake-facebook'] },
+  },
+  { method: 'DELETE', path: '/locations/:locationId/social-grants/:grantId' },
 ];

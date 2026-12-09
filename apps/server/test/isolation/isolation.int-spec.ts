@@ -117,7 +117,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
         [ids.locationB1, userOfB1, ids.assetB1],
       ] as const) {
         const before = await snapshot(locationId);
-        const url = fill(testCase.path, { locationId, userId, assetId });
+        const url = fill(testCase.path, { locationId, userId, assetId, grantId: randomUUID() });
         const res = await send(testCase, url, actors['MANAGER de A1']!);
         expect(res.status, url).toBe(404);
         expect(res.body.error.code).toBe('LOCATION_NOT_FOUND');
@@ -131,6 +131,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
         locationId: ids.locationB1,
         userId: userOfB1,
         assetId: ids.assetB1,
+        grantId: randomUUID(),
       });
       const res = await send(testCase, url, actors['OWNER da agência A']!);
       expect(res.status).toBe(404);

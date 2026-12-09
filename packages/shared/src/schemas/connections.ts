@@ -1,6 +1,10 @@
 import {
   INVITE_VALIDITY,
+  type SocialAccountStatus,
+  type SocialAccountType,
   type SocialAuthProvider,
+  type SocialPlatform,
+  type SocialReauthReason,
   SocialAuthProviderEnum,
   SocialPlatformEnum,
 } from '../social.js';
@@ -89,3 +93,46 @@ export const OAuthCallbackQuerySchema = z.strictObject({
   hd: param,
 });
 export type OAuthCallbackQuery = z.infer<typeof OAuthCallbackQuerySchema>;
+
+/** Disponibilidade de um candidato na seleção (CON-01.4); recalculada a cada pedido. */
+export type CandidateAvailability = 'AVAILABLE' | 'CONNECTED_HERE' | 'CONNECTED_ELSEWHERE' | 'NOT_SUPPORTED';
+
+export interface GrantCandidate {
+  externalId: string;
+  platform: SocialPlatform;
+  type: SocialAccountType;
+  name: string;
+  username: string | null;
+  /** Cópia da foto no storage (CON-04.4); `null` quando não há. */
+  pictureUrl: string | null;
+  availability: CandidateAvailability;
+  /** Motivo e instrução quando `NOT_SUPPORTED` (CON-02.4). */
+  reasonLabel?: string;
+  /** Só para quem tem acesso à outra sub-conta (CON-03.2, CON-03.3). */
+  elsewhereLocationName?: string;
+}
+
+export interface GrantCandidates {
+  provider: SocialAuthProvider;
+  /** Fim dos 30 min da seleção (CON-01.8). */
+  expiresAt: string;
+  candidates: GrantCandidate[];
+}
+
+/** Conta conectada como a api a devolve (design, seção API). */
+export interface SocialAccountDto {
+  id: string;
+  platform: SocialPlatform;
+  type: SocialAccountType;
+  authProvider: SocialAuthProvider;
+  name: string;
+  username: string | null;
+  avatarUrl: string | null;
+  status: SocialAccountStatus;
+  statusReason: SocialReauthReason | null;
+  statusReasonLabel: string | null;
+  connectedAt: string;
+  connectedBy: { kind: 'user'; name: string } | { kind: 'invite' };
+  validity: { kind: 'auto' } | { kind: 'days'; days: number; expiresAt: string } | null;
+  needsAttention: boolean;
+}

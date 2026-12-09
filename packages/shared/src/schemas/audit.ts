@@ -24,6 +24,8 @@ export const AUDIT_ACTIONS = [
   'member.removed',
   'asset.uploaded',
   'asset.deleted',
+  'social_account.connected',
+  'social_account.reconnected',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
