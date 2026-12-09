@@ -1,18 +1,29 @@
-import type {
-  ConnectInviteCreateInput,
-  ConnectInviteCreated,
-  ConnectInviteDto,
-  ConnectInviteListQuery,
-  Paginated,
+import {
+  type ConnectInviteCreateInput,
+  type ConnectInviteCreated,
+  type ConnectInviteDto,
+  type ConnectInviteListQuery,
+  type GrantCandidates,
+  INVITE_CAPABILITIES,
+  type OAuthStartResult,
+  type Paginated,
+  PROVIDER_PLATFORMS,
+  type PublicConnectedAccount,
+  type PublicInvite,
+  type SocialAuthProvider,
+  type SocialPlatform,
 } from '@crmsociais/shared';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { tenantContext } from '../../common/tenant/tenant-context';
+import { runInTenant, tenantContext } from '../../common/tenant/tenant-context';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import type { Prisma } from '../../generated/prisma/client';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { buildInviteToken } from './connect-invite-token';
+import { buildInviteToken, hashInviteSecret, parseInviteToken } from './connect-invite-token';
+import { inviteInvalid, platformNotInInvite } from './connections.errors';
+import { OAuthFlowService } from './oauth-flow.service';
+import { SelectionService } from './selection.service';
 
 const DAY_MS = 86_400_000;
 
@@ -42,12 +53,27 @@ function toDto(row: InviteRow, now: Date): ConnectInviteDto {
   };
 }
 
-/** Convites ao cliente, parte autenticada (CON-09). As rotas públicas ficam na tarefa 13. */
+/** Convite aberto pelo token, válido no momento da leitura (design, Regra 9.2). */
+interface OpenInvite {
+  id: string;
+  locationId: string;
+  platforms: SocialPlatform[];
+  expiresAt: Date;
+  agencyName: string;
+  locationName: string;
+}
+
+const servesInvite = (provider: SocialAuthProvider, platforms: SocialPlatform[]) =>
+  PROVIDER_PLATFORMS[provider].some((platform) => platforms.includes(platform));
+
+/** Convites ao cliente: a parte da sub-conta (CON-09) e a página pública (CON-10). */
 @Injectable()
 export class ConnectInvitesService {
   constructor(
     private readonly prisma: AppPrismaService,
     private readonly audit: AuditService,
+    private readonly flow: OAuthFlowService,
+    private readonly selection: SelectionService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -141,5 +167,82 @@ export class ConnectInvitesService {
       return invite;
     });
     return toDto(row, now);
+  }
+
+  /** CON-10.1, CON-10.3: só nomes, redes, provedores que atendem o convite e a validade. */
+  inspect(token: string): Promise<PublicInvite> {
+    return this.withInvite(token, async (invite) => ({
+      agencyName: invite.agencyName,
+      locationName: invite.locationName,
+      platforms: invite.platforms,
+      providers: this.flow
+        .availability()
+        .filter(({ provider, configured }) => configured && servesInvite(provider, invite.platforms))
+        .map(({ provider }) => provider),
+      capabilities: [...INVITE_CAPABILITIES],
+      expiresAt: invite.expiresAt.toISOString(),
+    }));
+  }
+
+  /** CON-10.2, CON-11.1: o fluxo de CON-01 com o convite como ator. */
+  startOAuth(token: string, provider: SocialAuthProvider): Promise<OAuthStartResult> {
+    return this.withInvite(token, async (invite) => {
+      if (!servesInvite(provider, invite.platforms)) throw platformNotInInvite();
+      return this.flow.startForInvite(invite.locationId, invite.id, invite.platforms, provider);
+    });
+  }
+
+  /** CON-10.2, CON-11.3: só o grant que este convite iniciou; outra sub-conta nunca aparece pelo nome. */
+  candidates(token: string, grantId: string): Promise<GrantCandidates> {
+    return this.withInvite(token, (invite) =>
+      this.selection.candidates(invite.locationId, { inviteId: invite.id }, grantId),
+    );
+  }
+
+  /** CON-10.2, CON-10.5, CON-10.6: grava na sub-conta do convite e devolve só rede, tipo e nome. */
+  confirm(token: string, grantId: string, externalIds: string[]): Promise<PublicConnectedAccount[]> {
+    return this.withInvite(token, async (invite) => {
+      const accounts = await this.selection.confirm(
+        invite.locationId,
+        { inviteId: invite.id },
+        grantId,
+        externalIds,
+      );
+      return accounts.map(({ platform, type, name }) => ({ platform, type, name }));
+    });
+  }
+
+  /**
+   * Regra 9.2: abre o contexto com a agência e a sub-conta do próprio token e procura o hash sob o
+   * RLS. Ids trocados não acham nada. Inexistente, vencido, revogado ou sub-conta arquivada dão o
+   * mesmo `INVITE_INVALID` (CON-10.4). O ator é o convite: nenhum usuário entra no contexto.
+   */
+  private async withInvite<T>(token: string, fn: (invite: OpenInvite) => Promise<T>): Promise<T> {
+    const parts = parseInviteToken(token);
+    if (!parts) throw inviteInvalid();
+    const { ip } = tenantContext.get();
+    return runInTenant({ agencyId: parts.agencyId, locationId: parts.locationId }, async () => {
+      if (ip) tenantContext.set({ ip });
+      const db = this.prisma.db;
+      const [invite, location] = await Promise.all([
+        db.socialConnectInvite.findFirst({
+          where: { tokenHash: hashInviteSecret(parts.secret), locationId: parts.locationId },
+          select: { id: true, platforms: true, expiresAt: true, revokedAt: true },
+        }),
+        db.location.findFirst({
+          where: { id: parts.locationId, agencyId: parts.agencyId, status: 'ACTIVE' },
+          select: { name: true, agency: { select: { name: true } } },
+        }),
+      ]);
+      if (!invite || !location || invite.revokedAt || invite.expiresAt <= new Date()) throw inviteInvalid();
+      return fn({
+        id: invite.id,
+        locationId: parts.locationId,
+        platforms: invite.platforms,
+        expiresAt: invite.expiresAt,
+        agencyName: location.agency.name,
+        locationName: location.name,
+      });
+    });
   }
 }

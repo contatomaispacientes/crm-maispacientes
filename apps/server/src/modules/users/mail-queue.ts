@@ -7,6 +7,7 @@ import { enqueueForTenant, type TenantJobData } from '../../common/tenant/tenant
 export const MAIL_QUEUE = 'mail';
 export const INVITE_EMAIL_JOB = 'invite-email';
 export const CONNECTION_NOTICE_JOB = 'connection-notice';
+export const INVITE_ACCOUNTS_CONNECTED_JOB = 'invite-accounts-connected';
 
 /** Redis fora não pode deixar a requisição pendurada: o BullMQ espera a conexão voltar. */
 const ENQUEUE_TIMEOUT_MS = 3_000;
@@ -28,7 +29,14 @@ export interface ConnectionNoticeJob extends TenantJobData {
   kind: SocialNoticeKind;
 }
 
-export type MailJob = InviteEmailJob | ConnectionNoticeJob;
+/** Contas conectadas pelo convite do cliente (CON-10.7). Só ids: o worker monta o e-mail na hora. */
+export interface InviteAccountsConnectedJob extends TenantJobData {
+  locationId: string;
+  inviteId: string;
+  accountIds: string[];
+}
+
+export type MailJob = InviteEmailJob | ConnectionNoticeJob | InviteAccountsConnectedJob;
 
 const withTimeout = async <T>(promise: Promise<T>): Promise<T> => {
   let timer: NodeJS.Timeout | undefined;
@@ -82,5 +90,21 @@ export class MailQueue implements OnModuleInit {
     };
     const jobId = `connection-notice-${data.accountId}-${data.kind}-${cycle}`;
     await withTimeout(enqueueForTenant(queue, CONNECTION_NOTICE_JOB, data, { jobId }));
+  }
+
+  /** Regra 10: `jobId` pelo grant confirmado, então uma confirmação manda um e-mail só. */
+  async enqueueInviteAccountsConnected(data: InviteAccountsConnectedJob, grantId: string): Promise<void> {
+    const queue = {
+      add: (name: string, payload: InviteAccountsConnectedJob, opts?: { jobId?: string }) =>
+        this.queue.add(name, payload, {
+          ...opts,
+          attempts: 5,
+          backoff: { type: 'exponential', delay: 30_000 },
+          removeOnComplete: { age: 86_400 },
+          removeOnFail: { age: 7 * 86_400 },
+        }),
+    };
+    const jobId = `invite-connected-${grantId}`;
+    await withTimeout(enqueueForTenant(queue, INVITE_ACCOUNTS_CONNECTED_JOB, data, { jobId }));
   }
 }

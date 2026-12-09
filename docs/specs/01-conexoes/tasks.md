@@ -70,7 +70,7 @@
   - Testes: link completo só na criação e só o hash no banco; validade fora de 1–30 → `VALIDATION_ERROR`; estados `ACTIVE`, `EXPIRED`, `REVOKED`; revogar é idempotente; EDITOR → 403; auditoria sem o token.
   - _Requisitos: CON-09.1, CON-09.2, CON-09.3, CON-09.4, CON-09.6, CON-09.7, CON-11.4, CON-13.1, CON-13.2_
 
-- [ ] 13. Implementar as rotas públicas do convite
+- [x] 13. Implementar as rotas públicas do convite
   - `inspect` (com `providers` configurados para as redes do convite), `oauth/start`, `grants/:grantId/candidates` e `confirm` com o contexto aberto pelos ids do token; ator convite no fluxo e na seleção; auditoria `connect_invite.used`; job `mail/invite-accounts-connected`; rotas na lista `@Public()`.
   - Testes: inexistente, vencido, revogado, arquivada e ids trocados → mesmo `INVITE_INVALID`; revogado no meio do fluxo não grava; `PLATFORM_NOT_IN_INVITE`; `providers` sem os não configurados nem os de redes fora do convite; vários usos; candidatos sem nome de outra sub-conta; grant de outro convite → 404; um e-mail por confirmação ao criador, aos MANAGERs se inativo, aos OWNER/ADMIN se não houver; `connect_invite` por IP; varredura de segurança do fluxo inteiro (token, `code`, `state` e token do convite ausentes de logs, auditoria e respostas).
   - _Requisitos: CON-09.5, CON-10.1, CON-10.2, CON-10.3, CON-10.4, CON-10.5, CON-10.6, CON-10.7, CON-03.2, CON-11.1, CON-11.3, CON-11.5, CON-13.1, CON-13.2, CON-NF1, CON-NF3_

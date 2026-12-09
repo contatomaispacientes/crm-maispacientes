@@ -31,4 +31,47 @@ export class RecipientsService {
     });
     return users.map((u) => ({ userId: u.id, name: u.name, email: u.email }));
   }
+
+  /**
+   * Contas conectadas pelo convite (CON-10.7, Regra 10): quem criou o convite; se estiver inativo,
+   * os MEMBERs ativos com `MANAGER` na sub-conta; sem nenhum, os OWNER/ADMIN ativos com senha.
+   */
+  async inviteAccountsConnected(
+    agencyId: string,
+    locationId: string,
+    creatorId: string,
+  ): Promise<Recipient[]> {
+    const select = { id: true, name: true, email: true } as const;
+    const orderBy = { createdAt: 'asc' } as const;
+    const creator = await this.prisma.db.user.findFirst({
+      where: { id: creatorId, agencyId, active: true },
+      select,
+    });
+    let users = creator ? [creator] : [];
+    if (users.length === 0) {
+      users = await this.prisma.db.user.findMany({
+        where: {
+          agencyId,
+          active: true,
+          agencyRole: 'MEMBER',
+          memberships: { some: { locationId, agencyId, role: 'MANAGER' } },
+        },
+        select,
+        orderBy,
+      });
+    }
+    if (users.length === 0) {
+      users = await this.prisma.db.user.findMany({
+        where: {
+          agencyId,
+          active: true,
+          agencyRole: { in: ['OWNER', 'ADMIN'] },
+          passwordHash: { not: null },
+        },
+        select,
+        orderBy,
+      });
+    }
+    return users.map((u) => ({ userId: u.id, name: u.name, email: u.email }));
+  }
 }

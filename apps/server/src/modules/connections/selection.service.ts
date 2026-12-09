@@ -16,13 +16,17 @@ import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service
 import { AuditService } from '../audit/audit.service';
 import { ACCOUNT_DTO_SELECT, toAccountDto } from './account-dto';
 import { type PendingCandidate, openCandidates } from './pending-candidates';
+import { MailQueue } from '../users/mail-queue';
+import { inviteInvalid } from './connections.errors';
 import { SocialAuthQueue, accountAvatarKey } from './social-auth-queue';
 
-export interface SelectionActor {
-  userId: string;
-  /** Sem papel (retorno da reconexão), o nome de outra sub-conta nunca aparece. */
-  agencyRole?: AgencyRole;
-}
+/**
+ * Quem seleciona: o usuário que iniciou o fluxo ou o convite de origem (CON-10.2, CON-11.3).
+ * Sem papel (retorno da reconexão, convite), o nome de outra sub-conta nunca aparece.
+ */
+export type SelectionActor = { userId: string; agencyRole?: AgencyRole } | { inviteId: string };
+
+const isInvite = (actor: SelectionActor): actor is { inviteId: string } => 'inviteId' in actor;
 
 /** Grant lido sob bloqueio, com o que a confirmação usa. */
 type LockedGrant = Prisma.SocialGrantGetPayload<object>;
@@ -33,8 +37,8 @@ const loadGrant = (tx: TenantTx, locationId: string, grantId: string) =>
   tx.socialGrant.findFirst({ where: { id: grantId, locationId, status: 'PENDING' } });
 
 /**
- * Seleção e confirmação das contas de um grant `PENDING` (design, Regra 3 e disponibilidade).
- * Pelo convite (tarefa 13) o ator muda; aqui o ator é sempre um usuário.
+ * Seleção e confirmação das contas de um grant `PENDING` (design, Regra 3 e disponibilidade),
+ * por um usuário da sub-conta ou pela página pública do convite.
  */
 @Injectable()
 export class SelectionService {
@@ -46,6 +50,7 @@ export class SelectionService {
     private readonly cipher: SecretCipher,
     private readonly audit: AuditService,
     private readonly queue: SocialAuthQueue,
+    private readonly mailQueue: MailQueue,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -160,6 +165,7 @@ export class SelectionService {
       throw this.grantExpired();
     }
     const { accountIds, chosen, pending } = outcome;
+    if (isInvite(actor)) await this.notifyInviteCreator(locationId, actor.inviteId, grantId, accountIds);
     await this.copyPictures(locationId, chosen, accountIds);
     // As fotos que ninguém escolheu não servem mais.
     await this.deletePictures(pending.filter((c) => !externalIds.includes(c.externalId)));
@@ -176,6 +182,8 @@ export class SelectionService {
     const grant = await this.lockGrant(tx, locationId, grantId, actor);
     // CON-01.8: não dá para apagar aqui, a exceção desfaria a transação; quem chamou apaga.
     if (this.isExpired(grant)) return { kind: 'expired', grant } as const;
+    // Passo 3: o convite revogado ou vencido no meio do fluxo não grava nada (CON-10.5).
+    if (isInvite(actor)) await this.assertInviteUsable(tx, locationId, actor.inviteId);
     const pending = this.pendingOf(grant);
     const chosen = externalIds.map((id) => {
       const candidate = pending.find((c) => c.externalId === id);
@@ -227,8 +235,8 @@ export class SelectionService {
         statusReason: null,
         statusChangedAt: now,
         connectedAt: now,
-        connectedByUserId: actor.userId,
-        connectedViaInviteId: null,
+        connectedByUserId: isInvite(actor) ? null : actor.userId,
+        connectedViaInviteId: isInvite(actor) ? actor.inviteId : null,
         disconnectedAt: null,
       };
       const reused = existing?.status === 'DISCONNECTED';
@@ -255,13 +263,29 @@ export class SelectionService {
             externalId: candidate.externalId,
             name: candidate.name,
             authProvider: grant.authProvider,
-            actor: 'user',
+            ...(isInvite(actor) ? { actor: 'invite', inviteId: actor.inviteId } : { actor: 'user' }),
             ...(reused && { reused: true }),
           },
         },
         tx,
       );
       accountIds.push(account.id);
+    }
+    if (isInvite(actor)) {
+      await this.audit.record(
+        {
+          action: 'connect_invite.used',
+          entity: 'connect_invite',
+          entityId: actor.inviteId,
+          data: {
+            actor: 'invite',
+            inviteId: actor.inviteId,
+            authProvider: grant.authProvider,
+            accounts: chosen.map((c) => ({ platform: c.platform, externalId: c.externalId, name: c.name })),
+          },
+        },
+        tx,
+      );
     }
     // Grants que ficaram sem conta saem sem revogar: o grant novo é da mesma pessoa.
     for (const id of previousGrantIds) {
@@ -276,8 +300,43 @@ export class SelectionService {
   private async lockGrant(tx: TenantTx, locationId: string, grantId: string, actor: SelectionActor) {
     await tx.$queryRaw`SELECT id FROM social_grants WHERE id = ${grantId}::uuid FOR UPDATE`;
     const grant = await loadGrant(tx, locationId, grantId);
-    if (!grant || grant.createdByUserId !== actor.userId) throw notFound();
+    const owned = isInvite(actor)
+      ? grant?.inviteId === actor.inviteId
+      : grant?.createdByUserId === actor.userId;
+    if (!grant || !owned) throw notFound();
     return grant;
+  }
+
+  /** Regra 3, passo 3: relê o convite `FOR SHARE`; revogado, vencido ou sub-conta arquivada → `INVITE_INVALID`. */
+  private async assertInviteUsable(tx: TenantTx, locationId: string, inviteId: string) {
+    await tx.$queryRaw`SELECT id FROM social_connect_invites WHERE id = ${inviteId}::uuid FOR SHARE`;
+    const invite = await tx.socialConnectInvite.findFirst({
+      where: {
+        id: inviteId,
+        locationId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        location: { status: 'ACTIVE' },
+      },
+      select: { id: true },
+    });
+    if (!invite) throw inviteInvalid();
+  }
+
+  /**
+   * Regra 10 (CON-10.7): um e-mail por confirmação (`jobId` pelo grant). A conexão já está gravada:
+   * se a fila falhar, fica só o log.
+   */
+  private async notifyInviteCreator(
+    locationId: string,
+    inviteId: string,
+    grantId: string,
+    accountIds: string[],
+  ) {
+    const agencyId = tenantContext.get().agencyId!;
+    await this.mailQueue
+      .enqueueInviteAccountsConnected({ agencyId, locationId, inviteId, accountIds }, grantId)
+      .catch(() => this.logger.warn({ msg: 'invite_mail_enqueue_failed', locationId, inviteId }));
   }
 
   private isExpired(grant: LockedGrant) {
@@ -389,7 +448,7 @@ export class SelectionService {
   ): Promise<Map<string, string>> {
     const ids = [...new Set(locationIds)];
     const names = new Map<string, string>();
-    if (ids.length === 0 || !actor.agencyRole) return names;
+    if (ids.length === 0 || isInvite(actor) || !actor.agencyRole) return names;
     const client = tx ?? this.prisma.db;
     const allowed =
       actor.agencyRole === 'MEMBER'

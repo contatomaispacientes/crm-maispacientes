@@ -35,6 +35,9 @@ const BAD_UUIDS = [
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 /** Resposta aceita além do 400 `VALIDATION_ERROR`: o texto chegou ao domínio como literal. */
 type Outcome = [status: number, code?: string];
+/** No formato do convite ao cliente, mas de convite nenhum: chega ao domínio e vira `INVITE_INVALID`. */
+const CONNECT_TOKEN = `${'A'.repeat(22)}.${'A'.repeat(22)}.${'A'.repeat(43)}`;
+const CONNECT_INVALID: Outcome[] = [[400, 'INVITE_INVALID']];
 
 let app: INestApplication;
 let redis: Redis;
@@ -319,6 +322,12 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
     path: (bad: string) => `/locations/${ids.locationA1}/social-accounts/${bad}${suffix}`,
     body: suffix === '/reconnect' ? {} : undefined,
   })),
+  ...['candidates', 'confirm'].map((action) => ({
+    route: `POST /connect-invites/grants/:grantId/${action}`,
+    method: 'post' as const,
+    path: (bad: string) => `/connect-invites/grants/${bad}/${action}`,
+    body: { token: CONNECT_TOKEN, ...(action === 'confirm' && { externalIds: ['fake-facebook'] }) },
+  })),
   {
     route: 'POST /locations/:locationId/connect-invites/:inviteId/revoke',
     method: 'post',
@@ -515,6 +524,36 @@ const BODIES: Record<string, BodyCase> = {
     strict: [],
     // Um id de conta bem formado chega ao serviço, e o grant sorteado não existe.
     literal: { externalIds: [[404, 'NOT_FOUND']] },
+    listFields: ['externalIds'],
+  },
+  'POST /connect-invites/inspect': {
+    method: 'post',
+    path: () => '/connect-invites/inspect',
+    anonymous: true,
+    valid: () => ({ token: CONNECT_TOKEN }),
+    strict: ['token'],
+  },
+  'POST /connect-invites/oauth/start': {
+    method: 'post',
+    path: () => '/connect-invites/oauth/start',
+    anonymous: true,
+    valid: () => ({ token: CONNECT_TOKEN, provider: 'META_FACEBOOK' }),
+    strict: ['token', 'provider'],
+  },
+  'POST /connect-invites/grants/:grantId/candidates': {
+    method: 'post',
+    path: () => `/connect-invites/grants/${randomUUID()}/candidates`,
+    anonymous: true,
+    valid: () => ({ token: CONNECT_TOKEN }),
+    strict: ['token'],
+  },
+  'POST /connect-invites/grants/:grantId/confirm': {
+    method: 'post',
+    path: () => `/connect-invites/grants/${randomUUID()}/confirm`,
+    anonymous: true,
+    valid: () => ({ token: CONNECT_TOKEN, externalIds: ['fake-facebook'] }),
+    strict: ['token'],
+    literal: { externalIds: CONNECT_INVALID },
     listFields: ['externalIds'],
   },
 };

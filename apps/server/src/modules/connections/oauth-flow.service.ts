@@ -6,7 +6,9 @@ import {
   PROVIDER_SLUG,
   type ProviderAvailability,
   SOCIAL_AUTH_PROVIDERS,
+  SOCIAL_PLATFORMS,
   type SocialAuthProvider,
+  type SocialPlatform,
   OAuthCallbackQuerySchema,
   z,
 } from '@crmsociais/shared';
@@ -54,6 +56,8 @@ const FlowSchema = z.strictObject({
   mode: z.enum(['connect', 'reconnect']),
   /** Só no modo `reconnect`: a conta que a pessoa quer reconectar (CON-07). */
   accountId: z.uuid().optional(),
+  /** Só pelo convite: as redes liberadas. Candidato de outra rede não vai para a seleção (CON-09.1). */
+  platforms: z.array(z.enum(SOCIAL_PLATFORMS)).optional(),
   codeVerifier: z.string().optional(),
 });
 type Flow = z.infer<typeof FlowSchema>;
@@ -122,7 +126,26 @@ export class OAuthFlowService {
 
   /** CON-01.1, CON-11.1: grava o fluxo (15 min) e devolve a URL de consentimento. */
   async start(locationId: string, userId: string, provider: SocialAuthProvider): Promise<OAuthStartResult> {
-    return this.begin({ locationId, userId, provider, mode: 'connect' });
+    return this.begin({ locationId, actor: { kind: 'user', userId }, provider, mode: 'connect' });
+  }
+
+  /**
+   * CON-10.2: o mesmo fluxo pelo convite, com o convite como ator. Quem chama já conferiu o token
+   * e que o provedor atende alguma rede do convite (design, Regra 1.1).
+   */
+  async startForInvite(
+    locationId: string,
+    inviteId: string,
+    platforms: SocialPlatform[],
+    provider: SocialAuthProvider,
+  ): Promise<OAuthStartResult> {
+    return this.begin({
+      locationId,
+      actor: { kind: 'invite', inviteId },
+      provider,
+      mode: 'connect',
+      platforms,
+    });
   }
 
   /**
@@ -149,7 +172,7 @@ export class OAuthFlowService {
     }
     return this.begin({
       locationId,
-      userId,
+      actor: { kind: 'user', userId },
       provider: provider ?? account.authProvider,
       mode: 'reconnect',
       accountId,
@@ -158,12 +181,13 @@ export class OAuthFlowService {
 
   private async begin(input: {
     locationId: string;
-    userId: string;
+    actor: Flow['actor'];
     provider: SocialAuthProvider;
     mode: Flow['mode'];
     accountId?: string;
+    platforms?: SocialPlatform[];
   }): Promise<OAuthStartResult> {
-    const { locationId, userId, provider, mode, accountId } = input;
+    const { locationId, actor, provider, mode, accountId, platforms } = input;
     if (!this.providers.isConfigured(provider)) throw providerNotConfigured();
     const adapter = this.providers.get(provider);
     const flowId = newFlowId();
@@ -171,10 +195,11 @@ export class OAuthFlowService {
     const flow: Flow = {
       agencyId: tenantContext.get().agencyId!,
       locationId,
-      actor: { kind: 'user', userId },
+      actor,
       provider,
       mode,
       ...(accountId && { accountId }),
+      ...(platforms && { platforms }),
       ...(pkce && { codeVerifier: pkce.verifier }),
     };
     try {
@@ -259,7 +284,11 @@ export class OAuthFlowService {
       throw new CallbackExit('OAUTH_SCOPES_MISSING', { rede: flow.provider, faltam: missing.join(',') });
     }
 
-    const candidates = await clock.platform(() => adapter.listCandidates(grant));
+    const listed = await clock.platform(() => adapter.listCandidates(grant));
+    // Pelo convite, só as redes liberadas chegam à seleção (CON-09.1, CON-10.3).
+    const candidates = flow.platforms
+      ? listed.filter((candidate) => flow.platforms!.includes(candidate.platform))
+      : listed;
     if (!candidates.some((candidate) => candidate.ineligibleReason === null)) {
       throw new CallbackExit('NO_ELIGIBLE_ACCOUNTS', { rede: flow.provider });
     }

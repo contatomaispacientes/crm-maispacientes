@@ -36,6 +36,10 @@ const IMPLEMENTED_PUBLIC_ROUTES = [
   'POST /invites/accept',
   'POST /invites/inspect',
   'GET /oauth/:provider/callback',
+  'POST /connect-invites/inspect',
+  'POST /connect-invites/oauth/start',
+  'POST /connect-invites/grants/:grantId/candidates',
+  'POST /connect-invites/grants/:grantId/confirm',
 ];
 
 /** Lista fechada do design (Regra 1): o que o token de configuração das 2 etapas alcança. */

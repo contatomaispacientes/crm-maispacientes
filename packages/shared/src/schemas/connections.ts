@@ -76,6 +76,30 @@ export type PublicGrantConfirmInput = z.infer<typeof PublicGrantConfirmSchema>;
 export const ConnectInviteListQuerySchema = PaginationSchema;
 export type ConnectInviteListQuery = z.infer<typeof ConnectInviteListQuerySchema>;
 
+/** O que a agência poderá fazer com as contas conectadas pelo convite (CON-10.1). */
+export const INVITE_CAPABILITIES = ['PUBLISH', 'READ_METRICS'] as const;
+export type InviteCapability = (typeof INVITE_CAPABILITIES)[number];
+
+/**
+ * O que a página pública do convite mostra (CON-10.1, CON-10.3): nada além dos nomes, das redes
+ * e dos provedores configurados que atendem alguma rede do convite.
+ */
+export interface PublicInvite {
+  agencyName: string;
+  locationName: string;
+  platforms: SocialPlatform[];
+  providers: SocialAuthProvider[];
+  capabilities: InviteCapability[];
+  expiresAt: string;
+}
+
+/** Confirmação pelo convite (CON-10.6): só rede, tipo e nome. */
+export interface PublicConnectedAccount {
+  platform: SocialPlatform;
+  type: SocialAccountType;
+  name: string;
+}
+
 /** Estado calculado na leitura (design, Regra 9.5). */
 export type ConnectInviteStatus = 'ACTIVE' | 'EXPIRED' | 'REVOKED';
 
