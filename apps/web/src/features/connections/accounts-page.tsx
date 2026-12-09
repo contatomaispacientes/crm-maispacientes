@@ -11,6 +11,7 @@ import {
   Loader,
   Plus,
   RotateCw,
+  Send,
   TriangleAlert,
   Unlink,
 } from 'lucide-react';
@@ -32,13 +33,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { agencyErrorMessage } from '@/lib/agency-errors';
 import { formatDate } from '@/lib/format';
+import { pick, useListParams } from '@/lib/list-params';
 import { useCan } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { connectionsApi, connectionsKeys } from './connections-api';
 import { DisconnectDialog } from './disconnect-dialog';
+import { InvitesTab } from './invites-tab';
 import { ACCOUNT_TYPE_LABEL, CONNECT_OPTIONS, validityLabel } from './labels';
 import { leaveForConsent, noticeFromState, type ConnectionNotice } from './oauth-return';
 import { PlatformIcon } from './platform-icon';
@@ -60,9 +64,68 @@ export function AccountsPage() {
   const archived = location?.status === 'ARCHIVED';
   // OWNER/ADMIN atuam como MANAGER; EDITOR e VIEWER só leem (CON-04.5).
   const canManage = can('SOCIAL_ACCOUNTS_MANAGE') && !archived;
+
+  // A aba Convites só existe para quem gerencia as conexões (CON-09); fica na URL (`?aba=convites`).
+  const showInvites = can('SOCIAL_ACCOUNTS_MANAGE');
+  const { params, update } = useListParams();
+  const tab = showInvites ? pick(params.get('aba'), TABS, 'contas') : 'contas';
+
+  const header = (
+    <PageHeader
+      title="Contas conectadas"
+      description="As redes do cliente que a equipe usa para publicar e medir os posts."
+      actions={canManage && tab === 'contas' && <ConnectMenu locationId={locationId} />}
+    />
+  );
+  const accounts = <AccountsList locationId={locationId} canManage={canManage} />;
+
+  if (!showInvites) {
+    return (
+      <>
+        {header}
+        {archived && <ArchivedNotice />}
+        {accounts}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {header}
+      {archived && <ArchivedNotice />}
+      <Tabs value={tab} onValueChange={(value) => update({ aba: value }, { aba: 'contas' })}>
+        <TabsList aria-label="Seções das contas">
+          <TabsTrigger value="contas">
+            <Link2 aria-hidden className="size-4" />
+            Contas
+          </TabsTrigger>
+          <TabsTrigger value="convites">
+            <Send aria-hidden className="size-4" />
+            Convites
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="contas">{accounts}</TabsContent>
+        <TabsContent value="convites">
+          <InvitesTab locationId={locationId} readOnly={archived} />
+        </TabsContent>
+      </Tabs>
+    </>
+  );
+}
+
+const TABS = ['contas', 'convites'] as const;
+
+function ArchivedNotice() {
+  return (
+    <div className="mb-4">
+      <Notice>Esta sub-conta está arquivada: as contas e os convites ficam só para consulta.</Notice>
+    </div>
+  );
+}
+
+function AccountsList({ locationId, canManage }: { locationId: string; canManage: boolean }) {
   // Aviso deixado pelo retorno da rede ou pela seleção (CON-01.5 a CON-01.9, CON-07.2).
   const notice = noticeFromState(useLocation().state);
-
   const query = useQuery({
     queryKey: connectionsKeys.accounts(locationId),
     queryFn: ({ signal }) => connectionsApi.listAccounts(locationId, signal),
@@ -71,21 +134,9 @@ export function AccountsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Contas conectadas"
-        description="As redes do cliente que a equipe usa para publicar e medir os posts."
-        actions={canManage && <ConnectMenu locationId={locationId} />}
-      />
-
       {notice && (
         <div className="mb-4">
           <ReturnNotice notice={notice} />
-        </div>
-      )}
-
-      {archived && (
-        <div className="mb-4">
-          <Notice>Esta sub-conta está arquivada: as contas ficam só para consulta.</Notice>
         </div>
       )}
 

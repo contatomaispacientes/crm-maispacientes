@@ -1,5 +1,10 @@
 import type {
+  ConnectInviteCreated,
+  ConnectInviteCreateInput,
+  ConnectInviteDto,
+  ConnectInviteListQuery,
   DisconnectPreview,
+  Paginated,
   GrantCandidates,
   IntegrationStatus,
   OAuthStartResult,
@@ -39,6 +44,12 @@ export const connectionsApi = {
     ),
   disconnect: (locationId: string, accountId: string) =>
     post<SocialAccountDto>(`${base(locationId)}/social-accounts/${enc(accountId)}/disconnect`),
+  listInvites: (locationId: string, query: ConnectInviteListQuery, signal?: AbortSignal) =>
+    get<Paginated<ConnectInviteDto>>(`${base(locationId)}/connect-invites`, query, signal),
+  createInvite: (locationId: string, input: ConnectInviteCreateInput) =>
+    post<ConnectInviteCreated>(`${base(locationId)}/connect-invites`, input),
+  revokeInvite: (locationId: string, inviteId: string) =>
+    post<ConnectInviteDto>(`${base(locationId)}/connect-invites/${enc(inviteId)}/revoke`),
 };
 
 /** Chaves das consultas; conectar, reconectar e desconectar invalidam as duas. */
@@ -49,4 +60,5 @@ export const connectionsKeys = {
   candidates: (locationId: string, grantId: string) => ['grant-candidates', locationId, grantId] as const,
   disconnectPreview: (locationId: string, accountId: string) =>
     ['disconnect-preview', locationId, accountId] as const,
+  invites: (locationId: string) => ['connect-invites', locationId] as const,
 };

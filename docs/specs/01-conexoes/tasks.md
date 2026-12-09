@@ -88,7 +88,7 @@
   - Testes de componente: cada código de retorno com a mensagem pt-BR; sem dado de retorno vai para `/`; itens desabilitados com motivo; 409 desmarca e explica; 410 volta à lista; confirmação de desconexão com a contagem e a explicação sobre remover o app na rede; `axe`.
   - _Requisitos: CON-01.2, CON-01.3, CON-01.4, CON-01.5, CON-01.6, CON-01.7, CON-01.8, CON-01.9, CON-02.3, CON-02.4, CON-03.2, CON-03.3, CON-07.1, CON-07.2, CON-08.1, CON-08.2, CON-NF7_
 
-- [ ] 16. Criar a aba de convites
+- [x] 16. Criar a aba de convites
   - Tabela, "Novo convite" (redes e dias), link mostrado uma vez com copiar, revogar com confirmação.
   - Testes de componente: padrão 7 e limites 1–30; ao menos uma rede; link some ao fechar; estados com texto; aba invisível sem `SOCIAL_ACCOUNTS_MANAGE`; `axe`.
   - _Requisitos: CON-09.1, CON-09.2, CON-09.3, CON-09.4, CON-09.6, CON-09.7, CON-NF7_
