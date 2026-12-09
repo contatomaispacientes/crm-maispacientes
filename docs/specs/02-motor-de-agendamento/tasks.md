@@ -5,7 +5,7 @@
 
 ## Base
 
-- [ ] 1. Adicionar contratos de posts e regras das redes ao `shared`
+- [x] 1. Adicionar contratos de posts e regras das redes ao `shared`
   - `post-rules.ts` (tabela do design com `POST_RULES_VERSION`, contagem por `codepoints`/`utf16`/`utf8bytes`, `validateTarget` puro, medida ausente pulada), `schemas/posts.ts` (schemas e tipos do design), `POST_FAILURE_MESSAGES` e `POST_HOLD_MESSAGES` em pt-BR, `aggregatePostStatus` (função de referência da regra do gatilho); permissões `POSTS_VIEW`, `POSTS_EDIT`, `POSTS_PUBLISH`; limite `posts_write` ligado ao throttler do server.
   - Testes: schemas rejeitam chave desconhecida e aceitam a união de opções; `ScheduleInput` com `at` e com `now`; `validateTarget` em cada linha da tabela (legenda no limite e acima nas três contagens, hashtags, menções, quantidade e tipo de mídia, JPEG no Instagram, tamanho, duração, proporção, título e privacidade obrigatórios, `FORMAT_NOT_SUPPORTED` para Stories e foto no TikTok, medida nula pulada); `aggregatePostStatus` em todas as combinações da regra; `can()` nas células novas; `posts_write` estoura no valor certo.
   - _Requisitos: AGE-01.5, AGE-02.1, AGE-02.3, AGE-03.5, AGE-NF7_

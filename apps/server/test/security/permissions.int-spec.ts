@@ -76,6 +76,15 @@ class PermissionTestController {
   @Get('SOCIAL_ACCOUNTS_MANAGE') @Requires('SOCIAL_ACCOUNTS_MANAGE') k() {
     return { ok: true };
   }
+  @Get('POSTS_VIEW') @Requires('POSTS_VIEW') l() {
+    return { ok: true };
+  }
+  @Get('POSTS_EDIT') @Requires('POSTS_EDIT') m() {
+    return { ok: true };
+  }
+  @Get('POSTS_PUBLISH') @Requires('POSTS_PUBLISH') n() {
+    return { ok: true };
+  }
   @Get('free/:id')
   free(@Param('id') id: string) {
     return { id };
@@ -110,6 +119,10 @@ const EXPECTED: Record<Permission, Subject[]> = {
   // Spec 01 (CON-04.5).
   SOCIAL_ACCOUNTS_VIEW: ALL,
   SOCIAL_ACCOUNTS_MANAGE: ['OWNER', 'ADMIN', 'MANAGER'],
+  // Spec 02 (AGE-03.5).
+  POSTS_VIEW: ALL,
+  POSTS_EDIT: ['OWNER', 'ADMIN', 'MANAGER', 'EDITOR'],
+  POSTS_PUBLISH: ['OWNER', 'ADMIN', 'MANAGER'],
 };
 
 const cases = (Object.keys(EXPECTED) as Permission[]).flatMap((permission) =>

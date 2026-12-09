@@ -16,7 +16,25 @@ const MATRIX: Record<Permission, [boolean, boolean, boolean, boolean, boolean]> 
   // Spec 01 (CON-04.5).
   SOCIAL_ACCOUNTS_VIEW: [true, true, true, true, true],
   SOCIAL_ACCOUNTS_MANAGE: [true, true, true, false, false],
+  // Spec 02 (AGE-03.5).
+  POSTS_VIEW: [true, true, true, true, true],
+  POSTS_EDIT: [true, true, true, true, false],
+  POSTS_PUBLISH: [true, true, true, false, false],
 };
+
+describe('[AGE-03.5] permissões de posts', () => {
+  const editor = { agencyRole: 'MEMBER' as const, locationRole: 'EDITOR' as const };
+  const viewer = { agencyRole: 'MEMBER' as const, locationRole: 'VIEWER' as const };
+  it('[AGE-03.5] EDITOR e VIEWER não agendam, publicam, cancelam nem tentam de novo', () => {
+    expect(can(editor, 'POSTS_PUBLISH')).toBe(false);
+    expect(can(viewer, 'POSTS_PUBLISH')).toBe(false);
+  });
+  it('[AGE-03.5] EDITOR edita rascunho; VIEWER só lê', () => {
+    expect(can(editor, 'POSTS_EDIT')).toBe(true);
+    expect(can(viewer, 'POSTS_EDIT')).toBe(false);
+    expect(can(viewer, 'POSTS_VIEW')).toBe(true);
+  });
+});
 
 const SUBJECTS = [
   { name: 'OWNER', subject: { agencyRole: 'OWNER' as const } },

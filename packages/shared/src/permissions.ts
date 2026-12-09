@@ -17,6 +17,10 @@ export const PERMISSIONS = Object.freeze({
   MEDIA_DELETE: { scope: 'location', roles: ['MANAGER', 'EDITOR'] },
   SOCIAL_ACCOUNTS_VIEW: { scope: 'location', roles: ['MANAGER', 'EDITOR', 'VIEWER'] },
   SOCIAL_ACCOUNTS_MANAGE: { scope: 'location', roles: ['MANAGER'] },
+  // Spec 02 (AGE-01.4, AGE-03.5).
+  POSTS_VIEW: { scope: 'location', roles: ['MANAGER', 'EDITOR', 'VIEWER'] },
+  POSTS_EDIT: { scope: 'location', roles: ['MANAGER', 'EDITOR'] },
+  POSTS_PUBLISH: { scope: 'location', roles: ['MANAGER'] },
 } as const satisfies Record<
   string,
   { scope: 'agency'; roles: readonly AgencyRole[] } | { scope: 'location'; roles: readonly LocationRole[] }

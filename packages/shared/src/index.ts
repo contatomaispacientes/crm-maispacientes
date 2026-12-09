@@ -7,6 +7,8 @@ export * from './social.js';
 export * from './permissions.js';
 export * from './rate-limits.js';
 export * from './media-limits.js';
+export * from './posts.js';
+export * from './post-rules.js';
 export * from './password.js';
 export * from './date.js';
 export * from './schemas/index.js';

@@ -12,7 +12,13 @@ describe('[FND-07.1] limites de entrada', () => {
       // Spec 01 (CON-NF3).
       oauth: { limit: 20, ttlMs: 60_000, key: 'ip+user' },
       connect_invite: { limit: 30, ttlMs: 900_000, key: 'ip' },
+      // Spec 02 (AGE-NF7).
+      posts_write: { limit: 120, ttlMs: 60_000, key: 'user+location' },
     });
+  });
+
+  it('[AGE-NF7] posts_write: 120 escritas por minuto por usuário e sub-conta', () => {
+    expect(RATE_LIMITS.posts_write).toEqual({ limit: 120, ttlMs: 60_000, key: 'user+location' });
   });
 
   it('[FND-07.1] os limites não podem ser alterados em tempo de execução', () => {
