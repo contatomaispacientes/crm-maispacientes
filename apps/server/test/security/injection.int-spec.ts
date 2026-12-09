@@ -236,6 +236,10 @@ const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
     path: () => `/locations/${ids.locationA1}/assets`,
     fields: ['kind', 'sort', 'page', 'pageSize'],
   },
+  'GET /locations/:locationId/connect-invites': {
+    path: () => `/locations/${ids.locationA1}/connect-invites`,
+    fields: ['page', 'pageSize'],
+  },
 };
 
 describe('[FND-08.1] filtros, ordenação e paginação', () => {
@@ -315,6 +319,11 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
     path: (bad: string) => `/locations/${ids.locationA1}/social-accounts/${bad}${suffix}`,
     body: suffix === '/reconnect' ? {} : undefined,
   })),
+  {
+    route: 'POST /locations/:locationId/connect-invites/:inviteId/revoke',
+    method: 'post',
+    path: (bad) => `/locations/${ids.locationA1}/connect-invites/${bad}/revoke`,
+  },
   { route: 'PATCH /users/:id', method: 'patch', path: (bad) => `/users/${bad}`, body: { name: 'Nome' } },
   ...['resend-invite', 'deactivate', 'activate', 'reset-totp'].map((action) => ({
     route: `POST /users/:id/${action}`,
@@ -336,6 +345,8 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['get', '/social-accounts'],
   ['get', '/integration-status'],
   ['post', '/social-oauth/start'],
+  ['get', '/connect-invites'],
+  ['post', '/connect-invites'],
 ];
 
 describe('[FND-08.4] id de rota', () => {
@@ -482,6 +493,14 @@ const BODIES: Record<string, BodyCase> = {
     path: () => `/locations/${ids.locationA1}/social-oauth/start`,
     valid: () => ({ provider: 'META_FACEBOOK' }),
     strict: ['provider'],
+  },
+  'POST /locations/:locationId/connect-invites': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/connect-invites`,
+    valid: () => ({ platforms: ['INSTAGRAM'], validityDays: 7 }),
+    strict: ['platforms', 'validityDays'],
+    // Lista de enum: `['a']` é do tipo certo e cai na validação do item (`platforms.0`).
+    listFields: ['platforms'],
   },
   'POST /locations/:locationId/social-accounts/:accountId/reconnect': {
     method: 'post',

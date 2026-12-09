@@ -28,6 +28,8 @@ export const AUDIT_ACTIONS = [
   'social_account.reconnected',
   'social_account.disconnected',
   'social_account.needs_reauth',
+  'connect_invite.created',
+  'connect_invite.revoked',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

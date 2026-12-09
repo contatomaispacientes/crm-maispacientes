@@ -65,7 +65,7 @@
   - Testes: cada varredura enfileira só o que deve, uma vez por marca, com `locationId`; saúde atualiza nome, foto, `reauth_at` e `last_checked_at`; escopo removido e conta ausente → `NEEDS_REAUTH`; erro temporário não muda nada; `reauth_at` no passado → `TOKEN_EXPIRED`; avisos de 7 e 1 dia uma vez, inclusive após reinício; com ≤ 1 dia só o de 1 dia; rearme depois de voltar a `ACTIVE`; grant pendente vencido apagado com as fotos.
   - _Requisitos: CON-01.8, CON-05.1, CON-05.3, CON-05.5, CON-06.2, CON-06.4, CON-06.5, CON-NF5, CON-NF6_
 
-- [ ] 12. Implementar os convites da sub-conta
+- [x] 12. Implementar os convites da sub-conta
   - `connect-invites.service.ts` (parte autenticada): criar com token autocontido e hash do segredo, listar paginado com estado e `accountsConnected`, revogar; auditoria. Casos de isolamento.
   - Testes: link completo só na criação e só o hash no banco; validade fora de 1–30 → `VALIDATION_ERROR`; estados `ACTIVE`, `EXPIRED`, `REVOKED`; revogar é idempotente; EDITOR → 403; auditoria sem o token.
   - _Requisitos: CON-09.1, CON-09.2, CON-09.3, CON-09.4, CON-09.6, CON-09.7, CON-11.4, CON-13.1, CON-13.2_

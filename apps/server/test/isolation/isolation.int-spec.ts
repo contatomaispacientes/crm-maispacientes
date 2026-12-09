@@ -53,6 +53,7 @@ const snapshot = async (locationId: string) => ({
   assets: await db.asset.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   socialGrants: await db.socialGrant.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   socialAccounts: await db.socialAccount.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
+  connectInvites: await db.socialConnectInvite.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   oauthFlows: await redis.keys('oauth:flow:*'),
 });
 
@@ -124,6 +125,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
           assetId,
           grantId: randomUUID(),
           accountId: randomUUID(),
+          inviteId: randomUUID(),
         });
         const res = await send(testCase, url, actors['MANAGER de A1']!);
         expect(res.status, url).toBe(404);
@@ -140,6 +142,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
         assetId: ids.assetB1,
         grantId: randomUUID(),
         accountId: randomUUID(),
+        inviteId: randomUUID(),
       });
       const res = await send(testCase, url, actors['OWNER da agência A']!);
       expect(res.status).toBe(404);

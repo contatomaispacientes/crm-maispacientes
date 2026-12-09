@@ -45,4 +45,11 @@ export const ISOLATION_CASES: IsolationCase[] = [
   { method: 'POST', path: '/locations/:locationId/social-accounts/:accountId/reconnect', body: {} },
   { method: 'GET', path: '/locations/:locationId/social-accounts/:accountId/disconnect-preview' },
   { method: 'POST', path: '/locations/:locationId/social-accounts/:accountId/disconnect' },
+  { method: 'GET', path: '/locations/:locationId/connect-invites' },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/connect-invites',
+    body: { platforms: ['INSTAGRAM'], validityDays: 7 },
+  },
+  { method: 'POST', path: '/locations/:locationId/connect-invites/:inviteId/revoke' },
 ];

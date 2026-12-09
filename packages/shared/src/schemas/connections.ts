@@ -74,6 +74,27 @@ export const PublicGrantConfirmSchema = ConnectInviteTokenSchema.extend({ extern
 export type PublicGrantConfirmInput = z.infer<typeof PublicGrantConfirmSchema>;
 
 export const ConnectInviteListQuerySchema = PaginationSchema;
+export type ConnectInviteListQuery = z.infer<typeof ConnectInviteListQuerySchema>;
+
+/** Estado calculado na leitura (design, Regra 9.5). */
+export type ConnectInviteStatus = 'ACTIVE' | 'EXPIRED' | 'REVOKED';
+
+/** Convite como a lista o devolve (CON-09.3); nunca traz o token nem o hash. */
+export interface ConnectInviteDto {
+  id: string;
+  platforms: SocialPlatform[];
+  createdBy: { name: string };
+  createdAt: string;
+  expiresAt: string;
+  status: ConnectInviteStatus;
+  accountsConnected: number;
+}
+
+/** Resposta da criação: `url` só existe aqui (CON-09.2). */
+export interface ConnectInviteCreated {
+  invite: ConnectInviteDto;
+  url: string;
+}
 
 const param = z.string().max(2048).optional();
 
