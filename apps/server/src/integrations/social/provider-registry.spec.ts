@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Env } from '../../config/env';
 import { FakeSocialProvider } from './fake.provider';
+import { GoogleYouTubeProvider } from './google-youtube.provider';
 import { MetaFacebookProvider } from './meta-facebook.provider';
 import { MetaInstagramProvider } from './meta-instagram.provider';
 import { SocialProviderRegistry } from './provider-registry';
@@ -38,9 +39,8 @@ describe('[CON-NF2] registro dos provedores', () => {
       expect(both.get('META_INSTAGRAM')).toBeInstanceOf(MetaInstagramProvider);
       const tiktok = { TIKTOK_CLIENT_KEY: 'id', TIKTOK_CLIENT_SECRET: 'segredo', NODE_ENV };
       expect(new SocialProviderRegistry(env(tiktok)).get('TIKTOK')).toBeInstanceOf(TikTokProvider);
-      // Enquanto o adapter real não existe, o provedor segue como não configurado.
       const google = { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'segredo', NODE_ENV };
-      expect(new SocialProviderRegistry(env(google)).isConfigured('GOOGLE')).toBe(false);
+      expect(new SocialProviderRegistry(env(google)).get('GOOGLE')).toBeInstanceOf(GoogleYouTubeProvider);
     },
   );
 });

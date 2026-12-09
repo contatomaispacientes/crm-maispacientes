@@ -3,6 +3,7 @@ import { SOCIAL_AUTH_PROVIDERS, type SocialAuthProvider } from '@crmsociais/shar
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import { FakeSocialProvider } from './fake.provider';
+import { GoogleYouTubeProvider } from './google-youtube.provider';
 import { MetaFacebookProvider } from './meta-facebook.provider';
 import { MetaInstagramProvider } from './meta-instagram.provider';
 import { ProviderNotConfiguredError, type SocialProvider } from './social-provider';
@@ -26,12 +27,14 @@ const metaApp = (env: Env, configId: string | undefined) => ({
   graphVersion: env.META_GRAPH_VERSION,
 });
 
-/** Adapters reais; cada tarefa de rede registra o seu. */
+/** Adapters reais das quatro redes. */
 const ADAPTERS: Partial<Record<SocialAuthProvider, (env: Env) => SocialProvider>> = {
   META_FACEBOOK: (env) => new MetaFacebookProvider(metaApp(env, env.META_FACEBOOK_CONFIG_ID)),
   META_INSTAGRAM: (env) => new MetaInstagramProvider(metaApp(env, env.META_INSTAGRAM_CONFIG_ID)),
   TIKTOK: (env) =>
     new TikTokProvider({ clientKey: env.TIKTOK_CLIENT_KEY!, clientSecret: env.TIKTOK_CLIENT_SECRET! }),
+  GOOGLE: (env) =>
+    new GoogleYouTubeProvider({ clientId: env.GOOGLE_CLIENT_ID!, clientSecret: env.GOOGLE_CLIENT_SECRET! }),
 };
 
 /**

@@ -1,0 +1,50 @@
+{
+  "kind": "youtube#channelListResponse",
+  "etag": "fake",
+  "pageInfo": {
+    "totalResults": 2,
+    "resultsPerPage": 5
+  },
+  "items": [
+    {
+      "kind": "youtube#channel",
+      "etag": "fake",
+      "id": "UCfakeChannel0000000001",
+      "snippet": {
+        "title": "Dra. Alfa",
+        "description": "",
+        "customUrl": "@dra.alfa",
+        "publishedAt": "2020-01-01T00:00:00Z",
+        "thumbnails": {
+          "default": {
+            "url": "https://yt3.ggpht.com/fake-default",
+            "width": 88,
+            "height": 88
+          },
+          "medium": {
+            "url": "https://yt3.ggpht.com/fake-medium",
+            "width": 240,
+            "height": 240
+          }
+        }
+      }
+    },
+    {
+      "kind": "youtube#channel",
+      "etag": "fake",
+      "id": "UCfakeChannel0000000002",
+      "snippet": {
+        "title": "Clínica Alfa",
+        "description": "",
+        "publishedAt": "2021-01-01T00:00:00Z",
+        "thumbnails": {
+          "default": {
+            "url": "https://yt3.ggpht.com/fake-default-2",
+            "width": 88,
+            "height": 88
+          }
+        }
+      }
+    }
+  ]
+}

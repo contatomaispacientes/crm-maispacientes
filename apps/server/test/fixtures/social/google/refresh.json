@@ -1,0 +1,6 @@
+{
+  "access_token": "ya29.fake-access-token-2",
+  "expires_in": 3599,
+  "scope": "openid https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly",
+  "token_type": "Bearer"
+}

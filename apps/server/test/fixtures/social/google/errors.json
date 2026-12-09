@@ -1,0 +1,55 @@
+{
+  "invalid_grant": {
+    "error": "invalid_grant",
+    "error_description": "Token has been expired or revoked."
+  },
+  "invalid_client": {
+    "error": "invalid_client",
+    "error_description": "The OAuth client was not found."
+  },
+  "invalid_token": {
+    "error": "invalid_token",
+    "error_description": "Invalid Value"
+  },
+  "unauthorized": {
+    "error": {
+      "code": 401,
+      "message": "Request had invalid authentication credentials.",
+      "errors": [
+        {
+          "message": "Invalid Credentials",
+          "domain": "global",
+          "reason": "authError"
+        }
+      ],
+      "status": "UNAUTHENTICATED"
+    }
+  },
+  "insufficient_permissions": {
+    "error": {
+      "code": 403,
+      "message": "Request had insufficient authentication scopes.",
+      "errors": [
+        {
+          "message": "Insufficient Permission",
+          "domain": "global",
+          "reason": "insufficientPermissions"
+        }
+      ],
+      "status": "PERMISSION_DENIED"
+    }
+  },
+  "quota_exceeded": {
+    "error": {
+      "code": 403,
+      "message": "The request cannot be completed because you have exceeded your quota.",
+      "errors": [
+        {
+          "message": "quota",
+          "domain": "youtube.quota",
+          "reason": "quotaExceeded"
+        }
+      ]
+    }
+  }
+}

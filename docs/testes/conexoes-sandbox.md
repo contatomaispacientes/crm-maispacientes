@@ -33,3 +33,21 @@ Pré-requisitos: app no TikTok for Developers com Login Kit (Web) e os produtos 
 | 5 | Forçar a renovação (`access_expires_at` no passado no banco de dev) e rodar o `token-refresh` | Acesso e refresh novos gravados; o refresh antigo deixa de valer | | |
 | 6 | Remover o app nas configurações do TikTok e rodar a verificação diária | Conta `NEEDS_REAUTH` (`TOKEN_REVOKED`), banner e e-mail | | |
 | 7 | Desconectar | Revogação feita (`platformRevoke: 'DONE'` na auditoria); o app some dos apps conectados do TikTok | | |
+
+## Tarefa 20 — YouTube (OAuth do Google)
+
+**Estado: pendente.** O projeto do Google Cloud ainda não existe (`docs/integrations/revisoes-plataformas.md`).
+
+Pré-requisitos: projeto no Google Cloud com a YouTube Data API v3 e a YouTube Analytics API ativas, tela de consentimento em **"Testing"** com a conta de teste da agência como usuária de teste, cliente OAuth "Aplicativo da Web" com o `redirect_uri` = `APP_URL/api/v1/oauth/google/callback` (em dev, a URL do túnel), `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` em `infra/app.env`.
+
+**Atenção:** com o app em "Testing", o refresh vence em **7 dias**. No sandbox, a conta volta a pedir reconexão depois disso (vira `NEEDS_REAUTH` com `TOKEN_REVOKED`); em produção (app publicado e verificado), o refresh não tem data.
+
+| # | Conferência | Esperado | Resultado | Data |
+| --- | --- | --- | --- | --- |
+| 1 | Conectar o canal de teste pelo menu "Conectar rede" | Seleção com um item por canal; confirmar cria a conta `ACTIVE` com "Renovação automática" | | |
+| 2 | Conferir o retorno real do callback | Parâmetros (`code`, `scope`, `state`, `authuser`, `prompt`, `hd`) aceitos pelo `OAuthCallbackQuerySchema`; gravar o que divergir em `test/fixtures/social/google/` | | |
+| 3 | Desmarcar um escopo na tela de consentimento | Retorno com "Permissões que faltaram" (CON-01.6), nada gravado | | |
+| 4 | Conta Google sem canal | `NO_ELIGIBLE_ACCOUNTS` com "Esta conta Google não tem canal no YouTube" | | |
+| 5 | Forçar a renovação (`access_expires_at` no passado no banco de dev) e usar a conta (verificação diária) | Acesso novo gravado, refresh mantido | | |
+| 6 | Remover o acesso em myaccount.google.com/permissions e rodar a verificação diária | Conta `NEEDS_REAUTH` (`TOKEN_REVOKED`), banner e e-mail | | |
+| 7 | Desconectar | Conta `DISCONNECTED`, sem revogação (`platformRevoke: 'NOT_SUPPORTED'`); o app continua em myaccount.google.com/permissions até a pessoa remover | | |

@@ -110,7 +110,7 @@
   - Testes de contrato: sem PKCE no app Web; um `TIKTOK_PROFILE`; escopos parciais; refresh novo gravado; revogação ao desconectar o perfil; mapa de erro. Manual: conectar, renovar e desconectar a conta de teste.
   - _Requisitos: CON-01.1, CON-01.6, CON-02.1, CON-04.1, CON-05.1, CON-05.3, CON-08.2, CON-08.4, CON-NF2, CON-NF5_
 
-- [ ] 20. Implementar o YouTube e validar em sandbox
+- [x] 20. Implementar o YouTube e validar em sandbox — conferência manual pendente até o projeto do Google existir (`docs/testes/conexoes-sandbox.md`)
   - `google-youtube.provider.ts` (OAuth com PKCE, `access_type=offline`, canais, renovação no uso, `invalid_grant`, sem revogar); credenciais e registro no ambiente; registrar que em "Testing" o refresh vence em 7 dias.
   - Testes de contrato: um item por canal; sem canal → `NO_ELIGIBLE_ACCOUNTS` com a dica; "renovação automática"; desconectar não revoga; mapa de erro. Manual: conectar o canal de teste e forçar a renovação.
   - _Requisitos: CON-01.1, CON-01.7, CON-02.1, CON-04.2, CON-05.1, CON-05.3, CON-08.2, CON-NF2_
