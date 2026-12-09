@@ -10,6 +10,7 @@ import {
   useCurrentLocation,
   useLocationStatus,
 } from '@/features/location/location-context';
+import { AttentionBanner } from '@/features/connections/attention-banner';
 import { LocationChip } from '@/components/location-chip';
 import { LocationSwitcher } from '@/components/location-switcher';
 import {
@@ -40,6 +41,7 @@ function Shell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const location = useCurrentLocation();
   const status = useLocationStatus();
+  const can = useCan();
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[15.5rem_minmax(0,1fr)]">
@@ -85,6 +87,7 @@ function Shell() {
 
       <main id="conteudo" tabIndex={-1} className="min-w-0 px-4 py-6 outline-none md:px-8 md:py-8">
         <div className="mx-auto max-w-6xl">
+          {location && can('SOCIAL_ACCOUNTS_VIEW') && <AttentionBanner locationId={location.id} />}
           <Outlet />
         </div>
       </main>

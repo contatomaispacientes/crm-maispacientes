@@ -1,6 +1,7 @@
 import { Navigate, type RouteObject } from 'react-router';
 import { RequireAuth, RequirePermission, TOTP_SETUP_PATH } from '@/components/guards';
 import { NotFound } from '@/components/not-found';
+import { AccountsPage } from '@/features/connections/accounts-page';
 import { LocationRoute } from '@/features/location/location-context';
 import { AppLayout } from '@/layouts/AppLayout';
 import { DEFAULT_LOCATION_SECTION } from '@/layouts/navigation';
@@ -63,6 +64,14 @@ export const routes: RouteObject[] = [
                 element: (
                   <RequirePermission permission="MEDIA_VIEW">
                     <MediaPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'contas',
+                element: (
+                  <RequirePermission permission="SOCIAL_ACCOUNTS_VIEW">
+                    <AccountsPage />
                   </RequirePermission>
                 ),
               },

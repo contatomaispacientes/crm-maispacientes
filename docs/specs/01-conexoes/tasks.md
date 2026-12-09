@@ -77,7 +77,7 @@
 
 ## Web
 
-- [ ] 14. Criar a tela de contas, o menu "Conectar rede" e o banner
+- [x] 14. Criar a tela de contas, o menu "Conectar rede" e o banner
   - Definir o visual com `impeccable`. `features/connections/`: `/l/:locationId/contas`, item "Contas" no menu, cartões, selos com ícone e texto, validade, destaque, menu de conexão (`start` → `sessionStorage` → `location.assign`), banner no `AppLayout` com consulta a cada 60 s.
   - "Em breve" vem de `GET social-providers`.
   - Testes de componente: três status; "renovação automática" e dias; destaque ≤ 7 dias; ações só para MANAGER; provedor não configurado desabilitado; banner aparece, linka e some; estados vazio, carregando e erro; `axe` e teclado.

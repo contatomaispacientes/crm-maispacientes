@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Building2, Images, ScrollText, Settings2, Users } from 'lucide-react';
+import { Building2, Images, Link2, ScrollText, Settings2, Users } from 'lucide-react';
 import type { Permission } from '@crmsociais/shared';
 
 export interface LocationSection {
@@ -12,6 +12,7 @@ export interface LocationSection {
 /** Seções dentro de uma sub-conta: `/l/:locationId/<segment>`. */
 export const LOCATION_SECTIONS: readonly LocationSection[] = [
   { segment: 'midia', label: 'Mídia', icon: Images, permission: 'MEDIA_VIEW' },
+  { segment: 'contas', label: 'Contas', icon: Link2, permission: 'SOCIAL_ACCOUNTS_VIEW' },
   { segment: 'configuracoes', label: 'Configurações', icon: Settings2, permission: 'LOCATION_VIEW' },
 ];
 
