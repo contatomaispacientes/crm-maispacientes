@@ -23,3 +23,5 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [017](ADR-017-conexoes-oauth.md) | Conexões OAuth: redirecionamento, reivindicação na agência, convite autocontido, revogação restrita | Aceito (spec 01) |
 | [018](ADR-018-fk-composta-com-location-id.md) | FK composta com `location_id` entre tabelas de tenant | Aceito (spec 01) |
 | [019](ADR-019-instagram-unified-login.md) | Instagram sem Página pelo Unified Login da Meta | Aceito (spec 01) |
+| [020](ADR-020-motor-banco-como-fonte.md) | Motor de agendamento: banco como fonte, reserva condicional e verificação antes de repetir | Aceito (spec 02) |
+| [021](ADR-021-medicao-de-midia-sem-ffprobe.md) | Medir largura, altura e duração da mídia sem ffprobe | Aceito (spec 02) |

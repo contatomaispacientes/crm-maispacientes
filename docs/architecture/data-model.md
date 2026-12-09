@@ -207,6 +207,68 @@ Uma linha por conta externa conectada (não `DISCONNECTED`) na agência. Garante
 
 Roles: `crm_app` com DML nas cinco; `crm_system` lê só colunas: `social_grants` (`id`, `location_id`, `auth_provider`, `status`, `access_expires_at`, `refresh_expires_at`, `reauth_at`, `pending_expires_at`) e `social_accounts` (`id`, `location_id`, `status`, `grant_id`), para as varreduras do scheduler. Nas outras três não lê nada.
 
+## Tabelas da spec 02 (Motor de agendamento) — design aprovado
+
+Enums: `post_status` (`DRAFT`, `SCHEDULED`, `PUBLISHING`, `PUBLISHED`, `PARTIALLY_FAILED`, `FAILED`, `ON_HOLD`, `CANCELED`) · `post_target_status` (`DRAFT`, `SCHEDULED`, `QUEUED`, `PUBLISHING`, `RETRYING`, `PUBLISHED`, `FAILED`, `ON_HOLD`, `CANCELED`) · `post_format` (`PHOTO`, `CAROUSEL`, `REEL`, `TEXT`, `LINK`, `VIDEO`) · `post_failure_reason` (`VALIDATION_FAILED`, `CONTENT_REJECTED`, `MEDIA_REJECTED`, `PLATFORM_UNAVAILABLE`, `PUBLISH_UNCONFIRMED`) · `post_hold_reason` (`ACCOUNT_NEEDS_REAUTH`, `ACCOUNT_DISCONNECTED`, `OVERDUE`).
+
+Referências entre as tabelas compostas com `location_id` (ADR-018), com único `(id, location_id)` em `posts`.
+
+### posts — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | |
+| location_id | uuid FK → locations | |
+| caption | text | Legenda-base; ≤ 65.000 (o limite de cada rede é da validação) |
+| version | int | Começa em 1; +1 a cada edição (concorrência otimista e versão da preparação) |
+| status | `post_status` | **Derivado** dos destinos pelo gatilho `post_targets_refresh_post` |
+| scheduled_at | timestamptz nulo | **Derivado**: menor `run_at` dos destinos não cancelados |
+| created_by | uuid FK → users | |
+| updated_by | uuid FK → users nulo | |
+| deleted_at | timestamptz nulo | Apagar é lógico; some das listas |
+| created_at, updated_at | timestamptz | Índices: (`location_id`, `scheduled_at`) parcial `deleted_at IS NULL`; (`location_id`, `status`) |
+
+### post_media — classe Tenant · PK (`post_id`, `position`)
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| post_id | uuid | FK composta (`post_id`, `location_id`) → posts, cascata |
+| location_id | uuid | |
+| asset_id | uuid | FK composta (`asset_id`, `location_id`) → assets (`id`, `location_id`), `ON DELETE CASCADE` (o service recusa apagar asset em uso: `ASSET_IN_USE`) |
+| position | int | 0 a 9 |
+
+`assets` ganha único (`id`, `location_id`) como alvo da FK; `width`, `height` e `duration_ms` passam a ser preenchidos pela medição (ADR-021).
+
+### post_targets — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | |
+| post_id | uuid | FK composta (`post_id`, `location_id`) → posts, cascata |
+| location_id | uuid FK → locations | |
+| account_id | uuid | FK composta (`account_id`, `location_id`) → social_accounts (`id`, `location_id`) |
+| platform | `social_platform` | Copiada da conta (as filas e o dispatcher não precisam de join) |
+| format | `post_format` | |
+| caption_override | text nulo | |
+| options | jsonb | Opções da rede, validadas pelo schema da plataforma (sem segredo) |
+| status | `post_target_status` | |
+| status_changed_at | timestamptz | |
+| run_at | timestamptz nulo | Horário previsto (UTC); nulo em `DRAFT` |
+| next_attempt_at | timestamptz nulo | Em `RETRYING` |
+| attempt | int | Padrão 0; +1 a cada reserva do dispatcher; chave `publish-<id>-<attempt>` |
+| auto_retries | int | 0 a 5; zera na nova tentativa manual |
+| queued_at, started_at, send_started_at, published_at | timestamptz nulo | Medição do atraso (AGE-05.4) e ponto sem volta do envio |
+| lease_until | timestamptz nulo | Prazo do worker em `PUBLISHING`; vencido → `verify` |
+| prepared_version | int nulo | Versão do post já preparada |
+| publish_state_enc | text nulo | Estado do envio (container, `publish_id`, sessão de upload), JSON cifrado AES-256-GCM |
+| external_id | text nulo | Id do post na rede |
+| permalink | text nulo | |
+| failure_reason | `post_failure_reason` nulo | |
+| failure_message | text nulo | pt-BR, do shared; nunca o texto cru da rede |
+| hold_reason | `post_hold_reason` nulo | Em `ON_HOLD` |
+| created_at, updated_at | timestamptz | Único (`post_id`, `account_id`); índices parciais: `run_at` onde `status = 'SCHEDULED'`, `next_attempt_at` onde `RETRYING`, `lease_until` onde `PUBLISHING`, `queued_at` onde `QUEUED`; (`account_id`, `status`) |
+
+Gatilho `post_targets_refresh_post` (`AFTER INSERT OR UPDATE OF status, run_at OR DELETE`, por linha): recalcula `posts.status` e `posts.scheduled_at` pela regra do design da spec 02.
+
+Roles: `crm_app` com DML nas três; `crm_system` lê só `post_targets` (`id`, `location_id`, `account_id`, `platform`, `status`, `run_at`, `next_attempt_at`, `queued_at`, `lease_until`, `prepared_version`) e `posts` (`id`, `version`).
+
 ## Changelog
 
 | Data | Mudança |
@@ -215,3 +277,4 @@ Roles: `crm_app` com DML nas cinco; `crm_system` lê só colunas: `social_grants
 | 30/11/2026 | Tarefa 5 (migrations `20261130000000_roles_and_rls` e `20261130000100_fundacao`): `auth_lockouts.window_started_at` (janela de 15 min do FND-02.5); FK composta `location_users → locations (id, agency_id)`; índice parcial do nome único entre ativas, sem diferenciar maiúsculas; extensão `citext`. `users` fica sem RLS por decisão (classe Sistema) e consta da lista justificada do teste `rls-coverage`. |
 | 07/12/2026 | Spec 01 (design aprovado em 07/12/2026): `social_grants`, `social_accounts`, `social_account_claims` (classe Agência, unicidade da conta externa na agência), `social_connect_invites`, `social_account_notices` e sete enums. A migration entra na tarefa de schema da spec 01, depois da aprovação. |
 | 08/12/2026 | Spec 01, tarefa 2 (migration `20261208000000_conexoes`), aprovado pelo usuário: referências entre as tabelas de conexões compostas com `location_id`; `crm_system` também lê `social_grants.auth_provider` (a janela de renovação depende do provedor); `CHECK` de pelo menos uma rede no convite. |
+| 09/12/2026 | Spec 02 (design em revisão): `posts`, `post_media`, `post_targets`, cinco enums e o gatilho `post_targets_refresh_post`; único (`id`, `location_id`) em `assets`; medidas de `assets` preenchidas pela medição (ADR-021). A migration entra na tarefa de schema da spec 02, depois da aprovação. |
