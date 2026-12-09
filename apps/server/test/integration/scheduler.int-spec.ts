@@ -10,6 +10,7 @@ import type { PrismaClient } from '../../src/generated/prisma/client';
 import { StorageAdapter } from '../../src/integrations/storage/storage.adapter';
 import { MEDIA_QUEUE } from '../../src/modules/media/media-queue';
 import { AssetCleanupService } from '../../src/modules/scheduling/asset-cleanup.service';
+import { ConnectionsSweepsService } from '../../src/modules/scheduling/connections-sweeps';
 import { HEARTBEAT_KEY, LOCK_KEY } from '../../src/modules/scheduling/scheduler-keys';
 import { SchedulerService } from '../../src/modules/scheduling/scheduler.service';
 import { seedTenants, superClient, type TenantFixture } from '../db';
@@ -34,6 +35,7 @@ async function bootScheduler(): Promise<INestApplicationContext> {
   const app = await createScheduler();
   // A limpeza disparada pelo primeiro ciclo corre em segundo plano.
   await app.get(AssetCleanupService).idle();
+  await app.get(ConnectionsSweepsService).idle();
   return app;
 }
 

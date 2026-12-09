@@ -25,10 +25,51 @@ export interface TokenRefreshJob extends TenantJobData {
   grantId: string;
 }
 
-export type SocialAuthJob = AvatarJob | TokenRefreshJob;
+export const ACCOUNT_HEALTH_JOB = 'account-health';
+export const MARK_EXPIRED_JOB = 'mark-expired';
+export const EXPIRY_NOTICE_JOB = 'expiry-notice';
+export const PENDING_GRANT_CLEANUP_JOB = 'pending-grant-cleanup';
+
+/** Verificação diária de uma conta `ACTIVE` (CON-05.5, CON-NF6). */
+export interface AccountHealthJob extends TenantJobData {
+  locationId: string;
+  accountId: string;
+}
+
+/** Grant com `reauth_at` no passado: as contas `ACTIVE` vão a `NEEDS_REAUTH` (Regra 6, passo 4). */
+export interface MarkExpiredJob extends TenantJobData {
+  locationId: string;
+  grantId: string;
+}
+
+/** Aviso de validade (CON-06.2); a Regra 7 garante um por conta, marco e ciclo. */
+export interface ExpiryNoticeJob extends TenantJobData {
+  locationId: string;
+  accountId: string;
+  kind: 'EXPIRY_7D' | 'EXPIRY_1D';
+}
+
+/** Grant `PENDING` vencido sai com as fotos dos candidatos (CON-01.8). */
+export interface PendingGrantCleanupJob extends TenantJobData {
+  locationId: string;
+  grantId: string;
+}
+
+export type SocialAuthJob =
+  AvatarJob | TokenRefreshJob | AccountHealthJob | MarkExpiredJob | ExpiryNoticeJob | PendingGrantCleanupJob;
+
+type JobName =
+  | typeof AVATAR_JOB
+  | typeof TOKEN_REFRESH_JOB
+  | typeof ACCOUNT_HEALTH_JOB
+  | typeof MARK_EXPIRED_JOB
+  | typeof EXPIRY_NOTICE_JOB
+  | typeof PENDING_GRANT_CLEANUP_JOB;
+
+const KEEP_FAILED = { age: 7 * 86_400 };
 
 /** Tentativas por job (tabela "Jobs e eventos" do design). */
-const OPTIONS: Record<typeof AVATAR_JOB | typeof TOKEN_REFRESH_JOB, JobsOptions> = {
+const OPTIONS: Record<JobName, JobsOptions> = {
   [AVATAR_JOB]: {
     attempts: 3,
     backoff: { type: 'exponential', delay: 30_000 },
@@ -42,7 +83,37 @@ const OPTIONS: Record<typeof AVATAR_JOB | typeof TOKEN_REFRESH_JOB, JobsOptions>
     removeOnComplete: true,
     removeOnFail: { age: 7 * 86_400 },
   },
+  [ACCOUNT_HEALTH_JOB]: {
+    attempts: 5,
+    backoff: { type: 'exponential', delay: 5 * 60_000 },
+    removeOnComplete: true,
+    removeOnFail: KEEP_FAILED,
+  },
+  [MARK_EXPIRED_JOB]: {
+    attempts: 5,
+    backoff: { type: 'exponential', delay: 30_000 },
+    removeOnComplete: true,
+    removeOnFail: KEEP_FAILED,
+  },
+  [EXPIRY_NOTICE_JOB]: {
+    attempts: 5,
+    backoff: { type: 'exponential', delay: 30_000 },
+    removeOnComplete: true,
+    removeOnFail: KEEP_FAILED,
+  },
+  [PENDING_GRANT_CLEANUP_JOB]: {
+    attempts: 3,
+    backoff: { type: 'exponential', delay: 30_000 },
+    removeOnComplete: true,
+    removeOnFail: KEEP_FAILED,
+  },
 };
+
+export interface EnqueueOptions {
+  /** Sem `:` (lição do Financeiro). */
+  jobId: string;
+  delay?: number;
+}
 
 @Injectable()
 export class SocialAuthQueue implements OnModuleInit {
@@ -58,22 +129,45 @@ export class SocialAuthQueue implements OnModuleInit {
     return this.enqueue(AVATAR_JOB, data);
   }
 
-  /** `jobId` sem `:` (o varredor da tarefa 11 passa `token-refresh-<grantId>-<bucket>`). */
+  /** `jobId` sem `:` (a varredura passa `token-refresh-<grantId>-<bucket>`). */
   enqueueTokenRefresh(data: TokenRefreshJob, jobId: string): Promise<void> {
-    return this.enqueue(TOKEN_REFRESH_JOB, data, jobId);
+    return this.enqueue(TOKEN_REFRESH_JOB, data, { jobId });
   }
 
-  private async enqueue(name: keyof typeof OPTIONS, data: SocialAuthJob, jobId?: string): Promise<void> {
+  enqueueAccountHealth(data: AccountHealthJob, opts: EnqueueOptions): Promise<void> {
+    return this.enqueue(ACCOUNT_HEALTH_JOB, data, opts);
+  }
+
+  enqueueMarkExpired(data: MarkExpiredJob, opts: EnqueueOptions): Promise<void> {
+    return this.enqueue(MARK_EXPIRED_JOB, data, opts);
+  }
+
+  enqueueExpiryNotice(data: ExpiryNoticeJob, opts: EnqueueOptions): Promise<void> {
+    return this.enqueue(EXPIRY_NOTICE_JOB, data, opts);
+  }
+
+  enqueuePendingGrantCleanup(data: PendingGrantCleanupJob, opts: EnqueueOptions): Promise<void> {
+    return this.enqueue(PENDING_GRANT_CLEANUP_JOB, data, opts);
+  }
+
+  private async enqueue(name: JobName, data: SocialAuthJob, opts?: EnqueueOptions): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error(`timeout ao enfileirar ${name}`)), ENQUEUE_TIMEOUT_MS);
     });
     const queue = {
-      add: (jobName: string, payload: SocialAuthJob, opts?: { jobId?: string }) =>
-        this.queue.add(jobName, payload, { ...OPTIONS[name], ...opts }),
+      add: (jobName: string, payload: SocialAuthJob, jobOpts?: { jobId?: string }) =>
+        this.queue.add(jobName, payload, {
+          ...OPTIONS[name],
+          ...jobOpts,
+          ...(opts?.delay ? { delay: opts.delay } : {}),
+        }),
     };
     try {
-      await Promise.race([enqueueForTenant(queue, name, data, jobId ? { jobId } : undefined), timeout]);
+      await Promise.race([
+        enqueueForTenant(queue, name, data, opts ? { jobId: opts.jobId } : undefined),
+        timeout,
+      ]);
     } finally {
       clearTimeout(timer);
     }

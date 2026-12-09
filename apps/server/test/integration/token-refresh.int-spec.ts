@@ -366,7 +366,9 @@ describe('[CON-05.3] erro de autorização → NEEDS_REAUTH', () => {
 
     // Repetir (job reprocessado, outro worker) não muda, não audita nem avisa de novo.
     expect(await inA1(() => health().markGrantNeedsReauth(grant.id, 'TOKEN_REVOKED'))).toEqual([]);
-    expect(await db.auditLog.count({ where: { action: 'social_account.needs_reauth' } })).toBe(2);
+    expect(
+      await db.auditLog.count({ where: { agencyId: ids.agencyA, action: 'social_account.needs_reauth' } }),
+    ).toBe(2);
     expect(enqueue).toHaveBeenCalledTimes(2);
     await expect(inA1(() => tokens().getCredentials(page.id))).rejects.toBeInstanceOf(AccountNotUsableError);
   });

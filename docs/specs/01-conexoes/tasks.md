@@ -60,7 +60,7 @@
   - Testes: conta não `ACTIVE` → `AccountNotUsableError`; janela de cada provedor; duas renovações concorrentes não perdem o refresh novo; erro temporário mantém o status e o job tenta de novo; erro de autorização marca todas as contas do grant uma vez; um e-mail com motivo e link para MANAGERs e OWNER/ADMIN ativos, mesmo com dois workers; token ausente do payload e do log.
   - _Requisitos: CON-05.1, CON-05.2, CON-05.3, CON-05.4, CON-06.3, CON-06.4, CON-13.1, CON-NF5_
 
-- [ ] 11. Implementar as varreduras do scheduler, a saúde diária e os avisos de vencimento
+- [x] 11. Implementar as varreduras do scheduler, a saúde diária e os avisos de vencimento
   - `modules/scheduling/connections-sweeps.ts` (a cada 10 min e diária às 05:00 de São Paulo); jobs `account-health`, `mark-expired`, `expiry-notice`, `pending-grant-cleanup`.
   - Testes: cada varredura enfileira só o que deve, uma vez por marca, com `locationId`; saúde atualiza nome, foto, `reauth_at` e `last_checked_at`; escopo removido e conta ausente → `NEEDS_REAUTH`; erro temporário não muda nada; `reauth_at` no passado → `TOKEN_EXPIRED`; avisos de 7 e 1 dia uma vez, inclusive após reinício; com ≤ 1 dia só o de 1 dia; rearme depois de voltar a `ACTIVE`; grant pendente vencido apagado com as fotos.
   - _Requisitos: CON-01.8, CON-05.1, CON-05.3, CON-05.5, CON-06.2, CON-06.4, CON-06.5, CON-NF5, CON-NF6_

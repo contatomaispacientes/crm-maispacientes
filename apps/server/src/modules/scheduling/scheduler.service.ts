@@ -9,6 +9,7 @@ import {
 import type Redis from 'ioredis';
 import { REDIS, whenRedisReady } from '../../infra/redis/redis.module';
 import { AssetCleanupService } from './asset-cleanup.service';
+import { ConnectionsSweepsService } from './connections-sweeps';
 import {
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_KEY,
@@ -56,6 +57,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
   constructor(
     @Inject(REDIS) private readonly redis: Redis,
     private readonly cleanup: AssetCleanupService,
+    private readonly sweeps: ConnectionsSweepsService,
   ) {}
 
   get isLeader(): boolean {
@@ -72,6 +74,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     clearTimeout(this.timer);
     await this.current;
     await this.cleanup.idle();
+    await this.sweeps.idle();
     if (!this.leader) return;
     this.leader = false;
     await withTimeout(this.redis.eval(RELEASE, 1, LOCK_KEY, this.instanceId)).catch((error: Error) => {
@@ -124,7 +127,10 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     } else if (!this.leader) {
       this.logger.debug('outra instância tem a trava: em espera');
     }
-    // Em segundo plano: uma limpeza grande não pode atrasar o heartbeat.
-    if (this.leader && !this.stopped) void this.cleanup.runIfDue();
+    // Em segundo plano: uma limpeza ou varredura grande não pode atrasar o heartbeat.
+    if (this.leader && !this.stopped) {
+      void this.cleanup.runIfDue();
+      void this.sweeps.runIfDue();
+    }
   }
 }

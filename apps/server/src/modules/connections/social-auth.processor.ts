@@ -5,10 +5,19 @@ import type { Job } from 'bullmq';
 import { processInTenant } from '../../common/tenant/tenant-jobs';
 import { StorageAdapter } from '../../integrations/storage/storage.adapter';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
-import { AccountNotUsableError, GrantTokensService } from './grant-tokens.service';
+import { AccountNotUsableError, GrantTokensService, refreshDue } from './grant-tokens.service';
+import { ConnectionHealthService } from './health.service';
 import {
+  ACCOUNT_HEALTH_JOB,
   AVATAR_JOB,
+  type AccountHealthJob,
   type AvatarJob,
+  EXPIRY_NOTICE_JOB,
+  type ExpiryNoticeJob,
+  MARK_EXPIRED_JOB,
+  type MarkExpiredJob,
+  PENDING_GRANT_CLEANUP_JOB,
+  type PendingGrantCleanupJob,
   SOCIAL_AUTH_QUEUE,
   type SocialAuthJob,
   TOKEN_REFRESH_JOB,
@@ -16,7 +25,9 @@ import {
   accountAvatarKey,
 } from './social-auth-queue';
 
-/** Consumidor da fila `social-auth` (processo worker): fotos e renovação de acesso. */
+const EXPIRY_KINDS = new Set(['EXPIRY_7D', 'EXPIRY_1D']);
+
+/** Consumidor da fila `social-auth` (processo worker): fotos, renovação, saúde e avisos. */
 @Processor(SOCIAL_AUTH_QUEUE)
 export class SocialAuthProcessor extends WorkerHost {
   private readonly logger = new Logger(SocialAuthProcessor.name);
@@ -25,6 +36,7 @@ export class SocialAuthProcessor extends WorkerHost {
     private readonly prisma: AppPrismaService,
     private readonly storage: StorageAdapter,
     private readonly tokens: GrantTokensService,
+    private readonly health: ConnectionHealthService,
   ) {
     super();
   }
@@ -32,10 +44,51 @@ export class SocialAuthProcessor extends WorkerHost {
   process(job: Job<SocialAuthJob>): Promise<void> {
     return processInTenant(job, async () => {
       if (!job.data.locationId) throw new Error(`job ${job.name} sem sub-conta`);
-      if (job.name === AVATAR_JOB) return this.avatar(job.data as AvatarJob);
-      if (job.name === TOKEN_REFRESH_JOB) return this.tokenRefresh(job.data as TokenRefreshJob);
-      throw new Error(`job de social-auth desconhecido: ${job.name}`);
+      switch (job.name) {
+        case AVATAR_JOB:
+          return this.avatar(job.data as AvatarJob);
+        case TOKEN_REFRESH_JOB:
+          return this.tokenRefresh(job.data as TokenRefreshJob);
+        case ACCOUNT_HEALTH_JOB:
+          return this.accountHealth(job.data as AccountHealthJob);
+        case MARK_EXPIRED_JOB:
+          return this.health.markExpired(UuidSchema.parse((job.data as MarkExpiredJob).grantId));
+        case EXPIRY_NOTICE_JOB: {
+          const { accountId, kind } = job.data as ExpiryNoticeJob;
+          if (!EXPIRY_KINDS.has(kind)) throw new Error('marco de aviso inválido');
+          return this.health.expiryNotice(UuidSchema.parse(accountId), kind);
+        }
+        case PENDING_GRANT_CLEANUP_JOB:
+          return this.health.discardPendingGrant(
+            UuidSchema.parse((job.data as PendingGrantCleanupJob).grantId),
+          );
+        default:
+          throw new Error(`job de social-auth desconhecido: ${job.name}`);
+      }
     });
+  }
+
+  /**
+   * CON-05.5: renova antes, se o grant estiver na janela (o token velho daria falso
+   * `NEEDS_REAUTH`), e verifica. Erro temporário sobe: o job tenta de novo sem mudar o status.
+   */
+  private async accountHealth(data: AccountHealthJob): Promise<void> {
+    const accountId = UuidSchema.parse(data.accountId);
+    const account = await this.prisma.db.socialAccount.findFirst({
+      where: { id: accountId, status: 'ACTIVE' },
+      select: { grant: { select: { id: true, authProvider: true, accessExpiresAt: true } } },
+    });
+    if (!account?.grant) return;
+    const { grant } = account;
+    if (refreshDue(grant.authProvider, grant.accessExpiresAt, new Date())) {
+      try {
+        await this.tokens.refreshGrant(grant.id);
+      } catch (error) {
+        if (error instanceof AccountNotUsableError) return;
+        throw error;
+      }
+    }
+    await this.health.checkAccount(accountId);
   }
 
   /**

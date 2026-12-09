@@ -260,6 +260,7 @@ describe('[CON-01.3] confirmação', () => {
       app.get(AppPrismaService),
       app.get(StorageAdapter),
       {} as never,
+      {} as never,
     );
     await processor.process({
       name: 'avatar',

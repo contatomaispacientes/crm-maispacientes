@@ -1,5 +1,7 @@
 const TIME_ZONE = 'America/Sao_Paulo';
 const CLEANUP_HOUR = 4;
+/** Verificação diária das contas conectadas (design da spec 01, "Jobs e eventos"). */
+const SOCIAL_HEALTH_HOUR = 5;
 
 const formatter = new Intl.DateTimeFormat('en-US', {
   timeZone: TIME_ZONE,
@@ -10,8 +12,14 @@ const formatter = new Intl.DateTimeFormat('en-US', {
   hour: '2-digit',
 });
 
-/** Dia local (`YYYY-MM-DD`) cuja limpeza já pode rodar, ou `null` antes das 04:00 (FND-09.5). */
-export function cleanupDay(now: Date): string | null {
+/** Dia local (`YYYY-MM-DD`) de São Paulo cuja rotina já pode rodar, ou `null` antes de `hour`. */
+export function localDayFrom(now: Date, hour: number): string | null {
   const parts = Object.fromEntries(formatter.formatToParts(now).map((p) => [p.type, p.value]));
-  return Number(parts.hour) >= CLEANUP_HOUR ? `${parts.year}-${parts.month}-${parts.day}` : null;
+  return Number(parts.hour) >= hour ? `${parts.year}-${parts.month}-${parts.day}` : null;
 }
+
+/** Dia da limpeza de uploads, a partir das 04:00 (FND-09.5). */
+export const cleanupDay = (now: Date) => localDayFrom(now, CLEANUP_HOUR);
+
+/** Dia da verificação das contas, a partir das 05:00 (CON-05.5). */
+export const socialHealthDay = (now: Date) => localDayFrom(now, SOCIAL_HEALTH_HOUR);

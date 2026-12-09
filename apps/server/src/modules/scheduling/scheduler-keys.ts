@@ -2,6 +2,10 @@
 export const LOCK_KEY = 'scheduler:lock';
 export const HEARTBEAT_KEY = 'scheduler:heartbeat';
 export const cleanupDoneKey = (day: string) => `scheduler:cleanup:${day}`;
+/** Varredura das conexões a cada 10 min (design da spec 01, "Jobs e eventos"). */
+export const socialSweepKey = (bucket: number) => `scheduler:social-sweep:${bucket}`;
+/** Verificação diária das contas conectadas. */
+export const socialHealthKey = (day: string) => `scheduler:social-health:${day}`;
 
 export const LOCK_TTL_MS = 60_000;
 /** Com a trava: renova e grava o heartbeat (FND-12.3 pede no máximo 30 s). */
