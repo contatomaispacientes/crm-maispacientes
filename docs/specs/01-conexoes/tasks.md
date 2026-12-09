@@ -45,7 +45,7 @@
   - Testes: contas `ACTIVE` criadas; `OAUTH_GRANT_EXPIRED` com relógio falso; grant de outro usuário → 404; id fora dos candidatos → 400; `ACCOUNT_TYPE_NOT_SUPPORTED`; conta de outra sub-conta → 409, com o nome só para quem tem acesso; dois confirms concorrentes → um 409; Instagram pelos dois caminhos = um registro; `DISCONNECTED` reaproveitada na mesma sub-conta e livre para outra; auditoria sem token.
   - _Requisitos: CON-01.2, CON-01.3, CON-01.4, CON-01.8, CON-02.3, CON-02.4, CON-02.5, CON-03.1, CON-03.2, CON-03.3, CON-03.4, CON-04.4, CON-07.3, CON-11.3, CON-11.4, CON-13.1_
 
-- [ ] 8. Implementar a lista de contas e o estado das integrações
+- [x] 8. Implementar a lista de contas e o estado das integrações
   - `accounts.service.ts`: `GET social-accounts` (ordem do design, `validity`, `needsAttention`, `avatarUrl`, quem conectou) e `GET integration-status` sem cache. Casos de isolamento.
   - Testes: três status na lista; `auto` quando `reauth_at` é nulo e dias quando não é; `validity` nula em `DISCONNECTED`; `actionRequired` com `NEEDS_REAUTH` e ≤ 7 dias; mudança de status aparece no pedido seguinte; VIEWER lê; resposta sem nenhum campo de token.
   - _Requisitos: CON-04.1, CON-04.2, CON-04.3, CON-04.4, CON-04.6, CON-12.1, CON-12.2, CON-11.4, CON-11.5_

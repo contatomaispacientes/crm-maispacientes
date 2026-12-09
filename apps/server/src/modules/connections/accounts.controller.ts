@@ -2,6 +2,7 @@ import {
   type GrantCandidates,
   type GrantConfirmInput,
   GrantConfirmSchema,
+  type IntegrationStatus,
   type OAuthStartInput,
   OAuthStartSchema,
   type OAuthStartResult,
@@ -16,6 +17,7 @@ import { CurrentAuth } from '../../common/auth/current-auth.decorator';
 import { Requires } from '../../common/auth/requires.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { RateLimit } from '../../common/throttling/rate-limit.decorator';
+import { AccountsService } from './accounts.service';
 import { OAuthFlowService } from './oauth-flow.service';
 import { SelectionService } from './selection.service';
 
@@ -27,9 +29,24 @@ const actor = (auth: AccessTokenPayload) => ({ userId: auth.sub, agencyRole: aut
 @Controller('locations/:locationId')
 export class AccountsController {
   constructor(
+    private readonly accounts: AccountsService,
     private readonly flow: OAuthFlowService,
     private readonly selection: SelectionService,
   ) {}
+
+  @Requires('SOCIAL_ACCOUNTS_VIEW')
+  @Get('social-accounts')
+  @ApiOperation({ summary: 'Contas da sub-conta, inclusive as desconectadas' })
+  list(@Param('locationId', uuid) locationId: string): Promise<SocialAccountDto[]> {
+    return this.accounts.list(locationId);
+  }
+
+  @Requires('SOCIAL_ACCOUNTS_VIEW')
+  @Get('integration-status')
+  @ApiOperation({ summary: 'Contagem por status e contas que precisam de ação' })
+  integrationStatus(@Param('locationId', uuid) locationId: string): Promise<IntegrationStatus> {
+    return this.accounts.integrationStatus(locationId);
+  }
 
   @Requires('SOCIAL_ACCOUNTS_MANAGE')
   @Get('social-providers')

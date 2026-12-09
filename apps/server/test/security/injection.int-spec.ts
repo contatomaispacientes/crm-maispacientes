@@ -323,6 +323,8 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['get', '/assets'],
   ['post', '/assets/uploads'],
   ['get', '/social-providers'],
+  ['get', '/social-accounts'],
+  ['get', '/integration-status'],
   ['post', '/social-oauth/start'],
 ];
 

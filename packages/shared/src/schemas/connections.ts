@@ -136,3 +136,16 @@ export interface SocialAccountDto {
   validity: { kind: 'auto' } | { kind: 'days'; days: number; expiresAt: string } | null;
   needsAttention: boolean;
 }
+
+/** Estado das integrações da sub-conta (CON-12.1). */
+export interface IntegrationStatus {
+  counts: Record<SocialAccountStatus, number>;
+  actionRequired: Array<{
+    accountId: string;
+    platform: SocialPlatform;
+    name: string;
+    kind: 'NEEDS_REAUTH' | 'EXPIRING';
+    reasonLabel: string;
+    daysLeft?: number;
+  }>;
+}

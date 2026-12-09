@@ -27,6 +27,8 @@ export const ISOLATION_CASES: IsolationCase[] = [
   { method: 'GET', path: '/locations/:locationId/assets' },
   { method: 'GET', path: '/locations/:locationId/assets/:assetId' },
   { method: 'DELETE', path: '/locations/:locationId/assets/:assetId' },
+  { method: 'GET', path: '/locations/:locationId/social-accounts' },
+  { method: 'GET', path: '/locations/:locationId/integration-status' },
   { method: 'GET', path: '/locations/:locationId/social-providers' },
   {
     method: 'POST',
