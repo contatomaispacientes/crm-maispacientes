@@ -1,4 +1,6 @@
 import type {
+  DisconnectPreview,
+  GrantCandidates,
   IntegrationStatus,
   OAuthStartResult,
   ProviderAvailability,
@@ -6,7 +8,7 @@ import type {
   SocialAccountDto,
   SocialAuthProvider,
 } from '@crmsociais/shared';
-import { get, post } from '@/lib/api';
+import { del, get, post } from '@/lib/api';
 
 const enc = encodeURIComponent;
 const base = (locationId: string) => `/locations/${enc(locationId)}`;
@@ -23,6 +25,20 @@ export const connectionsApi = {
     post<OAuthStartResult>(`${base(locationId)}/social-oauth/start`, { provider }),
   reconnect: (locationId: string, accountId: string, input: ReconnectInput) =>
     post<OAuthStartResult>(`${base(locationId)}/social-accounts/${enc(accountId)}/reconnect`, input),
+  candidates: (locationId: string, grantId: string, signal?: AbortSignal) =>
+    get<GrantCandidates>(`${base(locationId)}/social-grants/${enc(grantId)}/candidates`, undefined, signal),
+  confirm: (locationId: string, grantId: string, externalIds: string[]) =>
+    post<SocialAccountDto[]>(`${base(locationId)}/social-grants/${enc(grantId)}/confirm`, { externalIds }),
+  cancelGrant: (locationId: string, grantId: string) =>
+    del(`${base(locationId)}/social-grants/${enc(grantId)}`),
+  disconnectPreview: (locationId: string, accountId: string, signal?: AbortSignal) =>
+    get<DisconnectPreview>(
+      `${base(locationId)}/social-accounts/${enc(accountId)}/disconnect-preview`,
+      undefined,
+      signal,
+    ),
+  disconnect: (locationId: string, accountId: string) =>
+    post<SocialAccountDto>(`${base(locationId)}/social-accounts/${enc(accountId)}/disconnect`),
 };
 
 /** Chaves das consultas; conectar, reconectar e desconectar invalidam as duas. */
@@ -30,4 +46,7 @@ export const connectionsKeys = {
   accounts: (locationId: string) => ['social-accounts', locationId] as const,
   status: (locationId: string) => ['integration-status', locationId] as const,
   providers: (locationId: string) => ['social-providers', locationId] as const,
+  candidates: (locationId: string, grantId: string) => ['grant-candidates', locationId, grantId] as const,
+  disconnectPreview: (locationId: string, accountId: string) =>
+    ['disconnect-preview', locationId, accountId] as const,
 };

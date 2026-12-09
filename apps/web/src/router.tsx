@@ -2,6 +2,8 @@ import { Navigate, type RouteObject } from 'react-router';
 import { RequireAuth, RequirePermission, TOTP_SETUP_PATH } from '@/components/guards';
 import { NotFound } from '@/components/not-found';
 import { AccountsPage } from '@/features/connections/accounts-page';
+import { OAuthReturnPage } from '@/features/connections/oauth-return-page';
+import { SelectAccountsPage } from '@/features/connections/select-accounts-page';
 import { LocationRoute } from '@/features/location/location-context';
 import { AppLayout } from '@/layouts/AppLayout';
 import { DEFAULT_LOCATION_SECTION } from '@/layouts/navigation';
@@ -22,6 +24,8 @@ export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: '/login/2fa', element: <TotpLoginPage /> },
   { path: '/convite', element: <InvitePage /> },
+  // Público: a rede devolve a pessoa aqui; a rota de destino é que exige sessão (spec 01, Front).
+  { path: '/conexao/retorno', element: <OAuthReturnPage /> },
   {
     element: <RequireAuth />,
     children: [
@@ -72,6 +76,14 @@ export const routes: RouteObject[] = [
                 element: (
                   <RequirePermission permission="SOCIAL_ACCOUNTS_VIEW">
                     <AccountsPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'contas/selecionar/:grantId',
+                element: (
+                  <RequirePermission permission="SOCIAL_ACCOUNTS_MANAGE">
+                    <SelectAccountsPage />
                   </RequirePermission>
                 ),
               },

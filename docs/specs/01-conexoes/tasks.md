@@ -83,7 +83,7 @@
   - Testes de componente: três status; "renovação automática" e dias; destaque ≤ 7 dias; ações só para MANAGER; provedor não configurado desabilitado; banner aparece, linka e some; estados vazio, carregando e erro; `axe` e teclado.
   - _Requisitos: CON-01.1, CON-02.2, CON-04.1, CON-04.2, CON-04.3, CON-04.4, CON-04.5, CON-04.6, CON-06.1, CON-06.5, CON-12.1, CON-12.2, CON-NF7_
 
-- [ ] 15. Criar o retorno do OAuth, a seleção, a reconexão e a desconexão
+- [x] 15. Criar o retorno do OAuth, a seleção, a reconexão e a desconexão
   - `/conexao/retorno` e `/l/:locationId/contas/selecionar/:grantId` (grupos, motivos, contador, cancelar, tratamento de 409 e 410); ações "Reconectar" e "Desconectar" com `AlertDialog` e a contagem; invalidação das consultas.
   - Testes de componente: cada código de retorno com a mensagem pt-BR; sem dado de retorno vai para `/`; itens desabilitados com motivo; 409 desmarca e explica; 410 volta à lista; confirmação de desconexão com a contagem e a explicação sobre remover o app na rede; `axe`.
   - _Requisitos: CON-01.2, CON-01.3, CON-01.4, CON-01.5, CON-01.6, CON-01.7, CON-01.8, CON-01.9, CON-02.3, CON-02.4, CON-03.2, CON-03.3, CON-07.1, CON-07.2, CON-08.1, CON-08.2, CON-NF7_

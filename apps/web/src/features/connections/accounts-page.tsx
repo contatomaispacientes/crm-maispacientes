@@ -1,13 +1,18 @@
+import { useState } from 'react';
+import { useLocation } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   ChevronDown,
   CircleCheck,
   CircleOff,
+  Ellipsis,
+  Info,
   Link2,
   Loader,
   Plus,
   RotateCw,
   TriangleAlert,
+  Unlink,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -16,7 +21,7 @@ import {
   type SocialAccountStatus,
   type SocialAuthProvider,
 } from '@crmsociais/shared';
-import { Notice } from '@/components/auth/form-parts';
+import { FormError, Notice } from '@/components/auth/form-parts';
 import { PageHeader } from '@/components/page-header';
 import { EmptyState, QueryStates } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
@@ -33,8 +38,9 @@ import { formatDate } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { connectionsApi, connectionsKeys } from './connections-api';
+import { DisconnectDialog } from './disconnect-dialog';
 import { ACCOUNT_TYPE_LABEL, CONNECT_OPTIONS, validityLabel } from './labels';
-import { leaveForConsent } from './oauth-return';
+import { leaveForConsent, noticeFromState, type ConnectionNotice } from './oauth-return';
 import { PlatformIcon } from './platform-icon';
 
 const STATUS: Record<
@@ -54,6 +60,8 @@ export function AccountsPage() {
   const archived = location?.status === 'ARCHIVED';
   // OWNER/ADMIN atuam como MANAGER; EDITOR e VIEWER só leem (CON-04.5).
   const canManage = can('SOCIAL_ACCOUNTS_MANAGE') && !archived;
+  // Aviso deixado pelo retorno da rede ou pela seleção (CON-01.5 a CON-01.9, CON-07.2).
+  const notice = noticeFromState(useLocation().state);
 
   const query = useQuery({
     queryKey: connectionsKeys.accounts(locationId),
@@ -68,6 +76,12 @@ export function AccountsPage() {
         description="As redes do cliente que a equipe usa para publicar e medir os posts."
         actions={canManage && <ConnectMenu locationId={locationId} />}
       />
+
+      {notice && (
+        <div className="mb-4">
+          <ReturnNotice notice={notice} />
+        </div>
+      )}
 
       {archived && (
         <div className="mb-4">
@@ -189,6 +203,7 @@ function AccountRow({
     onError: (error) => toast.error(agencyErrorMessage(error)),
   });
   const reconnecting = reconnect.isPending || reconnect.isSuccess;
+  const [disconnecting, setDisconnecting] = useState(false);
 
   return (
     <li
@@ -254,8 +269,64 @@ function AccountRow({
             Reconectar
           </Button>
         )}
+        {canManage && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Ações de ${account.name}`}
+                disabled={reconnecting}
+              >
+                <Ellipsis aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {/* CON-07.1, CON-07.3: vale também para a conta desconectada, que volta com o histórico. */}
+              <DropdownMenuItem onSelect={() => reconnect.mutate()}>
+                <RotateCw aria-hidden />
+                Reconectar
+              </DropdownMenuItem>
+              {account.status !== 'DISCONNECTED' && (
+                <DropdownMenuItem onSelect={() => setDisconnecting(true)}>
+                  <Unlink aria-hidden />
+                  Desconectar
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
+      {disconnecting && (
+        <DisconnectDialog account={account} locationId={locationId} onClose={() => setDisconnecting(false)} />
+      )}
     </li>
+  );
+}
+
+function ReturnNotice({ notice }: { notice: ConnectionNotice }) {
+  const body = (
+    <>
+      <span className="block">{notice.message}</span>
+      {notice.detail && <span className="mt-0.5 block text-muted-foreground">{notice.detail}</span>}
+    </>
+  );
+  if (notice.tone === 'error') return <FormError>{body}</FormError>;
+  return (
+    <div
+      role="status"
+      className={cn(
+        'flex gap-2 rounded-md px-3 py-2.5',
+        notice.tone === 'success' ? 'bg-success-soft' : 'bg-secondary',
+      )}
+    >
+      {notice.tone === 'success' ? (
+        <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+      ) : (
+        <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      )}
+      <p className="min-w-0">{body}</p>
+    </div>
   );
 }
 
