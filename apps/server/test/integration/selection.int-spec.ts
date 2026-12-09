@@ -256,7 +256,11 @@ describe('[CON-01.3] confirmação', () => {
     })();
     const fromKey = `locations/${ids.locationA1}/oauth/${grantId}/0`;
     await app.get(StorageAdapter).put(fromKey, PNG, 'image/png');
-    const processor = new SocialAuthProcessor(app.get(AppPrismaService), app.get(StorageAdapter));
+    const processor = new SocialAuthProcessor(
+      app.get(AppPrismaService),
+      app.get(StorageAdapter),
+      {} as never,
+    );
     await processor.process({
       name: 'avatar',
       data: { agencyId: ids.agencyA, locationId: ids.locationA1, accountId: account!.id, fromKey },

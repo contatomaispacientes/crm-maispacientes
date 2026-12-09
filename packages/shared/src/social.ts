@@ -40,6 +40,14 @@ export type SocialReauthReason = (typeof SOCIAL_REAUTH_REASONS)[number];
 export const SOCIAL_NOTICE_KINDS = ['EXPIRY_7D', 'EXPIRY_1D', 'NEEDS_REAUTH'] as const;
 export type SocialNoticeKind = (typeof SOCIAL_NOTICE_KINDS)[number];
 
+/** Nome da rede na interface e nos e-mails. */
+export const PLATFORM_LABELS: Record<SocialPlatform, string> = {
+  FACEBOOK: 'Facebook',
+  INSTAGRAM: 'Instagram',
+  TIKTOK: 'TikTok',
+  YOUTUBE: 'YouTube',
+};
+
 export const PROVIDER_PLATFORMS = {
   META_FACEBOOK: ['FACEBOOK', 'INSTAGRAM'],
   META_INSTAGRAM: ['INSTAGRAM'],

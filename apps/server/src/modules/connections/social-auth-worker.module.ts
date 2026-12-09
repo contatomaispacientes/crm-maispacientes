@@ -1,12 +1,33 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { SecretCipher } from '../../common/security/secret-cipher';
+import { SocialModule } from '../../integrations/social/social.module';
 import { StorageModule } from '../../integrations/storage/storage.module';
+import { AuditService } from '../audit/audit.service';
+import { MAIL_QUEUE, MailQueue } from '../users/mail-queue';
+import { GrantTokensService } from './grant-tokens.service';
+import { ConnectionHealthService } from './health.service';
 import { SOCIAL_AUTH_QUEUE } from './social-auth-queue';
 import { SocialAuthProcessor } from './social-auth.processor';
 
-/** O que o processo worker faz pelas conexões: copiar fotos de contas (as demais filas vêm nas tarefas 10 e 11). */
+/**
+ * O que o processo worker faz pelas conexões: fotos, renovação de acesso, `NEEDS_REAUTH` e
+ * avisos. Exporta `GrantTokensService`, a porta dos tokens para as specs 02 e 04.
+ */
 @Module({
-  imports: [StorageModule, BullModule.registerQueue({ name: SOCIAL_AUTH_QUEUE })],
-  providers: [SocialAuthProcessor],
+  imports: [
+    SocialModule,
+    StorageModule,
+    BullModule.registerQueue({ name: SOCIAL_AUTH_QUEUE }, { name: MAIL_QUEUE }),
+  ],
+  providers: [
+    SocialAuthProcessor,
+    GrantTokensService,
+    ConnectionHealthService,
+    MailQueue,
+    SecretCipher,
+    AuditService,
+  ],
+  exports: [GrantTokensService],
 })
 export class SocialAuthWorkerModule {}

@@ -1,12 +1,14 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { MailModule } from '../../integrations/mail/mail.module';
+import { ConnectionNoticeMailer } from '../connections/connection-notice.mailer';
 import { MAIL_QUEUE } from './mail-queue';
 import { MailProcessor } from './mail.processor';
+import { RecipientsService } from './recipients.service';
 
-/** O que o processo worker faz pelos usuários: enviar os e-mails de convite. */
+/** O que o processo worker faz pelos usuários: e-mails de convite e avisos de conta (CON-06). */
 @Module({
   imports: [MailModule, BullModule.registerQueue({ name: MAIL_QUEUE })],
-  providers: [MailProcessor],
+  providers: [MailProcessor, RecipientsService, ConnectionNoticeMailer],
 })
 export class UsersWorkerModule {}

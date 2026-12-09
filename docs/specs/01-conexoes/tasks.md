@@ -55,7 +55,7 @@
   - Testes: mesma conta → `ACTIVE` no mesmo registro e `notice_cycle` +1; outro login → `RECONNECT_ACCOUNT_MISMATCH` sem mudança; desconectar apaga tokens e claim, mantém o registro e apaga o grant só no último vínculo; falha de revogação não impede; desconectar duas vezes é idempotente; contagem do preview vem da interface.
   - _Requisitos: CON-07.1, CON-07.2, CON-07.3, CON-08.1, CON-08.2, CON-08.3, CON-08.4, CON-08.5, CON-11.4, CON-13.1_
 
-- [ ] 10. Implementar o token para uso, a renovação, o `NEEDS_REAUTH` e o aviso de reconexão
+- [x] 10. Implementar o token para uso, a renovação, o `NEEDS_REAUTH` e o aviso de reconexão
   - `grant-tokens.service.ts` (`getCredentials`, janelas por provedor, trava no Redis); job `token-refresh`; transição para `NEEDS_REAUTH` (Regra 6) com auditoria de sistema; `social_account_notices` (Regra 7); `RecipientsService` no módulo `users`; job `mail/connection-notice`.
   - Testes: conta não `ACTIVE` → `AccountNotUsableError`; janela de cada provedor; duas renovações concorrentes não perdem o refresh novo; erro temporário mantém o status e o job tenta de novo; erro de autorização marca todas as contas do grant uma vez; um e-mail com motivo e link para MANAGERs e OWNER/ADMIN ativos, mesmo com dois workers; token ausente do payload e do log.
   - _Requisitos: CON-05.1, CON-05.2, CON-05.3, CON-05.4, CON-06.3, CON-06.4, CON-13.1, CON-NF5_

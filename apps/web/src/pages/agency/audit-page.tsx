@@ -40,6 +40,7 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'social_account.connected': 'Conta social conectada',
   'social_account.reconnected': 'Conta social reconectada',
   'social_account.disconnected': 'Conta social desconectada',
+  'social_account.needs_reauth': 'Conta social precisa reconectar',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 
