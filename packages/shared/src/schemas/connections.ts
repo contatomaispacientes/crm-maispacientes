@@ -40,6 +40,11 @@ export const ReconnectSchema = z.strictObject({
 });
 export type ReconnectInput = z.infer<typeof ReconnectSchema>;
 
+/** Confirmação antes de desconectar (CON-08.1). */
+export interface DisconnectPreview {
+  scheduledPostsCount: number;
+}
+
 export const GrantConfirmSchema = z.strictObject({ externalIds });
 export type GrantConfirmInput = z.infer<typeof GrantConfirmSchema>;
 

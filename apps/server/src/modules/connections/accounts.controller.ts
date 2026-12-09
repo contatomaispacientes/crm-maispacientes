@@ -1,4 +1,5 @@
 import {
+  type DisconnectPreview,
   type GrantCandidates,
   type GrantConfirmInput,
   GrantConfirmSchema,
@@ -7,6 +8,8 @@ import {
   OAuthStartSchema,
   type OAuthStartResult,
   type ProviderAvailability,
+  type ReconnectInput,
+  ReconnectSchema,
   type SocialAccountDto,
   UuidSchema,
 } from '@crmsociais/shared';
@@ -66,6 +69,41 @@ export class AccountsController {
     @Body(new ZodValidationPipe(OAuthStartSchema)) body: OAuthStartInput,
   ): Promise<OAuthStartResult> {
     return this.flow.start(locationId, auth.sub, body.provider);
+  }
+
+  @Requires('SOCIAL_ACCOUNTS_MANAGE')
+  @RateLimit('oauth')
+  @Post('social-accounts/:accountId/reconnect')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reconectar uma conta: devolve a URL de consentimento da rede' })
+  reconnect(
+    @CurrentAuth() auth: AccessTokenPayload,
+    @Param('locationId', uuid) locationId: string,
+    @Param('accountId', uuid) accountId: string,
+    @Body(new ZodValidationPipe(ReconnectSchema)) body: ReconnectInput,
+  ): Promise<OAuthStartResult> {
+    return this.flow.reconnect(locationId, auth.sub, accountId, body.provider);
+  }
+
+  @Requires('SOCIAL_ACCOUNTS_MANAGE')
+  @Get('social-accounts/:accountId/disconnect-preview')
+  @ApiOperation({ summary: 'Quantos posts agendados ficarão retidos se a conta for desconectada' })
+  disconnectPreview(
+    @Param('locationId', uuid) locationId: string,
+    @Param('accountId', uuid) accountId: string,
+  ): Promise<DisconnectPreview> {
+    return this.accounts.disconnectPreview(locationId, accountId);
+  }
+
+  @Requires('SOCIAL_ACCOUNTS_MANAGE')
+  @Post('social-accounts/:accountId/disconnect')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Desconectar a conta, mantendo posts e métricas' })
+  disconnect(
+    @Param('locationId', uuid) locationId: string,
+    @Param('accountId', uuid) accountId: string,
+  ): Promise<SocialAccountDto> {
+    return this.accounts.disconnect(locationId, accountId);
   }
 
   @Requires('SOCIAL_ACCOUNTS_MANAGE')

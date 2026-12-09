@@ -20,7 +20,8 @@ import { SocialAuthQueue, accountAvatarKey } from './social-auth-queue';
 
 export interface SelectionActor {
   userId: string;
-  agencyRole: AgencyRole;
+  /** Sem papel (retorno da reconexão), o nome de outra sub-conta nunca aparece. */
+  agencyRole?: AgencyRole;
 }
 
 /** Grant lido sob bloqueio, com o que a confirmação usa. */
@@ -125,9 +126,35 @@ export class SelectionService {
     grantId: string,
     externalIds: string[],
   ): Promise<SocialAccountDto[]> {
-    const outcome = await this.prisma.tenantTransaction((tx) =>
-      this.confirmInTx(tx, locationId, actor, grantId, externalIds),
-    );
+    return this.dtos(await this.apply(locationId, actor, grantId, externalIds));
+  }
+
+  /**
+   * Reconexão (Regra 2, passo 7): grava o grant pendente e roda a Regra 3 na mesma transação,
+   * sem tela de seleção. Uma falha não deixa nada gravado. Devolve o id da conta.
+   */
+  async reconnect(
+    locationId: string,
+    actor: SelectionActor,
+    grantId: string,
+    externalId: string,
+    savePending: (tx: TenantTx) => Promise<void>,
+  ): Promise<string> {
+    const [accountId] = await this.apply(locationId, actor, grantId, [externalId], savePending);
+    return accountId!;
+  }
+
+  private async apply(
+    locationId: string,
+    actor: SelectionActor,
+    grantId: string,
+    externalIds: string[],
+    before?: (tx: TenantTx) => Promise<void>,
+  ): Promise<string[]> {
+    const outcome = await this.prisma.tenantTransaction(async (tx) => {
+      await before?.(tx);
+      return this.confirmInTx(tx, locationId, actor, grantId, externalIds);
+    });
     if (outcome.kind === 'expired') {
       await this.discard(outcome.grant);
       throw this.grantExpired();
@@ -136,7 +163,7 @@ export class SelectionService {
     await this.copyPictures(locationId, chosen, accountIds);
     // As fotos que ninguém escolheu não servem mais.
     await this.deletePictures(pending.filter((c) => !externalIds.includes(c.externalId)));
-    return this.dtos(accountIds);
+    return accountIds;
   }
 
   private async confirmInTx(
@@ -362,7 +389,7 @@ export class SelectionService {
   ): Promise<Map<string, string>> {
     const ids = [...new Set(locationIds)];
     const names = new Map<string, string>();
-    if (ids.length === 0) return names;
+    if (ids.length === 0 || !actor.agencyRole) return names;
     const client = tx ?? this.prisma.db;
     const allowed =
       actor.agencyRole === 'MEMBER'

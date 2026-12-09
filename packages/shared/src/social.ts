@@ -104,6 +104,7 @@ export const OAUTH_RETURN_ERRORS = [
   'NO_ELIGIBLE_ACCOUNTS',
   'RECONNECT_ACCOUNT_MISMATCH',
   'PLATFORM_UNAVAILABLE',
+  'ACCOUNT_ALREADY_CONNECTED',
 ] as const;
 export type OAuthReturnError = (typeof OAUTH_RETURN_ERRORS)[number];
 
@@ -114,6 +115,7 @@ export const OAUTH_ERROR_MESSAGES: Record<OAuthReturnError, string> = {
   NO_ELIGIBLE_ACCOUNTS: 'Nenhuma conta que possa ser conectada foi encontrada.',
   RECONNECT_ACCOUNT_MISMATCH: 'Este login não tem acesso à conta que você queria reconectar.',
   PLATFORM_UNAVAILABLE: 'A rede não respondeu. Tente de novo em alguns minutos.',
+  ACCOUNT_ALREADY_CONNECTED: 'Esta conta já está conectada em outra sub-conta.',
 };
 
 /** Validade a partir da qual a conta ganha destaque e aviso (CON-04.3, CON-06.1, CON-06.2). */

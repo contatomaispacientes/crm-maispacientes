@@ -10,7 +10,7 @@ import {
   OAuthCallbackQuerySchema,
   z,
 } from '@crmsociais/shared';
-import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { DEFAULT_ERRORS, DomainException } from '../../common/filters/domain-exception.filter';
 import { captureServerError } from '../../common/observability/sentry';
@@ -28,10 +28,11 @@ import {
   ProviderTemporaryError,
 } from '../../integrations/social/social-provider';
 import { StorageAdapter } from '../../integrations/storage/storage.adapter';
-import { AppPrismaService } from '../../prisma/app-prisma.service';
+import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { providerNotConfigured } from './connections.errors';
 import { missingScopes, newFlowId, pkcePair, readState, signState } from './oauth-state';
 import { type PendingCandidate, pendingPicturePrefix, sealCandidates } from './pending-candidates';
+import { SelectionService } from './selection.service';
 
 /** CON-11.1: o fluxo vale no máximo 15 min. */
 export const FLOW_TTL_MS = 15 * 60_000;
@@ -50,7 +51,9 @@ const FlowSchema = z.strictObject({
     z.strictObject({ kind: z.literal('invite'), inviteId: z.uuid() }),
   ]),
   provider: z.enum(SOCIAL_AUTH_PROVIDERS),
-  mode: z.literal('connect'),
+  mode: z.enum(['connect', 'reconnect']),
+  /** Só no modo `reconnect`: a conta que a pessoa quer reconectar (CON-07). */
+  accountId: z.uuid().optional(),
   codeVerifier: z.string().optional(),
 });
 type Flow = z.infer<typeof FlowSchema>;
@@ -104,6 +107,7 @@ export class OAuthFlowService {
     private readonly providers: SocialProviderRegistry,
     private readonly storage: StorageAdapter,
     private readonly cipher: SecretCipher,
+    private readonly selection: SelectionService,
     @Inject(REDIS) private readonly redis: Redis,
     @Inject(ENV) private readonly env: Env,
   ) {}
@@ -118,6 +122,48 @@ export class OAuthFlowService {
 
   /** CON-01.1, CON-11.1: grava o fluxo (15 min) e devolve a URL de consentimento. */
   async start(locationId: string, userId: string, provider: SocialAuthProvider): Promise<OAuthStartResult> {
+    return this.begin({ locationId, userId, provider, mode: 'connect' });
+  }
+
+  /**
+   * CON-07.1–07.3: reconectar uma conta da sub-conta. O caminho é o da última conexão; só o
+   * Instagram pode trocar entre o Facebook e o Unified Login. Conta de outra sub-conta → 404.
+   */
+  async reconnect(
+    locationId: string,
+    userId: string,
+    accountId: string,
+    provider?: SocialAuthProvider,
+  ): Promise<OAuthStartResult> {
+    const account = await this.prisma.db.socialAccount.findFirst({
+      where: { id: accountId, locationId },
+      select: { platform: true, authProvider: true },
+    });
+    if (!account) throw new NotFoundException();
+    if (provider && account.platform !== 'INSTAGRAM') {
+      throw new DomainException(
+        'VALIDATION_ERROR',
+        'Só o Instagram escolhe o caminho da reconexão',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    return this.begin({
+      locationId,
+      userId,
+      provider: provider ?? account.authProvider,
+      mode: 'reconnect',
+      accountId,
+    });
+  }
+
+  private async begin(input: {
+    locationId: string;
+    userId: string;
+    provider: SocialAuthProvider;
+    mode: Flow['mode'];
+    accountId?: string;
+  }): Promise<OAuthStartResult> {
+    const { locationId, userId, provider, mode, accountId } = input;
     if (!this.providers.isConfigured(provider)) throw providerNotConfigured();
     const adapter = this.providers.get(provider);
     const flowId = newFlowId();
@@ -127,7 +173,8 @@ export class OAuthFlowService {
       locationId,
       actor: { kind: 'user', userId },
       provider,
-      mode: 'connect',
+      mode,
+      ...(accountId && { accountId }),
       ...(pkce && { codeVerifier: pkce.verifier }),
     };
     try {
@@ -161,7 +208,7 @@ export class OAuthFlowService {
       provider = flow.provider;
       const { code, error } = OAuthCallbackQuerySchema.parse(rawQuery);
       if (error || !code) throw new CallbackExit('OAUTH_DENIED');
-      const grantId = await runInTenant(
+      const result = await runInTenant(
         {
           agencyId: flow.agencyId,
           locationId: flow.locationId,
@@ -169,7 +216,8 @@ export class OAuthFlowService {
         },
         () => this.connect(flow, code, clock),
       );
-      return this.returnUrl({ grant: grantId });
+      if ('reconectada' in result) outcome = 'reconnected';
+      return this.returnUrl(result);
     } catch (error) {
       const exit = this.toExit(error);
       outcome = exit.code;
@@ -191,7 +239,11 @@ export class OAuthFlowService {
     return flow;
   }
 
-  private async connect(flow: Flow, code: string, clock: Stopwatch): Promise<string> {
+  private async connect(
+    flow: Flow,
+    code: string,
+    clock: Stopwatch,
+  ): Promise<{ grant: string } | { reconectada: string }> {
     const adapter = this.providers.get(flow.provider);
     const grant = await clock.platform(() =>
       adapter.exchangeCode({
@@ -212,6 +264,9 @@ export class OAuthFlowService {
       throw new CallbackExit('NO_ELIGIBLE_ACCOUNTS', { rede: flow.provider });
     }
 
+    if (flow.mode === 'reconnect')
+      return { reconectada: await this.reconnectAccount(flow, grant, candidates, clock) };
+
     const grantId = randomUUID();
     const pictures = await clock.platform(() => this.copyPictures(flow.locationId, grantId, candidates));
     try {
@@ -220,7 +275,47 @@ export class OAuthFlowService {
       await this.discardPictures(pictures);
       throw error;
     }
-    return grantId;
+    return { grant: grantId };
+  }
+
+  /**
+   * Regra 2, passo 7 (CON-07): o login tem de enxergar a conta; então roda a Regra 3 só com ela.
+   * Outro login → `RECONNECT_ACCOUNT_MISMATCH`, e a conta fica como estava (CON-07.2).
+   */
+  private async reconnectAccount(
+    flow: Flow,
+    grant: ProviderGrant,
+    candidates: AccountCandidate[],
+    clock: Stopwatch,
+  ): Promise<string> {
+    const account = await this.prisma.db.socialAccount.findFirst({
+      where: { id: flow.accountId, locationId: flow.locationId },
+      select: { platform: true, externalId: true },
+    });
+    const match = account
+      ? candidates.find((c) => c.platform === account.platform && c.externalId === account.externalId)
+      : undefined;
+    if (!match || flow.actor.kind !== 'user') throw new CallbackExit('RECONNECT_ACCOUNT_MISMATCH');
+    if (match.ineligibleReason !== null)
+      throw new CallbackExit('NO_ELIGIBLE_ACCOUNTS', { rede: flow.provider });
+
+    const grantId = randomUUID();
+    const pictures = await clock.platform(() => this.copyPictures(flow.locationId, grantId, [match]));
+    try {
+      return await this.selection.reconnect(
+        flow.locationId,
+        { userId: flow.actor.userId },
+        grantId,
+        match.externalId,
+        (tx) => this.savePendingGrant(flow, grantId, grant, [match], pictures, tx),
+      );
+    } catch (error) {
+      await this.discardPictures(pictures);
+      if (error instanceof DomainException && error.code === 'ACCOUNT_ALREADY_CONNECTED') {
+        throw new CallbackExit('ACCOUNT_ALREADY_CONNECTED');
+      }
+      throw error;
+    }
   }
 
   /** CON-01.2: grant `PENDING` com tokens e candidatos cifrados, válido por 30 min. */
@@ -230,6 +325,7 @@ export class OAuthFlowService {
     grant: ProviderGrant,
     candidates: AccountCandidate[],
     pictures: (string | null)[],
+    tx?: TenantTx,
   ): Promise<void> {
     const pending: PendingCandidate[] = candidates.map((candidate, index) => ({
       platform: candidate.platform,
@@ -241,7 +337,7 @@ export class OAuthFlowService {
       accessToken: candidate.accessToken,
       ineligibleReason: candidate.ineligibleReason,
     }));
-    await this.prisma.db.socialGrant.create({
+    await (tx ?? this.prisma.db).socialGrant.create({
       data: {
         id: grantId,
         locationId: flow.locationId,

@@ -39,6 +39,7 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'asset.deleted': 'Mídia excluída',
   'social_account.connected': 'Conta social conectada',
   'social_account.reconnected': 'Conta social reconectada',
+  'social_account.disconnected': 'Conta social desconectada',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 

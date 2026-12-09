@@ -52,6 +52,7 @@ const snapshot = async (locationId: string) => ({
   members: await db.locationUser.findMany({ where: { locationId }, orderBy: { userId: 'asc' } }),
   assets: await db.asset.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   socialGrants: await db.socialGrant.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
+  socialAccounts: await db.socialAccount.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   oauthFlows: await redis.keys('oauth:flow:*'),
 });
 
@@ -117,7 +118,13 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
         [ids.locationB1, userOfB1, ids.assetB1],
       ] as const) {
         const before = await snapshot(locationId);
-        const url = fill(testCase.path, { locationId, userId, assetId, grantId: randomUUID() });
+        const url = fill(testCase.path, {
+          locationId,
+          userId,
+          assetId,
+          grantId: randomUUID(),
+          accountId: randomUUID(),
+        });
         const res = await send(testCase, url, actors['MANAGER de A1']!);
         expect(res.status, url).toBe(404);
         expect(res.body.error.code).toBe('LOCATION_NOT_FOUND');
@@ -132,6 +139,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
         userId: userOfB1,
         assetId: ids.assetB1,
         grantId: randomUUID(),
+        accountId: randomUUID(),
       });
       const res = await send(testCase, url, actors['OWNER da agência A']!);
       expect(res.status).toBe(404);

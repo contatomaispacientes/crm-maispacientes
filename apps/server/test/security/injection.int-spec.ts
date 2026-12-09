@@ -305,6 +305,16 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
     path: (bad: string) => `/locations/${ids.locationA1}/social-grants/${bad}${suffix}`,
     body: verb === 'POST' ? { externalIds: ['fake-facebook'] } : undefined,
   })),
+  ...[
+    ['POST', '/reconnect'],
+    ['GET', '/disconnect-preview'],
+    ['POST', '/disconnect'],
+  ].map(([verb, suffix]) => ({
+    route: `${verb} /locations/:locationId/social-accounts/:accountId${suffix}`,
+    method: verb!.toLowerCase() as Method,
+    path: (bad: string) => `/locations/${ids.locationA1}/social-accounts/${bad}${suffix}`,
+    body: suffix === '/reconnect' ? {} : undefined,
+  })),
   { route: 'PATCH /users/:id', method: 'patch', path: (bad) => `/users/${bad}`, body: { name: 'Nome' } },
   ...['resend-invite', 'deactivate', 'activate', 'reset-totp'].map((action) => ({
     route: `POST /users/:id/${action}`,
@@ -471,6 +481,12 @@ const BODIES: Record<string, BodyCase> = {
     method: 'post',
     path: () => `/locations/${ids.locationA1}/social-oauth/start`,
     valid: () => ({ provider: 'META_FACEBOOK' }),
+    strict: ['provider'],
+  },
+  'POST /locations/:locationId/social-accounts/:accountId/reconnect': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/social-accounts/${randomUUID()}/reconnect`,
+    valid: () => ({ provider: 'META_INSTAGRAM' }),
     strict: ['provider'],
   },
   'POST /locations/:locationId/social-grants/:grantId/confirm': {

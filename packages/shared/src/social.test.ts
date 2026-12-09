@@ -81,6 +81,7 @@ describe('[CON-01.1] provedores e escopos', () => {
     expect(Object.keys(REAUTH_REASON_LABELS).sort()).toEqual([...SOCIAL_REAUTH_REASONS].sort());
     expect(Object.keys(OAUTH_ERROR_MESSAGES).sort()).toEqual([...OAUTH_RETURN_ERRORS].sort());
     expect([...OAUTH_RETURN_ERRORS].sort()).toEqual([
+      'ACCOUNT_ALREADY_CONNECTED',
       'NO_ELIGIBLE_ACCOUNTS',
       'OAUTH_DENIED',
       'OAUTH_SCOPES_MISSING',

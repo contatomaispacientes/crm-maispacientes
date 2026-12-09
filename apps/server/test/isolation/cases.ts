@@ -42,4 +42,7 @@ export const ISOLATION_CASES: IsolationCase[] = [
     body: { externalIds: ['fake-facebook'] },
   },
   { method: 'DELETE', path: '/locations/:locationId/social-grants/:grantId' },
+  { method: 'POST', path: '/locations/:locationId/social-accounts/:accountId/reconnect', body: {} },
+  { method: 'GET', path: '/locations/:locationId/social-accounts/:accountId/disconnect-preview' },
+  { method: 'POST', path: '/locations/:locationId/social-accounts/:accountId/disconnect' },
 ];

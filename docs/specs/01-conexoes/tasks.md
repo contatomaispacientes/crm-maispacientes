@@ -50,7 +50,7 @@
   - Testes: três status na lista; `auto` quando `reauth_at` é nulo e dias quando não é; `validity` nula em `DISCONNECTED`; `actionRequired` com `NEEDS_REAUTH` e ≤ 7 dias; mudança de status aparece no pedido seguinte; VIEWER lê; resposta sem nenhum campo de token.
   - _Requisitos: CON-04.1, CON-04.2, CON-04.3, CON-04.4, CON-04.6, CON-12.1, CON-12.2, CON-11.4, CON-11.5_
 
-- [ ] 9. Implementar a reconexão e a desconexão
+- [x] 9. Implementar a reconexão e a desconexão
   - `POST .../reconnect` e modo `reconnect` do callback; `disconnect-preview` com `ScheduledPostsCounter` (padrão 0); `disconnect` (Regra 8), revogação só quando o provedor permite, auditoria com `platformRevoke`. Casos de isolamento.
   - Testes: mesma conta → `ACTIVE` no mesmo registro e `notice_cycle` +1; outro login → `RECONNECT_ACCOUNT_MISMATCH` sem mudança; desconectar apaga tokens e claim, mantém o registro e apaga o grant só no último vínculo; falha de revogação não impede; desconectar duas vezes é idempotente; contagem do preview vem da interface.
   - _Requisitos: CON-07.1, CON-07.2, CON-07.3, CON-08.1, CON-08.2, CON-08.3, CON-08.4, CON-08.5, CON-11.4, CON-13.1_
