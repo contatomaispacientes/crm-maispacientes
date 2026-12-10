@@ -10,7 +10,7 @@
   - Testes: schemas rejeitam chave desconhecida e aceitam a união de opções; `ScheduleInput` com `at` e com `now`; `validateTarget` em cada linha da tabela (legenda no limite e acima nas três contagens, hashtags, menções, quantidade e tipo de mídia, JPEG no Instagram, tamanho, duração, proporção, título e privacidade obrigatórios, `FORMAT_NOT_SUPPORTED` para Stories e foto no TikTok, medida nula pulada); `aggregatePostStatus` em todas as combinações da regra; `can()` nas células novas; `posts_write` estoura no valor certo.
   - _Requisitos: AGE-01.5, AGE-02.1, AGE-02.3, AGE-03.5, AGE-NF7_
 
-- [ ] 2. Criar as tabelas do motor com RLS e o gatilho de agregação
+- [x] 2. Criar as tabelas do motor com RLS e o gatilho de agregação
   - `schema.prisma` e migration `<timestamp>_motor` com os cinco enums, `posts`, `post_media`, `post_targets` (colunas e índices parciais de `data-model.md`), único (`id`, `location_id`) em `assets` e `posts`, FKs compostas, `ENABLE` + `FORCE` e políticas de tenant, gatilho `post_targets_refresh_post`, grants de `crm_app` e leitura por coluna para `crm_system`.
   - Testes: `rls-coverage` com as três tabelas; contexto A não lê nem insere em B; FK composta recusa destino com conta ou mídia de outra sub-conta mesmo sem RLS; gatilho produz o mesmo status e `scheduled_at` que `aggregatePostStatus` em todas as combinações (inserir, mudar status, mudar horário, apagar destino); `crm_system` lê as colunas permitidas e não lê `caption`, `options` nem `publish_state_enc`.
   - _Requisitos: AGE-01.2, AGE-01.3, AGE-01.5, AGE-NF7_

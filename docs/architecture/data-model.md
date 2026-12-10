@@ -233,7 +233,7 @@ Referências entre as tabelas compostas com `location_id` (ADR-018), com único 
 | post_id | uuid | FK composta (`post_id`, `location_id`) → posts, cascata |
 | location_id | uuid | |
 | asset_id | uuid | FK composta (`asset_id`, `location_id`) → assets (`id`, `location_id`), `ON DELETE CASCADE` (o service recusa apagar asset em uso: `ASSET_IN_USE`) |
-| position | int | 0 a 9 |
+| position | int | 0 a 9 (CHECK) · Índice (`asset_id`) para a FK em cascata e a recusa `ASSET_IN_USE` |
 
 `assets` ganha único (`id`, `location_id`) como alvo da FK; `width`, `height` e `duration_ms` passam a ser preenchidos pela medição (ADR-021).
 
@@ -265,7 +265,9 @@ Referências entre as tabelas compostas com `location_id` (ADR-018), com único 
 | hold_reason | `post_hold_reason` nulo | Em `ON_HOLD` |
 | created_at, updated_at | timestamptz | Único (`post_id`, `account_id`); índices parciais: `run_at` onde `status = 'SCHEDULED'`, `next_attempt_at` onde `RETRYING`, `lease_until` onde `PUBLISHING`, `queued_at` onde `QUEUED`; (`account_id`, `status`) |
 
-Gatilho `post_targets_refresh_post` (`AFTER INSERT OR UPDATE OF status, run_at OR DELETE`, por linha): recalcula `posts.status` e `posts.scheduled_at` pela regra do design da spec 02.
+Gatilho `post_targets_refresh_post` (`AFTER INSERT OR UPDATE OF status, run_at OR DELETE`, por linha): trava a linha do post (`FOR UPDATE`) e recalcula `posts.status` e `posts.scheduled_at` pela regra do design da spec 02; roda com os privilégios de quem mudou o destino, sob RLS. A trava serializa destinos do mesmo post mudados em paralelo: quem mexe em post e destinos na mesma transação trava o post primeiro.
+
+CHECKs: `char_length(posts.caption) <= 65000`, `posts.version >= 1`, `post_targets.attempt >= 0`, `post_targets.auto_retries` entre 0 e 5.
 
 Roles: `crm_app` com DML nas três; `crm_system` lê só `post_targets` (`id`, `location_id`, `account_id`, `platform`, `status`, `run_at`, `next_attempt_at`, `queued_at`, `lease_until`, `prepared_version`) e `posts` (`id`, `version`).
 
@@ -278,3 +280,4 @@ Roles: `crm_app` com DML nas três; `crm_system` lê só `post_targets` (`id`, `
 | 07/12/2026 | Spec 01 (design aprovado em 07/12/2026): `social_grants`, `social_accounts`, `social_account_claims` (classe Agência, unicidade da conta externa na agência), `social_connect_invites`, `social_account_notices` e sete enums. A migration entra na tarefa de schema da spec 01, depois da aprovação. |
 | 08/12/2026 | Spec 01, tarefa 2 (migration `20261208000000_conexoes`), aprovado pelo usuário: referências entre as tabelas de conexões compostas com `location_id`; `crm_system` também lê `social_grants.auth_provider` (a janela de renovação depende do provedor); `CHECK` de pelo menos uma rede no convite. |
 | 09/12/2026 | Spec 02 (design em revisão): `posts`, `post_media`, `post_targets`, cinco enums e o gatilho `post_targets_refresh_post`; único (`id`, `location_id`) em `assets`; medidas de `assets` preenchidas pela medição (ADR-021). A migration entra na tarefa de schema da spec 02, depois da aprovação. |
+| 10/12/2026 | Spec 02, tarefa 2 (migration `20261210000000_motor`): índice em `post_media.asset_id`; CHECKs de legenda, versão, tentativas e posição; o gatilho trava a linha do post antes de agregar (destinos do mesmo post em transações concorrentes). |

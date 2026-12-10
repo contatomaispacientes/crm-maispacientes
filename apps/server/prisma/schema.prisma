@@ -52,6 +52,9 @@ model Location {
   socialClaims   SocialAccountClaim[]
   connectInvites SocialConnectInvite[]
 
+  posts       Post[]
+  postTargets PostTarget[]
+
   // Alvo da FK composta de location_users: garante que o vínculo é da mesma agência.
   @@unique([id, agencyId])
   @@index([agencyId, status])
@@ -100,6 +103,9 @@ model User {
   socialAccountsConnected SocialAccount[]
   connectInvitesCreated   SocialConnectInvite[] @relation("ConnectInviteCreatedBy")
   connectInvitesRevoked   SocialConnectInvite[] @relation("ConnectInviteRevokedBy")
+
+  postsCreated Post[] @relation("PostCreatedBy")
+  postsUpdated Post[] @relation("PostUpdatedBy")
 
   @@index([agencyId])
   @@map("users")
@@ -213,9 +219,12 @@ model Asset {
   createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz
 
-  location Location @relation(fields: [locationId], references: [id])
-  creator  User     @relation(fields: [createdBy], references: [id])
+  location Location    @relation(fields: [locationId], references: [id])
+  creator  User        @relation(fields: [createdBy], references: [id])
+  usedIn   PostMedia[]
 
+  // Alvo da FK composta de post_media (spec 02).
+  @@unique([id, locationId])
   @@index([locationId, createdAt(sort: Desc)])
   @@index([status, createdAt])
   @@map("assets")
@@ -354,6 +363,7 @@ model SocialAccount {
   connectedViaInvite SocialConnectInvite?  @relation(fields: [connectedViaInviteId, locationId], references: [id, locationId], onDelete: Restrict)
   claims             SocialAccountClaim[]
   notices            SocialAccountNotice[]
+  postTargets        PostTarget[]
 
   @@unique([id, locationId])
   @@unique([locationId, platform, externalId])
@@ -413,4 +423,145 @@ model SocialAccountNotice {
 
   @@id([accountId, kind, cycle])
   @@map("social_account_notices")
+}
+
+// ───────── Motor de agendamento (spec 02) ─────────
+// Referências compostas com location_id (ADR-018). Status e scheduled_at de posts são derivados
+// dos destinos pelo gatilho post_targets_refresh_post (migration): não escreva neles pela aplicação.
+// Índices parciais e CHECKs ficam na migration (o Prisma não expressa).
+
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  PARTIALLY_FAILED
+  FAILED
+  ON_HOLD
+  CANCELED
+
+  @@map("post_status")
+}
+
+enum PostTargetStatus {
+  DRAFT
+  SCHEDULED
+  QUEUED
+  PUBLISHING
+  RETRYING
+  PUBLISHED
+  FAILED
+  ON_HOLD
+  CANCELED
+
+  @@map("post_target_status")
+}
+
+enum PostFormat {
+  PHOTO
+  CAROUSEL
+  REEL
+  TEXT
+  LINK
+  VIDEO
+
+  @@map("post_format")
+}
+
+enum PostFailureReason {
+  VALIDATION_FAILED
+  CONTENT_REJECTED
+  MEDIA_REJECTED
+  PLATFORM_UNAVAILABLE
+  PUBLISH_UNCONFIRMED
+
+  @@map("post_failure_reason")
+}
+
+enum PostHoldReason {
+  ACCOUNT_NEEDS_REAUTH
+  ACCOUNT_DISCONNECTED
+  OVERDUE
+
+  @@map("post_hold_reason")
+}
+
+/// Classe Tenant. Apagar é lógico (deleted_at).
+model Post {
+  id          String     @id @default(uuid()) @db.Uuid
+  locationId  String     @map("location_id") @db.Uuid
+  caption     String
+  version     Int        @default(1)
+  status      PostStatus @default(DRAFT)
+  scheduledAt DateTime?  @map("scheduled_at") @db.Timestamptz
+  createdBy   String     @map("created_by") @db.Uuid
+  updatedBy   String?    @map("updated_by") @db.Uuid
+  deletedAt   DateTime?  @map("deleted_at") @db.Timestamptz
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  location Location     @relation(fields: [locationId], references: [id])
+  creator  User         @relation("PostCreatedBy", fields: [createdBy], references: [id])
+  updater  User?        @relation("PostUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+  media    PostMedia[]
+  targets  PostTarget[]
+
+  @@unique([id, locationId])
+  @@index([locationId, status])
+  @@map("posts")
+}
+
+/// Classe Tenant. Mídias do post, em ordem (posição 0 a 9).
+model PostMedia {
+  postId     String @map("post_id") @db.Uuid
+  locationId String @map("location_id") @db.Uuid
+  assetId    String @map("asset_id") @db.Uuid
+  position   Int
+
+  post  Post  @relation(fields: [postId, locationId], references: [id, locationId], onDelete: Cascade)
+  asset Asset @relation(fields: [assetId, locationId], references: [id, locationId], onDelete: Cascade)
+
+  @@id([postId, position])
+  @@index([assetId])
+  @@map("post_media")
+}
+
+/// Classe Tenant. Um destino por conta: formato, ajustes, estado do envio e resultado.
+model PostTarget {
+  id              String             @id @default(uuid()) @db.Uuid
+  postId          String             @map("post_id") @db.Uuid
+  locationId      String             @map("location_id") @db.Uuid
+  accountId       String             @map("account_id") @db.Uuid
+  platform        SocialPlatform
+  format          PostFormat
+  captionOverride String?            @map("caption_override")
+  options         Json               @default("{}")
+  status          PostTargetStatus   @default(DRAFT)
+  statusChangedAt DateTime           @default(now()) @map("status_changed_at") @db.Timestamptz
+  runAt           DateTime?          @map("run_at") @db.Timestamptz
+  nextAttemptAt   DateTime?          @map("next_attempt_at") @db.Timestamptz
+  attempt         Int                @default(0)
+  autoRetries     Int                @default(0) @map("auto_retries")
+  queuedAt        DateTime?          @map("queued_at") @db.Timestamptz
+  startedAt       DateTime?          @map("started_at") @db.Timestamptz
+  sendStartedAt   DateTime?          @map("send_started_at") @db.Timestamptz
+  publishedAt     DateTime?          @map("published_at") @db.Timestamptz
+  leaseUntil      DateTime?          @map("lease_until") @db.Timestamptz
+  preparedVersion Int?               @map("prepared_version")
+  publishStateEnc String?            @map("publish_state_enc")
+  externalId      String?            @map("external_id")
+  permalink       String?
+  failureReason   PostFailureReason? @map("failure_reason")
+  failureMessage  String?            @map("failure_message")
+  holdReason      PostHoldReason?    @map("hold_reason")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  location Location      @relation(fields: [locationId], references: [id])
+  post     Post          @relation(fields: [postId, locationId], references: [id, locationId], onDelete: Cascade)
+  account  SocialAccount @relation(fields: [accountId, locationId], references: [id, locationId], onDelete: Restrict)
+
+  @@unique([postId, accountId])
+  @@index([accountId, status])
+  @@map("post_targets")
 }
