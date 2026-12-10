@@ -30,6 +30,8 @@ let userOfA2: string;
 let userOfB1: string;
 /** Um post (com um destino) em cada sub-conta. */
 let posts: Record<string, string>;
+/** Destino do post de cada sub-conta. */
+let targets: Record<string, string>;
 
 function send({ method, body }: IsolationCase, url: string, actor: Actor) {
   const token = new JwtService().sign(
@@ -89,6 +91,7 @@ beforeEach(async () => {
   // MANAGER em A1: tem toda permissão de sub-conta que um MEMBER pode ter.
   await db.locationUser.updateMany({ where: { userId: editorA1 }, data: { role: 'MANAGER' } });
   posts = {};
+  targets = {};
   for (const [locationId, userId] of [
     [ids.locationA1, editorA1],
     [ids.locationA2, userOfA2],
@@ -108,10 +111,11 @@ beforeEach(async () => {
       },
     });
     const post = await db.post.create({ data: { locationId, caption: 'Legenda', createdBy: userId } });
-    await db.postTarget.create({
+    const target = await db.postTarget.create({
       data: { postId: post.id, locationId, accountId: account.id, platform: 'FACEBOOK', format: 'TEXT' },
     });
     posts[locationId] = post.id;
+    targets[locationId] = target.id;
   }
   const ownerA = await newUser(ids.agencyA, 'OWNER');
   actors = {
@@ -157,6 +161,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
           accountId: randomUUID(),
           inviteId: randomUUID(),
           postId: posts[locationId]!,
+          targetId: targets[locationId]!,
         });
         const res = await send(testCase, url, actors['MANAGER de A1']!);
         expect(res.status, url).toBe(404);
@@ -175,6 +180,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
         accountId: randomUUID(),
         inviteId: randomUUID(),
         postId: posts[ids.locationB1]!,
+        targetId: targets[ids.locationB1]!,
       });
       const res = await send(testCase, url, actors['OWNER da agência A']!);
       expect(res.status).toBe(404);
@@ -233,7 +239,11 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
       async (testCase) => {
         for (const locationId of [ids.locationA2, ids.locationB1]) {
           const before = await snapshot(locationId);
-          const url = fill(testCase.path, { locationId: ids.locationA1, postId: posts[locationId]! });
+          const url = fill(testCase.path, {
+            locationId: ids.locationA1,
+            postId: posts[locationId]!,
+            targetId: targets[locationId]!,
+          });
           const res = await send(testCase, url, actors['OWNER da agência A']!);
           expect(res.status, url).toBe(404);
           expect(res.body.error.code).toBe('POST_NOT_FOUND');

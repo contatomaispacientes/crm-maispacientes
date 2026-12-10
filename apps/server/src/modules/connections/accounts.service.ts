@@ -9,6 +9,7 @@ import type { ProviderGrant } from '../../integrations/social/social-provider';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ACCOUNT_DTO_SELECT, toAccountDto } from './account-dto';
+import { AccountStatusListener } from './account-status-listener';
 import { ScheduledPostsCounter } from './scheduled-posts-counter';
 
 /** CON-08.4: a revogação não segura a desconexão por mais que isto. */
@@ -50,6 +51,7 @@ export class AccountsService {
     private readonly providers: SocialProviderRegistry,
     private readonly audit: AuditService,
     private readonly scheduledPosts: ScheduledPostsCounter,
+    private readonly statusListener: AccountStatusListener,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -84,6 +86,8 @@ export class AccountsService {
           disconnectedAt: new Date(),
         },
       });
+      // CON-08.3, AGE-09.1: os posts futuros da conta ficam retidos.
+      await this.statusListener.onUnusable(tx, [account.id], 'DISCONNECTED');
       // CON-03.4: a conta fica livre para outra sub-conta.
       await tx.socialAccountClaim.deleteMany({ where: { accountId: account.id } });
       let deletedGrant: SocialGrant | null = null;

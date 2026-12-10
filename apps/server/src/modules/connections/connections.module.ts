@@ -10,7 +10,10 @@ import { ConnectInvitesService } from './connect-invites.service';
 import { OAuthCallbackController } from './oauth-callback.controller';
 import { OAuthFlowService } from './oauth-flow.service';
 import { PublicConnectInvitesController } from './public-connect-invites.controller';
-import { NoScheduledPostsCounter, ScheduledPostsCounter } from './scheduled-posts-counter';
+import { HoldsService } from '../posts/holds.service';
+import { PostsCounter } from '../posts/posts-counter';
+import { AccountStatusListener } from './account-status-listener';
+import { ScheduledPostsCounter } from './scheduled-posts-counter';
 import { SelectionService } from './selection.service';
 import { SOCIAL_AUTH_QUEUE, SocialAuthQueue } from './social-auth-queue';
 import { MAIL_QUEUE, MailQueue } from '../users/mail-queue';
@@ -36,8 +39,9 @@ import { MAIL_QUEUE, MailQueue } from '../users/mail-queue';
     SocialAuthQueue,
     MailQueue,
     SecretCipher,
-    // A spec 02 troca pela contagem real dos posts agendados (CON-08.1).
-    { provide: ScheduledPostsCounter, useClass: NoScheduledPostsCounter },
+    // Spec 02: contagem real dos posts (AGE-09.5) e retenção na mudança de status (Regra 9).
+    { provide: ScheduledPostsCounter, useClass: PostsCounter },
+    { provide: AccountStatusListener, useClass: HoldsService },
   ],
 })
 export class ConnectionsModule {}

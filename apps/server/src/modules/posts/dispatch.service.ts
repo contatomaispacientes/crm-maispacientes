@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { tenantContext } from '../../common/tenant/tenant-context';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { type HeldRow, recordTransitions } from './holds.service';
 import { type DiscardJob, PublishQueue } from './publish-queue';
 
 interface ReservedRow {
@@ -10,13 +11,6 @@ interface ReservedRow {
   attempt: number;
   platform: SocialPlatform;
   delay_ms: number;
-}
-
-interface HeldRow {
-  id: string;
-  post_id: string;
-  account_id: string;
-  hold_reason: string;
 }
 
 interface AttemptRow {
@@ -107,13 +101,7 @@ export class DispatchService {
          WHERE t.id = ANY(${targetIds}::uuid[]) AND a.id = t.account_id AND a.status <> 'ACTIVE'
            AND t.status IN ('SCHEDULED', 'RETRYING', 'QUEUED')
         RETURNING t.id, t.post_id, t.account_id, t.hold_reason::text AS hold_reason`;
-      // Uma linha de auditoria por conta e motivo, com a lista de ids (Regra 14).
-      const groups = new Map<string, HeldRow[]>();
-      for (const row of rows) {
-        const key = `${row.account_id}:${row.hold_reason}`;
-        groups.set(key, [...(groups.get(key) ?? []), row]);
-      }
-      for (const group of groups.values()) await this.recordHeld(tx, group);
+      if (rows.length > 0) await this.recordHeld(tx, rows);
       return rows.length;
     });
   }
@@ -245,24 +233,10 @@ export class DispatchService {
     return { ...this.tenant(), targetId: row.id, attempt: row.attempt };
   }
 
-  /** Auditoria de sistema (AGE-12.2): ids e motivo, nada do conteúdo. */
+  /** Auditoria de sistema (AGE-12.2): uma linha por conta e motivo, nada do conteúdo. */
   private async recordHeld(tx: TenantTx, rows: HeldRow[]): Promise<void> {
-    const first = rows[0]!;
-    await this.audit.record(
-      {
-        action: 'post_target.held',
-        entity: 'post_target',
-        entityId: rows.length === 1 ? first.id : null,
-        data: {
-          reason: first.hold_reason,
-          targetIds: rows.map((r) => r.id),
-          postIds: [...new Set(rows.map((r) => r.post_id))],
-          accountIds: [...new Set(rows.map((r) => r.account_id))],
-        },
-      },
-      tx,
-    );
-    this.logger.log({ msg: 'targets_held', reason: first.hold_reason, count: rows.length });
+    await recordTransitions(this.audit, tx, 'post_target.held', rows);
+    this.logger.log({ msg: 'targets_held', reason: rows[0]!.hold_reason, count: rows.length });
   }
 }
 

@@ -23,6 +23,8 @@ export interface AuditEntry {
   locationId?: string;
   /** Antes/depois ou o motivo. Passa por `redactForAudit` de qualquer forma. */
   data?: Record<string, unknown>;
+  /** Transição feita pelo sistema (AGE-12.2): sem usuário nem IP, mesmo dentro de uma requisição. */
+  system?: boolean;
 }
 
 /** Auditoria (FND-10). Agência, sub-conta, usuário e IP vêm do contexto da requisição ou do job. */
@@ -38,9 +40,10 @@ export class AuditService {
    * transação abrir: é ela que o RLS confere.
    */
   async record(entry: AuditEntry, tx?: TenantTx): Promise<void> {
-    const { action, entity, entityId, data } = entry;
+    const { action, entity, entityId, data, system } = entry;
     const context = tenantContext.get();
-    const { agencyId, userId, ip } = context;
+    const { agencyId } = context;
+    const { userId, ip } = system ? {} : context;
     const locationId = entry.locationId ?? context.locationId;
     if (!agencyId) throw new Error(`auditoria sem agência no contexto: ${action}`);
     const row = {

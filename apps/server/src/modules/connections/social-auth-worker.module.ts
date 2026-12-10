@@ -4,7 +4,9 @@ import { SecretCipher } from '../../common/security/secret-cipher';
 import { SocialModule } from '../../integrations/social/social.module';
 import { StorageModule } from '../../integrations/storage/storage.module';
 import { AuditService } from '../audit/audit.service';
+import { HoldsService } from '../posts/holds.service';
 import { MAIL_QUEUE, MailQueue } from '../users/mail-queue';
+import { AccountStatusListener } from './account-status-listener';
 import { GrantTokensService } from './grant-tokens.service';
 import { ConnectionHealthService } from './health.service';
 import { SOCIAL_AUTH_QUEUE } from './social-auth-queue';
@@ -28,6 +30,7 @@ import { SocialAuthProcessor } from './social-auth.processor';
     MailQueue,
     SecretCipher,
     AuditService,
+    { provide: AccountStatusListener, useClass: HoldsService },
   ],
   exports: [GrantTokensService, ConnectionHealthService],
 })

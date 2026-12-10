@@ -74,4 +74,10 @@ export const ISOLATION_CASES: IsolationCase[] = [
   },
   { method: 'POST', path: '/locations/:locationId/posts/:postId/cancel' },
   { method: 'DELETE', path: '/locations/:locationId/posts/:postId' },
+  { method: 'POST', path: '/locations/:locationId/posts/:postId/targets/:targetId/retry' },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/posts/:postId/targets/:targetId/resolve',
+    body: { action: 'CANCEL' },
+  },
 ];

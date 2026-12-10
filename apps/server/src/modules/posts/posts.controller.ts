@@ -6,6 +6,8 @@ import {
   type Paginated,
   type PostDetail,
   type PostSummary,
+  ResolveOverdueBody,
+  type ResolveOverdueInput,
   ScheduleBody,
   type ScheduleBodyInput,
   UpdatePostBody,
@@ -35,7 +37,7 @@ import { PostsService } from './posts.service';
 const uuid = new ZodValidationPipe(UuidSchema);
 
 /**
- * Posts da sub-conta (AGE-01, AGE-03, AGE-04, AGE-11). As rotas de escrita exigem o mínimo do papel; o
+ * Posts da sub-conta (AGE-01, AGE-03, AGE-04, AGE-08.5, AGE-09.4, AGE-11). As rotas de escrita exigem o mínimo do papel; o
  * service sobe para POSTS_PUBLISH quando o post já não é rascunho.
  */
 @ApiTags('posts')
@@ -112,6 +114,33 @@ export class PostsController {
     @Param('postId', uuid) postId: string,
   ): Promise<PostDetail> {
     return this.posts.cancel(locationId, postId);
+  }
+
+  @Requires('POSTS_PUBLISH')
+  @RateLimit('posts_write')
+  @Post(':postId/targets/:targetId/retry')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Tentar de novo, agora, um destino que falhou' })
+  retry(
+    @Param('locationId', uuid) locationId: string,
+    @Param('postId', uuid) postId: string,
+    @Param('targetId', uuid) targetId: string,
+  ): Promise<PostDetail> {
+    return this.posts.retry(locationId, postId, targetId);
+  }
+
+  @Requires('POSTS_PUBLISH')
+  @RateLimit('posts_write')
+  @Post(':postId/targets/:targetId/resolve')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Decidir sobre um destino retido com o horário vencido' })
+  resolve(
+    @Param('locationId', uuid) locationId: string,
+    @Param('postId', uuid) postId: string,
+    @Param('targetId', uuid) targetId: string,
+    @Body(new ZodValidationPipe(ResolveOverdueBody)) body: ResolveOverdueInput,
+  ): Promise<PostDetail> {
+    return this.posts.resolve(locationId, postId, targetId, body);
   }
 
   @Requires('POSTS_EDIT')

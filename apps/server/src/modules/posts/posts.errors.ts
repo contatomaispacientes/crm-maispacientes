@@ -68,6 +68,22 @@ export const postNotDeletable = () =>
     HttpStatus.CONFLICT,
   );
 
+/** AGE-08.5: nova tentativa só de destino que falhou. */
+export const notRetryable = () =>
+  new DomainException(
+    'POST_NOT_RETRYABLE',
+    'Só dá para tentar de novo um destino que falhou',
+    HttpStatus.CONFLICT,
+  );
+
+/** AGE-09.4: a decisão vale só para destino retido com o horário vencido. */
+export const notOverdue = () =>
+  new DomainException(
+    'POST_NOT_RETRYABLE',
+    'Este destino não está aguardando decisão sobre o horário vencido',
+    HttpStatus.CONFLICT,
+  );
+
 export const forbidden = () =>
   new DomainException(DEFAULT_ERRORS[403]!.code, DEFAULT_ERRORS[403]!.message, HttpStatus.FORBIDDEN);
 

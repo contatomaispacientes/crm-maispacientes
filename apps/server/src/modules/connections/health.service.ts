@@ -10,6 +10,7 @@ import { type AccountSnapshot, ProviderAuthError } from '../../integrations/soci
 import { StorageAdapter } from '../../integrations/storage/storage.adapter';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { AccountStatusListener } from './account-status-listener';
 import { MailQueue } from '../users/mail-queue';
 import { expiryNoticeKind } from './expiry-notice';
 import { missingScopes } from './oauth-state';
@@ -40,6 +41,7 @@ export class ConnectionHealthService {
     private readonly providers: SocialProviderRegistry,
     private readonly cipher: SecretCipher,
     private readonly storage: StorageAdapter,
+    private readonly statusListener: AccountStatusListener,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -217,6 +219,12 @@ export class ConnectionHealthService {
           tx,
         );
       }
+      // Regra 9 da spec 02 (AGE-08.4, AGE-09.1): os posts da conta ficam retidos na mesma transação.
+      await this.statusListener.onUnusable(
+        tx,
+        rows.map((r) => r.id),
+        'NEEDS_REAUTH',
+      );
       return rows.map((r) => r.id);
     });
     if (changed.length > 0) {

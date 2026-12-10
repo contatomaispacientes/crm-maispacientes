@@ -109,7 +109,7 @@ export type UpdatePostInput = z.infer<typeof UpdatePostBody>;
 export const ScheduleBody = ScheduleInput;
 export type ScheduleBodyInput = ScheduleInputData;
 
-export const ResolveOverdueBody = z.union([
+export const ResolveOverdueBody = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('PUBLISH_NOW') }),
   z.strictObject({ action: z.literal('RESCHEDULE'), at: z.iso.datetime({ offset: true }) }),
   z.strictObject({ action: z.literal('CANCEL') }),

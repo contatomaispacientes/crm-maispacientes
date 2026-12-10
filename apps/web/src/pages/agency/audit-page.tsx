@@ -54,6 +54,9 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'post_target.failed': 'Publicação falhou',
   'post_target.retrying': 'Nova tentativa de publicação agendada',
   'post_target.held': 'Publicação retida',
+  'post_target.released': 'Publicação liberada após reconexão',
+  'post_target.retried': 'Nova tentativa manual de publicação',
+  'post_target.overdue_resolved': 'Decisão sobre post vencido',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 

@@ -15,6 +15,7 @@ import { StorageAdapter } from '../../integrations/storage/storage.adapter';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ACCOUNT_DTO_SELECT, toAccountDto } from './account-dto';
+import { AccountStatusListener } from './account-status-listener';
 import { type PendingCandidate, openCandidates } from './pending-candidates';
 import { MailQueue } from '../users/mail-queue';
 import { inviteInvalid } from './connections.errors';
@@ -51,6 +52,7 @@ export class SelectionService {
     private readonly audit: AuditService,
     private readonly queue: SocialAuthQueue,
     private readonly mailQueue: MailQueue,
+    private readonly statusListener: AccountStatusListener,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -213,6 +215,7 @@ export class SelectionService {
     const now = new Date();
     const previousGrantIds = new Set<string>();
     const accountIds: string[] = [];
+    const reactivated: string[] = [];
     for (const candidate of chosen) {
       const existing = await tx.socialAccount.findUnique({
         where: {
@@ -252,6 +255,7 @@ export class SelectionService {
         : await tx.socialAccount.create({
             data: { locationId, platform: candidate.platform, externalId: candidate.externalId, ...access },
           });
+      if (existing && existing.status !== 'ACTIVE') reactivated.push(account.id);
       await this.claim(tx, agencyId, locationId, account.id, candidate);
       await this.audit.record(
         {
@@ -287,6 +291,8 @@ export class SelectionService {
         tx,
       );
     }
+    // AGE-09.2, AGE-09.3: a conta de volta libera os posts retidos por ela.
+    await this.statusListener.onActive(tx, reactivated);
     // Grants que ficaram sem conta saem sem revogar: o grant novo é da mesma pessoa.
     for (const id of previousGrantIds) {
       if ((await tx.socialAccount.count({ where: { grantId: id } })) === 0) {

@@ -10,6 +10,7 @@ import {
   type PostDetail,
   type PostSummary,
   type PostTargetStatus,
+  type ResolveOverdueInput,
   type ScheduleInputData,
   startOfDayInTimeZone,
   type TargetInputData,
@@ -30,6 +31,8 @@ import {
   duplicateTarget,
   forbidden,
   type LockedTarget,
+  notOverdue,
+  notRetryable,
   postAssetNotFound,
   postLocked,
   postNotDeletable,
@@ -74,6 +77,7 @@ interface LockedRow {
   accountId: string;
   platform: SocialPlatform;
   status: PostTargetStatus;
+  holdReason: string | null;
   format: string;
   captionOverride: string | null;
   options: Prisma.JsonValue;
@@ -388,6 +392,102 @@ export class PostsService {
     await this.dispatch.discard(discards);
   }
 
+  /**
+   * Regra 8 (AGE-08.5): nova tentativa manual de um destino `FAILED`. Mesmas regras de publicar
+   * agora (conta ativa, validação); as tentativas automáticas zeram e a reserva usa `attempt` novo.
+   */
+  async retry(locationId: string, postId: string, targetId: string): Promise<PostDetail> {
+    const now = new Date();
+    const { scheduled, discards } = await this.prisma.tenantTransaction(async (tx) => {
+      const { post, targets } = await this.lockPost(tx, locationId, postId);
+      const target = targets.find((t) => t.id === targetId);
+      if (!target) throw postNotFound();
+      if (target.status !== 'FAILED') throw notRetryable();
+      await this.assertAccountsActive(tx, locationId, [target.accountId]);
+      await this.assertValid(tx, locationId, postId, post.caption, [{ ...target, runAt: now }]);
+
+      await tx.postTarget.updateMany({
+        where: { id: targetId, locationId, status: 'FAILED' },
+        data: {
+          status: 'SCHEDULED',
+          runAt: now,
+          autoRetries: 0,
+          nextAttemptAt: null,
+          failureReason: null,
+          failureMessage: null,
+          holdReason: null,
+          statusChangedAt: now,
+        },
+      });
+      await this.audit.record(
+        {
+          action: 'post_target.retried',
+          entity: 'post_target',
+          entityId: targetId,
+          data: { postId, accountId: target.accountId, platform: target.platform },
+        },
+        tx,
+      );
+      const discards = await this.dispatch.takePrepared(tx, postId, [targetId]);
+      return { scheduled: { at: now, targetIds: [targetId], discards }, discards };
+    });
+    await this.dispatch.discard(discards);
+    await this.kickIfSoon(locationId, scheduled, now);
+    return this.get(locationId, postId);
+  }
+
+  /**
+   * Regra 9 (AGE-09.4): decisão sobre um destino retido com o horário vencido. Publicar agora e
+   * reagendar seguem a Regra 2 só para ele; cancelar o encerra.
+   */
+  async resolve(
+    locationId: string,
+    postId: string,
+    targetId: string,
+    input: ResolveOverdueInput,
+  ): Promise<PostDetail> {
+    const now = new Date();
+    const { scheduled, discards } = await this.prisma.tenantTransaction(async (tx) => {
+      const { post, targets } = await this.lockPost(tx, locationId, postId);
+      const target = targets.find((t) => t.id === targetId);
+      if (!target) throw postNotFound();
+      if (target.status !== 'ON_HOLD' || target.holdReason !== 'OVERDUE') throw notOverdue();
+
+      let scheduled: Scheduled | null = null;
+      let discards: PreparedToDiscard[];
+      if (input.action === 'CANCEL') {
+        await tx.postTarget.updateMany({
+          where: { id: targetId, locationId, status: 'ON_HOLD' },
+          data: { status: 'CANCELED', holdReason: null, statusChangedAt: now },
+        });
+        discards = await this.dispatch.takePrepared(tx, postId, [targetId]);
+      } else {
+        const when = input.action === 'PUBLISH_NOW' ? { now: true as const } : { at: input.at };
+        scheduled = await this.scheduleLocked(tx, locationId, post, [target], when, now, false);
+        discards = scheduled.discards;
+      }
+      await this.audit.record(
+        {
+          action: 'post_target.overdue_resolved',
+          entity: 'post_target',
+          entityId: targetId,
+          data: {
+            postId,
+            accountId: target.accountId,
+            platform: target.platform,
+            action: input.action,
+            ...(scheduled && { at: scheduled.at.toISOString() }),
+          },
+        },
+        tx,
+      );
+      return { scheduled, discards };
+    });
+    await this.dispatch.discard(discards);
+    await this.kickIfSoon(locationId, scheduled, now);
+    return this.get(locationId, postId);
+  }
+
   /** AGE-11.1: o intervalo é de dias no fuso da sub-conta e filtra pelo horário do post. */
   async list(locationId: string, query: ListPostsQueryInput): Promise<Paginated<PostSummary>> {
     const { from, to, status, accountId, platform, page, pageSize } = query;
@@ -442,6 +542,8 @@ export class PostsService {
     targets: LockedRow[],
     input: ScheduleInputData,
     now: Date,
+    /** Falso quando quem chama registra a própria ação (decisão sobre vencido, AGE-09.4). */
+    audited = true,
   ): Promise<Scheduled> {
     const inFlight = targets.filter((t) => IN_FLIGHT.has(t.status));
     if (inFlight.length > 0) throw postLocked(inFlight.map(locked));
@@ -467,15 +569,17 @@ export class PostsService {
       where: { id: { in: targetIds }, locationId, status: { in: SCHEDULABLE } },
       data: { status: 'SCHEDULED', runAt: at, holdReason: null, autoRetries: 0, statusChangedAt: now },
     });
-    await this.audit.record(
-      {
-        action: post.scheduledAt ? 'post.rescheduled' : 'post.scheduled',
-        entity: 'post',
-        entityId: post.id,
-        data: { at: at.toISOString(), targetIds },
-      },
-      tx,
-    );
+    if (audited) {
+      await this.audit.record(
+        {
+          action: post.scheduledAt ? 'post.rescheduled' : 'post.scheduled',
+          entity: 'post',
+          entityId: post.id,
+          data: { at: at.toISOString(), targetIds },
+        },
+        tx,
+      );
+    }
     // Um preparado feito para outro horário pode vencer na rede (o container do Instagram dura
     // 24 h): o novo horário prepara de novo, perto dele.
     const discards = await this.dispatch.takePrepared(tx, post.id, targetIds);
@@ -623,6 +727,7 @@ const LOCKED_SELECT = {
   accountId: true,
   platform: true,
   status: true,
+  holdReason: true,
   format: true,
   captionOverride: true,
   options: true,
