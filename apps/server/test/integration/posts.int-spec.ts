@@ -279,18 +279,22 @@ describe('[AGE-04] editar', () => {
       { platform: 'FACEBOOK', status: 'SCHEDULED', runAt },
       { platform: 'TIKTOK', status: 'ON_HOLD', runAt },
     ]);
+    // O destino novo entra agendado e passa pelas regras: o Instagram precisa da foto.
+    await db.postMedia.create({
+      data: { postId, locationId: ids.locationA1, assetId: ids.assetA1, position: 0 },
+    });
     const res = await (
       await as('MANAGER')
     ).update(postId, {
       version: 1,
-      targets: [target('FACEBOOK'), target('YOUTUBE', { options: { title: 'Vídeo' } })],
+      targets: [target('FACEBOOK'), target('INSTAGRAM', { format: 'PHOTO' })],
     });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const post = res.body as PostDetail;
     expect(post.targets.map((t) => [t.platform, t.status, t.runAt])).toEqual([
       ['FACEBOOK', 'SCHEDULED', runAt.toISOString()],
       ['TIKTOK', 'CANCELED', runAt.toISOString()],
-      ['YOUTUBE', 'SCHEDULED', runAt.toISOString()],
+      ['INSTAGRAM', 'SCHEDULED', runAt.toISOString()],
     ]);
     expect(post).toMatchObject({ status: 'SCHEDULED', scheduledAt: runAt.toISOString(), version: 2 });
     expect(post.targets[0]!.id).toBe(targets[0]!.id);
@@ -298,17 +302,30 @@ describe('[AGE-04] editar', () => {
 
   it('[AGE-04.2] destino QUEUED bloqueia legenda, mudança e retirada dele → 409 POST_LOCKED com details.targets', async () => {
     const { postId, targets } = await seedPost([
-      { platform: 'FACEBOOK', status: 'QUEUED' },
-      { platform: 'TIKTOK', status: 'SCHEDULED' },
+      { platform: 'TIKTOK', status: 'QUEUED' },
+      { platform: 'FACEBOOK', status: 'SCHEDULED' },
     ]);
     const queued = targets[0]!;
+    // As opções salvas são as que o schema do TikTok devolve: sem mudança, o destino não conta como mexido.
+    await db.postTarget.update({
+      where: { id: queued.id },
+      data: {
+        options: {
+          allowComments: true,
+          allowDuet: false,
+          allowStitch: false,
+          brandContent: false,
+          brandOrganic: false,
+        },
+      },
+    });
     const api = await as('MANAGER');
-    const expected = { targets: [{ targetId: queued.id, accountId: accounts.FACEBOOK, status: 'QUEUED' }] };
+    const expected = { targets: [{ targetId: queued.id, accountId: accounts.TIKTOK, status: 'QUEUED' }] };
     for (const body of [
       { version: 1, caption: 'Nova legenda' },
       { version: 1, mediaAssetIds: [ids.assetA1] },
-      { version: 1, targets: [target('FACEBOOK', { captionOverride: 'Outra' }), target('TIKTOK')] },
-      { version: 1, targets: [target('TIKTOK')] },
+      { version: 1, targets: [target('TIKTOK', { captionOverride: 'Outra' }), target('FACEBOOK')] },
+      { version: 1, targets: [target('FACEBOOK')] },
     ]) {
       const res = await api.update(postId, body);
       expect(res.status, JSON.stringify(body)).toBe(409);
@@ -323,7 +340,7 @@ describe('[AGE-04] editar', () => {
     // O destino que não saiu ainda pode mudar sozinho.
     const ok = await api.update(postId, {
       version: 1,
-      targets: [target('FACEBOOK'), target('TIKTOK', { captionOverride: 'Só no TikTok' })],
+      targets: [target('TIKTOK'), target('FACEBOOK', { captionOverride: 'Só no Facebook' })],
     });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
   });

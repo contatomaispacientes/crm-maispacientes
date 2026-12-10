@@ -350,6 +350,12 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
     body: { version: 1, caption: 'Legenda' },
   },
   {
+    route: 'POST /locations/:locationId/posts/:postId/schedule',
+    method: 'post',
+    path: (bad) => `/locations/${ids.locationA1}/posts/${bad}/schedule`,
+    body: { now: true },
+  },
+  {
     route: 'POST /locations/:locationId/posts/:postId/cancel',
     method: 'post',
     path: (bad) => `/locations/${ids.locationA1}/posts/${bad}/cancel`,
@@ -535,6 +541,12 @@ const BODIES: Record<string, BodyCase> = {
     strict: ['version', 'mediaAssetIds', 'targets'],
     literal: { caption: [[404, 'POST_NOT_FOUND']] },
     listFields: ['mediaAssetIds', 'targets'],
+  },
+  'POST /locations/:locationId/posts/:postId/schedule': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/posts/${randomUUID()}/schedule`,
+    valid: () => ({ at: '2027-05-10T15:00:00Z' }),
+    strict: ['at'],
   },
   'POST /locations/:locationId/social-oauth/start': {
     method: 'post',

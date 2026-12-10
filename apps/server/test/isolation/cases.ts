@@ -67,6 +67,11 @@ export const ISOLATION_CASES: IsolationCase[] = [
     path: '/locations/:locationId/posts/:postId',
     body: { version: 1, caption: 'Invadido' },
   },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/posts/:postId/schedule',
+    body: { at: '2027-05-10T15:00:00Z' },
+  },
   { method: 'POST', path: '/locations/:locationId/posts/:postId/cancel' },
   { method: 'DELETE', path: '/locations/:locationId/posts/:postId' },
 ];

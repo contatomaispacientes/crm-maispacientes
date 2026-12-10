@@ -6,6 +6,8 @@ import {
   type Paginated,
   type PostDetail,
   type PostSummary,
+  ScheduleBody,
+  type ScheduleBodyInput,
   UpdatePostBody,
   type UpdatePostInput,
   UuidSchema,
@@ -33,7 +35,7 @@ import { PostsService } from './posts.service';
 const uuid = new ZodValidationPipe(UuidSchema);
 
 /**
- * Posts da sub-conta (AGE-01, AGE-04, AGE-11). As rotas de escrita exigem o mínimo do papel; o
+ * Posts da sub-conta (AGE-01, AGE-03, AGE-04, AGE-11). As rotas de escrita exigem o mínimo do papel; o
  * service sobe para POSTS_PUBLISH quando o post já não é rascunho.
  */
 @ApiTags('posts')
@@ -65,7 +67,7 @@ export class PostsController {
   @Requires('POSTS_EDIT')
   @RateLimit('posts_write')
   @Post()
-  @ApiOperation({ summary: 'Criar o post como rascunho' })
+  @ApiOperation({ summary: 'Criar o post como rascunho, ou já agendado (com POSTS_PUBLISH)' })
   create(
     @CurrentAuth() auth: AccessTokenPayload,
     @Param('locationId', uuid) locationId: string,
@@ -85,6 +87,19 @@ export class PostsController {
     @Body(new ZodValidationPipe(UpdatePostBody)) body: UpdatePostInput,
   ): Promise<PostDetail> {
     return this.posts.update(locationId, postId, auth.sub, body);
+  }
+
+  @Requires('POSTS_PUBLISH')
+  @RateLimit('posts_write')
+  @Post(':postId/schedule')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Agendar ou publicar agora os destinos que ainda não saíram' })
+  schedule(
+    @Param('locationId', uuid) locationId: string,
+    @Param('postId', uuid) postId: string,
+    @Body(new ZodValidationPipe(ScheduleBody)) body: ScheduleBodyInput,
+  ): Promise<PostDetail> {
+    return this.posts.schedule(locationId, postId, body);
   }
 
   @Requires('POSTS_PUBLISH')

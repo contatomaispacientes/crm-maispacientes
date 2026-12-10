@@ -1,4 +1,4 @@
-import type { PostTargetStatus } from '@crmsociais/shared';
+import type { PostIssue, PostTargetStatus } from '@crmsociais/shared';
 import { HttpStatus } from '@nestjs/common';
 import { DEFAULT_ERRORS, DomainException } from '../../common/filters/domain-exception.filter';
 
@@ -73,3 +73,49 @@ export const forbidden = () =>
 
 export const validationError = (message: string, details?: unknown) =>
   new DomainException(DEFAULT_ERRORS[400]!.code, message, HttpStatus.BAD_REQUEST, details);
+
+/** AGE-03.2 */
+export const scheduleInPast = () =>
+  new DomainException(
+    'SCHEDULE_IN_PAST',
+    'Esse horário já passou. Escolha um horário futuro',
+    HttpStatus.UNPROCESSABLE_ENTITY,
+  );
+
+/** AGE-03.2 */
+export const scheduleTooFar = () =>
+  new DomainException(
+    'SCHEDULE_TOO_FAR',
+    'Só dá para agendar até 365 dias à frente',
+    HttpStatus.UNPROCESSABLE_ENTITY,
+  );
+
+export interface InactiveAccount {
+  accountId: string;
+  name: string;
+  status: string;
+}
+
+/** AGE-03.3: quais contas precisam reconectar. */
+export const accountNotActive = (accounts: InactiveAccount[]) =>
+  new DomainException(
+    'ACCOUNT_NOT_ACTIVE',
+    'Reconecte as contas indicadas antes de agendar',
+    HttpStatus.CONFLICT,
+    { accounts },
+  );
+
+export interface TargetIssues {
+  accountId: string;
+  targetId?: string;
+  issues: PostIssue[];
+}
+
+/** AGE-02.2: problemas por destino; nenhum destino foi agendado. */
+export const postValidationFailed = (targets: TargetIssues[]) =>
+  new DomainException(
+    'POST_VALIDATION_FAILED',
+    'O post não cabe em alguma das redes. Corrija os pontos indicados',
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    { targets },
+  );

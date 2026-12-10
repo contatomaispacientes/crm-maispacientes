@@ -82,10 +82,13 @@ describe('[AGE-03.1] ScheduleInput', () => {
     expect(ScheduleInput.safeParse({ now: true }).success).toBe(true);
   });
 
-  it('[AGE-03.1] recusa `now: false`, os dois juntos e data sem formato ISO', () => {
+  it('[AGE-03.1] recusa `now: false`, os dois juntos, nenhum e data sem formato ISO', () => {
     expect(ScheduleInput.safeParse({ now: false }).success).toBe(false);
     expect(ScheduleInput.safeParse({ at: '2026-12-10T12:30:00Z', now: true }).success).toBe(false);
     expect(ScheduleInput.safeParse({ at: '10/12/2026 09:30' }).success).toBe(false);
+    const empty = ScheduleInput.safeParse({});
+    expect(empty.success).toBe(false);
+    expect(empty.error?.issues.map((i) => i.path.join('.'))).toEqual(['at']);
   });
 
   it('[AGE-09.4] ResolveOverdueBody: reagendar exige `at`', () => {

@@ -33,6 +33,8 @@ export const AUDIT_ACTIONS = [
   'connect_invite.used',
   'post.created',
   'post.updated',
+  'post.scheduled',
+  'post.rescheduled',
   'post.canceled',
   'post.deleted',
 ] as const;

@@ -67,11 +67,19 @@ export const TargetInput = z.strictObject({
 });
 export type TargetInputData = z.infer<typeof TargetInput>;
 
-/** `at` é truncado ao minuto no servidor. */
-export const ScheduleInput = z.union([
-  z.strictObject({ at: z.iso.datetime({ offset: true }) }),
-  z.strictObject({ now: z.literal(true) }),
-]);
+/**
+ * Um horário (`at`, truncado ao minuto no servidor) ou publicar agora (`now: true`), nunca os dois.
+ * Objeto único em vez de união: o erro aponta o campo (`at`), não o corpo inteiro.
+ */
+export const ScheduleInput = z
+  .strictObject({
+    at: z.iso.datetime({ offset: true }).optional(),
+    now: z.literal(true).optional(),
+  })
+  .refine((v) => (v.at === undefined) !== (v.now === undefined), {
+    error: 'Informe o horário ou escolha publicar agora',
+    path: ['at'],
+  });
 export type ScheduleInputData = z.infer<typeof ScheduleInput>;
 
 const hasNoRepeats = (values: readonly string[]) => new Set(values).size === values.length;

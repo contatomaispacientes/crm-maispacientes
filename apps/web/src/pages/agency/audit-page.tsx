@@ -47,6 +47,8 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'post.created': 'Post criado',
   'post.updated': 'Post editado',
   'post.canceled': 'Post cancelado',
+  'post.scheduled': 'Post agendado',
+  'post.rescheduled': 'Post reagendado',
   'post.deleted': 'Post apagado',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;

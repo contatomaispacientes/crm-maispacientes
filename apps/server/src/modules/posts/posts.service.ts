@@ -1,23 +1,30 @@
 import {
   type CreatePostInput,
   can,
+  dailyLimitIssue,
   type ListPostsQueryInput,
+  type MediaForValidation,
   type Paginated,
   POST_OPTIONS_SCHEMAS,
+  POST_RULES,
   type PostDetail,
   type PostSummary,
   type PostTargetStatus,
+  type ScheduleInputData,
   startOfDayInTimeZone,
   type TargetInputData,
   type UpdatePostInput,
+  validateTarget,
 } from '@crmsociais/shared';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { tenantContext } from '../../common/tenant/tenant-context';
 import type { Prisma, SocialPlatform } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { PostDispatcher } from './post-dispatcher';
 import { POST_DETAIL_INCLUDE, POST_SUMMARY_INCLUDE, toPostDetail, toPostSummary } from './post-view';
 import {
+  accountNotActive,
   assetNotReady,
   duplicateTarget,
   forbidden,
@@ -26,8 +33,12 @@ import {
   postLocked,
   postNotDeletable,
   postNotFound,
+  postValidationFailed,
   postVersionConflict,
+  scheduleInPast,
+  scheduleTooFar,
   socialAccountNotFound,
+  type TargetIssues,
   validationError,
 } from './posts.errors';
 
@@ -38,14 +49,49 @@ const IN_FLIGHT: ReadonlySet<PostTargetStatus> = new Set(['QUEUED', 'PUBLISHING'
 const CANCELABLE: PostTargetStatus[] = ['DRAFT', 'SCHEDULED', 'ON_HOLD'];
 /** AGE-04.5: rascunho, cancelado ou encerrado. */
 const DELETABLE: ReadonlySet<PostTargetStatus> = new Set(['DRAFT', 'PUBLISHED', 'FAILED', 'CANCELED']);
+/** Regra 2.1: o que agendar ou publicar agora alcança. */
+const SCHEDULABLE: PostTargetStatus[] = ['DRAFT', 'SCHEDULED', 'ON_HOLD'];
+/** Regra 3: o que já conta no limite diário da conta. */
+const COUNTS_FOR_DAILY_LIMIT: PostTargetStatus[] = [
+  'SCHEDULED',
+  'QUEUED',
+  'PUBLISHING',
+  'RETRYING',
+  'PUBLISHED',
+];
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+/** Regra 2.2: folga para o relógio do navegador. */
+const CLOCK_SKEW_MS = MINUTE_MS;
+const MAX_AHEAD_MS = 365 * DAY_MS;
+/** Regra 2.6: o que vence em até 10 min vai direto ao dispatcher. */
+const KICK_WINDOW_MS = 10 * MINUTE_MS;
 
 interface LockedRow {
   id: string;
   accountId: string;
+  platform: SocialPlatform;
   status: PostTargetStatus;
   format: string;
   captionOverride: string | null;
   options: Prisma.JsonValue;
+}
+
+/** Destino como a validação o enxerga (Regra 3). */
+interface CheckedTarget {
+  id: string;
+  accountId: string;
+  platform: SocialPlatform;
+  format: string;
+  captionOverride: string | null;
+  options: unknown;
+  runAt: Date | null;
+}
+
+interface Scheduled {
+  at: Date;
+  targetIds: string[];
 }
 
 interface ResolvedTarget extends TargetInputData {
@@ -73,23 +119,29 @@ const locked = (row: Pick<LockedRow, 'id' | 'accountId' | 'status'>): LockedTarg
 });
 
 /**
- * Posts da sub-conta da URL (AGE-01, AGE-04, AGE-11). O RLS limita tudo a ela; o `locationId` nos
- * filtros é a segunda barreira. Agendar e publicar agora ficam no fluxo da Regra 2.
+ * Posts da sub-conta da URL (AGE-01, AGE-03, AGE-04, AGE-11). O RLS limita tudo a ela; o
+ * `locationId` nos filtros é a segunda barreira.
  */
 @Injectable()
 export class PostsService {
+  private readonly logger = new Logger(PostsService.name);
+
   constructor(
     private readonly prisma: AppPrismaService,
     private readonly audit: AuditService,
+    private readonly dispatcher: PostDispatcher,
   ) {}
 
-  /** AGE-01.1–01.4: o post nasce rascunho, sem passar pelas regras das redes. */
+  /**
+   * AGE-01.1–01.4: o post nasce rascunho, sem passar pelas regras das redes. Com `schedule`, a Regra 2
+   * roda na mesma transação: se não der para agendar, o post não é criado.
+   */
   async create(locationId: string, userId: string, input: CreatePostInput): Promise<PostDetail> {
-    // A Regra 2 (agendar ao criar) chega com o fluxo de agendamento.
-    if (input.schedule) throw validationError('Salve o rascunho e agende em seguida');
+    if (input.schedule && !canPublish()) throw forbidden();
     assertNoDuplicateAccounts(input.targets);
 
-    const postId = await this.prisma.tenantTransaction(async (tx) => {
+    const now = new Date();
+    const { postId, scheduled } = await this.prisma.tenantTransaction(async (tx) => {
       const targets = await this.resolveTargets(tx, locationId, input.targets);
       await this.assertAssetsReady(tx, locationId, input.mediaAssetIds);
 
@@ -97,8 +149,14 @@ export class PostsService {
         data: { locationId, caption: input.caption, createdBy: userId },
       });
       await this.writeMedia(tx, locationId, post.id, input.mediaAssetIds);
+      const rows: LockedRow[] = [];
       for (const target of targets) {
-        await tx.postTarget.create({ data: targetData(locationId, post.id, target, 'DRAFT', null) });
+        rows.push(
+          await tx.postTarget.create({
+            data: targetData(locationId, post.id, target, 'DRAFT', null),
+            select: LOCKED_SELECT,
+          }),
+        );
       }
       await this.audit.record(
         {
@@ -109,8 +167,23 @@ export class PostsService {
         },
         tx,
       );
-      return post.id;
+      const scheduled = input.schedule
+        ? await this.scheduleLocked(tx, locationId, post, rows, input.schedule, now)
+        : null;
+      return { postId: post.id, scheduled };
     });
+    await this.kickIfSoon(locationId, scheduled, now);
+    return this.get(locationId, postId);
+  }
+
+  /** Regra 2 (AGE-03.1–03.4): agenda ou publica agora os destinos que ainda não saíram. */
+  async schedule(locationId: string, postId: string, input: ScheduleInputData): Promise<PostDetail> {
+    const now = new Date();
+    const scheduled = await this.prisma.tenantTransaction(async (tx) => {
+      const { post, targets } = await this.lockPost(tx, locationId, postId);
+      return this.scheduleLocked(tx, locationId, post, targets, input, now);
+    });
+    await this.kickIfSoon(locationId, scheduled, now);
     return this.get(locationId, postId);
   }
 
@@ -170,6 +243,19 @@ export class PostsService {
       if (blocked.size > 0) throw postLocked([...blocked.values()]);
       if (mediaChanged) await this.assertAssetsReady(tx, locationId, input.mediaAssetIds!);
 
+      // Destino novo segue o post: rascunho continua rascunho; num post agendado entra no mesmo
+      // horário, com conta ativa e validação (Regra 1.7).
+      const removedIds = new Set(removed.map((r) => r.id));
+      const live = targets.filter((t) => t.status !== 'CANCELED' && !removedIds.has(t.id));
+      const scheduledAt = live.some((t) => t.status !== 'DRAFT') ? post.scheduledAt : null;
+      if (scheduledAt && added.length > 0) {
+        await this.assertAccountsActive(
+          tx,
+          locationId,
+          added.map((t) => t.accountId),
+        );
+      }
+
       const nothingChanged =
         !captionChanged && !mediaChanged && added.length + changed.length + removed.length === 0;
       if (nothingChanged) return;
@@ -205,15 +291,26 @@ export class PostsService {
             data: { status: 'CANCELED', statusChangedAt: now },
           });
       }
-      // Destino novo segue o post: rascunho continua rascunho; num post agendado entra no mesmo
-      // horário (Regra 1.7). A revalidação desse destino vem com o fluxo de agendamento.
-      const removedIds = new Set(removed.map((r) => r.id));
-      const live = targets.filter((t) => t.status !== 'CANCELED' && !removedIds.has(t.id));
-      const scheduledAt = live.some((t) => t.status !== 'DRAFT') ? post.scheduledAt : null;
+      const recheck = new Set<string>();
       for (const next of added) {
-        await tx.postTarget.create({
+        const row = await tx.postTarget.create({
           data: targetData(locationId, postId, next, scheduledAt ? 'SCHEDULED' : 'DRAFT', scheduledAt),
+          select: { id: true },
         });
+        if (scheduledAt) recheck.add(row.id);
+      }
+      // Regra 1.7: o que já saiu do rascunho e foi mexido passa de novo pelas regras da rede.
+      const contentChanged = captionChanged || mediaChanged;
+      const changedIds = new Set(changed.map(({ row }) => row.id));
+      for (const t of live) {
+        if (t.status !== 'DRAFT' && (contentChanged || changedIds.has(t.id))) recheck.add(t.id);
+      }
+      if (recheck.size > 0) {
+        const rows = await tx.postTarget.findMany({
+          where: { id: { in: [...recheck] }, locationId },
+          select: CHECKED_SELECT,
+        });
+        await this.assertValid(tx, locationId, postId, input.caption ?? post.caption, rows);
       }
 
       await this.audit.record(
@@ -323,6 +420,121 @@ export class PostsService {
     return toPostDetail(post);
   }
 
+  /** Regra 2, passos 1 a 5 e 7, com o post e os destinos já travados. */
+  private async scheduleLocked(
+    tx: TenantTx,
+    locationId: string,
+    post: { id: string; caption: string; scheduledAt: Date | null },
+    targets: LockedRow[],
+    input: ScheduleInputData,
+    now: Date,
+  ): Promise<Scheduled> {
+    const inFlight = targets.filter((t) => IN_FLIGHT.has(t.status));
+    if (inFlight.length > 0) throw postLocked(inFlight.map(locked));
+    const affected = targets.filter((t) => SCHEDULABLE.includes(t.status));
+    if (affected.length === 0) throw postLocked(targets.map(locked));
+
+    const at = resolveAt(input, now);
+    await this.assertAccountsActive(
+      tx,
+      locationId,
+      affected.map((t) => t.accountId),
+    );
+    await this.assertValid(
+      tx,
+      locationId,
+      post.id,
+      post.caption,
+      affected.map((t) => ({ ...t, runAt: at })),
+    );
+
+    const targetIds = affected.map((t) => t.id);
+    await tx.postTarget.updateMany({
+      where: { id: { in: targetIds }, locationId, status: { in: SCHEDULABLE } },
+      data: { status: 'SCHEDULED', runAt: at, holdReason: null, autoRetries: 0, statusChangedAt: now },
+    });
+    await this.audit.record(
+      {
+        action: post.scheduledAt ? 'post.rescheduled' : 'post.scheduled',
+        entity: 'post',
+        entityId: post.id,
+        data: { at: at.toISOString(), targetIds },
+      },
+      tx,
+    );
+    return { at, targetIds };
+  }
+
+  /** Regra 2.6: depois do commit. Falhar aqui não desfaz o agendamento: o ciclo de 5 s cobre. */
+  private async kickIfSoon(locationId: string, scheduled: Scheduled | null, now: Date): Promise<void> {
+    if (!scheduled || scheduled.at.getTime() > now.getTime() + KICK_WINDOW_MS) return;
+    try {
+      await this.dispatcher.kick(locationId, scheduled.targetIds);
+    } catch (error) {
+      this.logger.warn({ locationId, err: (error as Error).name }, 'dispatcher kick falhou');
+    }
+  }
+
+  /** Regra 2.3 (AGE-03.3). */
+  private async assertAccountsActive(tx: TenantTx, locationId: string, accountIds: string[]) {
+    const accounts = await tx.socialAccount.findMany({
+      where: { id: { in: accountIds }, locationId },
+      select: { id: true, name: true, status: true },
+    });
+    const inactive = accounts.filter((a) => a.status !== 'ACTIVE');
+    if (inactive.length > 0) {
+      throw accountNotActive(inactive.map((a) => ({ accountId: a.id, name: a.name, status: a.status })));
+    }
+  }
+
+  /** Regra 3 (AGE-02.1, AGE-02.2, AGE-NF5): regras da rede e limite diário contado no banco. */
+  private async assertValid(
+    tx: TenantTx,
+    locationId: string,
+    postId: string,
+    caption: string,
+    targets: CheckedTarget[],
+  ): Promise<void> {
+    const media: MediaForValidation[] = (
+      await tx.postMedia.findMany({
+        where: { postId, locationId },
+        orderBy: { position: 'asc' },
+        select: {
+          asset: {
+            select: { kind: true, mime: true, sizeBytes: true, width: true, height: true, durationMs: true },
+          },
+        },
+      })
+    ).map(({ asset }) => ({ ...asset, sizeBytes: Number(asset.sizeBytes) }));
+
+    const problems: TargetIssues[] = [];
+    for (const t of targets) {
+      const format = t.format as Parameters<typeof validateTarget>[0]['format'];
+      const issues = validateTarget({
+        platform: t.platform,
+        format,
+        caption: t.captionOverride ?? caption,
+        media,
+        options: t.options,
+      });
+      const limit = POST_RULES[t.platform][format]?.dailyLimit;
+      if (limit !== undefined && t.runAt) {
+        const used = await tx.postTarget.count({
+          where: {
+            locationId,
+            accountId: t.accountId,
+            id: { not: t.id },
+            status: { in: COUNTS_FOR_DAILY_LIMIT },
+            runAt: { gt: new Date(t.runAt.getTime() - DAY_MS), lte: t.runAt },
+          },
+        });
+        if (used >= limit) issues.push(dailyLimitIssue(t.platform, limit));
+      }
+      if (issues.length > 0) problems.push({ accountId: t.accountId, targetId: t.id, issues });
+    }
+    if (problems.length > 0) throw postValidationFailed(problems);
+  }
+
   /**
    * Trava o post e depois os destinos (a ordem do gatilho de agregação), e os relê. A reserva do
    * dispatcher espera esta trava e reavalia o horário (Regra 5.2).
@@ -337,7 +549,7 @@ export class PostsService {
     const post = await tx.post.findFirstOrThrow({ where: { id: postId, locationId } });
     const targets: LockedRow[] = await tx.postTarget.findMany({
       where: { postId, locationId },
-      select: { id: true, accountId: true, status: true, format: true, captionOverride: true, options: true },
+      select: LOCKED_SELECT,
     });
     return { post, targets };
   }
@@ -387,6 +599,37 @@ export class PostsService {
       data: assetIds.map((assetId, position) => ({ postId, locationId, assetId, position })),
     });
   }
+}
+
+const LOCKED_SELECT = {
+  id: true,
+  accountId: true,
+  platform: true,
+  status: true,
+  format: true,
+  captionOverride: true,
+  options: true,
+} as const satisfies Prisma.PostTargetSelect;
+
+const CHECKED_SELECT = {
+  id: true,
+  accountId: true,
+  platform: true,
+  format: true,
+  captionOverride: true,
+  options: true,
+  runAt: true,
+} as const satisfies Prisma.PostTargetSelect;
+
+/** Regra 2.2: truncado ao minuto; `now: true` é o instante do pedido (AGE-03.4). */
+function resolveAt(input: ScheduleInputData, now: Date): Date {
+  if (input.now) return now;
+  // Limites conferidos no horário pedido; o minuto em curso continua aceito depois de truncar.
+  const at = new Date(input.at!);
+  if (at.getTime() < now.getTime() - CLOCK_SKEW_MS) throw scheduleInPast();
+  if (at.getTime() > now.getTime() + MAX_AHEAD_MS) throw scheduleTooFar();
+  at.setUTCSeconds(0, 0);
+  return at;
 }
 
 /** AGE-01.2: antes de ir ao banco. */
