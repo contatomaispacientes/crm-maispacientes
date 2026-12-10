@@ -44,6 +44,10 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'connect_invite.created': 'Convite de conexão criado',
   'connect_invite.revoked': 'Convite de conexão revogado',
   'connect_invite.used': 'Convite de conexão usado pelo cliente',
+  'post.created': 'Post criado',
+  'post.updated': 'Post editado',
+  'post.canceled': 'Post cancelado',
+  'post.deleted': 'Post apagado',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 

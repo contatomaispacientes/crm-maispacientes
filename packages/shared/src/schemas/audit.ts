@@ -31,6 +31,10 @@ export const AUDIT_ACTIONS = [
   'connect_invite.created',
   'connect_invite.revoked',
   'connect_invite.used',
+  'post.created',
+  'post.updated',
+  'post.canceled',
+  'post.deleted',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

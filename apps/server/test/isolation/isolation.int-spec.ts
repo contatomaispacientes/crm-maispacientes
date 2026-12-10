@@ -28,6 +28,8 @@ interface Actor {
 let actors: Record<string, Actor>;
 let userOfA2: string;
 let userOfB1: string;
+/** Um post (com um destino) em cada sub-conta. */
+let posts: Record<string, string>;
 
 function send({ method, body }: IsolationCase, url: string, actor: Actor) {
   const token = new JwtService().sign(
@@ -54,6 +56,9 @@ const snapshot = async (locationId: string) => ({
   socialGrants: await db.socialGrant.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   socialAccounts: await db.socialAccount.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   connectInvites: await db.socialConnectInvite.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
+  posts: await db.post.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
+  postTargets: await db.postTarget.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
+  postMedia: await db.postMedia.findMany({ where: { locationId }, orderBy: { postId: 'asc' } }),
   oauthFlows: await redis.keys('oauth:flow:*'),
 });
 
@@ -83,6 +88,31 @@ beforeEach(async () => {
   });
   // MANAGER em A1: tem toda permissão de sub-conta que um MEMBER pode ter.
   await db.locationUser.updateMany({ where: { userId: editorA1 }, data: { role: 'MANAGER' } });
+  posts = {};
+  for (const [locationId, userId] of [
+    [ids.locationA1, editorA1],
+    [ids.locationA2, userOfA2],
+    [ids.locationB1, userOfB1],
+  ] as const) {
+    const account = await db.socialAccount.create({
+      data: {
+        locationId,
+        platform: 'FACEBOOK',
+        authProvider: 'META_FACEBOOK',
+        type: 'FACEBOOK_PAGE',
+        externalId: randomUUID(),
+        name: 'Página',
+        status: 'ACTIVE',
+        statusChangedAt: new Date(),
+        connectedAt: new Date(),
+      },
+    });
+    const post = await db.post.create({ data: { locationId, caption: 'Legenda', createdBy: userId } });
+    await db.postTarget.create({
+      data: { postId: post.id, locationId, accountId: account.id, platform: 'FACEBOOK', format: 'TEXT' },
+    });
+    posts[locationId] = post.id;
+  }
   const ownerA = await newUser(ids.agencyA, 'OWNER');
   actors = {
     'MANAGER de A1': { id: editorA1, agencyId: ids.agencyA, agencyRole: 'MEMBER' },
@@ -126,6 +156,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
           grantId: randomUUID(),
           accountId: randomUUID(),
           inviteId: randomUUID(),
+          postId: posts[locationId]!,
         });
         const res = await send(testCase, url, actors['MANAGER de A1']!);
         expect(res.status, url).toBe(404);
@@ -143,6 +174,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
         grantId: randomUUID(),
         accountId: randomUUID(),
         inviteId: randomUUID(),
+        postId: posts[ids.locationB1]!,
       });
       const res = await send(testCase, url, actors['OWNER da agência A']!);
       expect(res.status).toBe(404);
@@ -195,6 +227,29 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
         }
       },
     );
+
+    it.each(ISOLATION_CASES.filter((c) => c.path.includes(':postId')))(
+      '[AGE-11.3] $method $path com post de outra sub-conta pela URL da A1 → 404 POST_NOT_FOUND',
+      async (testCase) => {
+        for (const locationId of [ids.locationA2, ids.locationB1]) {
+          const before = await snapshot(locationId);
+          const url = fill(testCase.path, { locationId: ids.locationA1, postId: posts[locationId]! });
+          const res = await send(testCase, url, actors['OWNER da agência A']!);
+          expect(res.status, url).toBe(404);
+          expect(res.body.error.code).toBe('POST_NOT_FOUND');
+          expect(await snapshot(locationId)).toEqual(before);
+        }
+      },
+    );
+
+    it('[AGE-11.1] a lista de posts da A1 não traz post de outra sub-conta', async () => {
+      const res = await send(
+        { method: 'GET', path: '' },
+        `/locations/${ids.locationA1}/posts`,
+        actors['OWNER da agência A']!,
+      );
+      expect((res.body.items as Array<{ id: string }>).map((p) => p.id)).toEqual([posts[ids.locationA1]]);
+    });
 
     it('[FND-06.3] a lista de mídia da A1 não traz arquivo de outra sub-conta', async () => {
       await db.asset.updateMany({

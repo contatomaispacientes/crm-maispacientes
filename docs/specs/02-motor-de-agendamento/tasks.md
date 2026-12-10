@@ -22,7 +22,7 @@
 
 ## Serviço e API
 
-- [ ] 4. Implementar criar, editar, consultar, cancelar e apagar posts
+- [x] 4. Implementar criar, editar, consultar, cancelar e apagar posts
   - `modules/posts`: `POST /posts` (rascunho), `PATCH /posts/:postId` (Regra 1: versão, papel, bloqueio, destinos incluídos e tirados), `GET /posts` (datas no fuso da sub-conta, filtros por whitelist, paginação), `GET /posts/:postId`, `POST /posts/:postId/cancel`, `DELETE /posts/:postId` (Regra 4, apagar lógico); auditoria `post.created`, `post.updated`, `post.canceled`, `post.deleted`. Todas as rotas na suíte de isolamento.
   - Testes: rascunho salvo sem validação da rede; `DUPLICATE_TARGET`; conta e mídia de outra sub-conta → 404; mídia `PENDING` → `ASSET_NOT_READY`; `options` de outra plataforma → `VALIDATION_ERROR`; `POST_VERSION_CONFLICT`; EDITOR edita rascunho e recebe 403 em post agendado (estado montado direto no banco); `POST_LOCKED` com `details.targets` para destino `QUEUED`; cancelar marca só os destinos permitidos; `POST_NOT_DELETABLE`; apagado some da lista e do detalhe (404 `POST_NOT_FOUND`); lista por intervalo no fuso, por status, conta e rede, e recusa > 93 dias; VIEWER lê; auditoria sem legenda; casos de isolamento (A lê, edita, cancela e apaga post de B → 404).
   - _Requisitos: AGE-01.1, AGE-01.2, AGE-01.3, AGE-01.4, AGE-01.5, AGE-04.1, AGE-04.2, AGE-04.4, AGE-04.5, AGE-11.1, AGE-11.2, AGE-11.3, AGE-12.1, AGE-NF7_

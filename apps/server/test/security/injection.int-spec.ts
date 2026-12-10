@@ -96,8 +96,9 @@ function expectRefused(res: request.Response, context: string, also: Outcome[] =
   const { code, details } = (res.body as { error: { code: string; details?: Array<{ path: string }> } })
     .error;
   if (field && code === 'VALIDATION_ERROR') {
+    // Campo de lista: o erro pode cair no item (`status.0`).
     expect(
-      details?.map((d) => d.path),
+      details?.map((d) => d.path.replace(/\.\d+$/, '')),
       `${context} ${JSON.stringify(details)}`,
     ).toContain(field);
   }
@@ -243,6 +244,10 @@ const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
     path: () => `/locations/${ids.locationA1}/connect-invites`,
     fields: ['page', 'pageSize'],
   },
+  'GET /locations/:locationId/posts': {
+    path: () => `/locations/${ids.locationA1}/posts`,
+    fields: ['from', 'to', 'status', 'accountId', 'platform', 'page', 'pageSize'],
+  },
 };
 
 describe('[FND-08.1] filtros, ordenação e paginação', () => {
@@ -333,6 +338,22 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
     method: 'post',
     path: (bad) => `/locations/${ids.locationA1}/connect-invites/${bad}/revoke`,
   },
+  ...(['get', 'delete'] as const).map((method) => ({
+    route: `${method.toUpperCase()} /locations/:locationId/posts/:postId`,
+    method,
+    path: (bad: string) => `/locations/${ids.locationA1}/posts/${bad}`,
+  })),
+  {
+    route: 'PATCH /locations/:locationId/posts/:postId',
+    method: 'patch',
+    path: (bad) => `/locations/${ids.locationA1}/posts/${bad}`,
+    body: { version: 1, caption: 'Legenda' },
+  },
+  {
+    route: 'POST /locations/:locationId/posts/:postId/cancel',
+    method: 'post',
+    path: (bad) => `/locations/${ids.locationA1}/posts/${bad}/cancel`,
+  },
   { route: 'PATCH /users/:id', method: 'patch', path: (bad) => `/users/${bad}`, body: { name: 'Nome' } },
   ...['resend-invite', 'deactivate', 'activate', 'reset-totp'].map((action) => ({
     route: `POST /users/:id/${action}`,
@@ -356,6 +377,8 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['post', '/social-oauth/start'],
   ['get', '/connect-invites'],
   ['post', '/connect-invites'],
+  ['get', '/posts'],
+  ['post', '/posts'],
 ];
 
 describe('[FND-08.4] id de rota', () => {
@@ -496,6 +519,22 @@ const BODIES: Record<string, BodyCase> = {
     valid: () => ({ fileName: 'foto.jpg', mime: 'image/jpeg', sizeBytes: 1000 }),
     strict: ['sizeBytes'],
     literal: { mime: [[422, 'MEDIA_TYPE_NOT_ALLOWED']] },
+  },
+  'POST /locations/:locationId/posts': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/posts`,
+    valid: () => ({ caption: 'Legenda', targets: [{ accountId: randomUUID(), format: 'PHOTO' }] }),
+    strict: ['mediaAssetIds', 'targets'],
+    literal: { caption: [[404, 'SOCIAL_ACCOUNT_NOT_FOUND']] },
+    listFields: ['mediaAssetIds', 'targets'],
+  },
+  'PATCH /locations/:locationId/posts/:postId': {
+    method: 'patch',
+    path: () => `/locations/${ids.locationA1}/posts/${randomUUID()}`,
+    valid: () => ({ version: 1, caption: 'Legenda' }),
+    strict: ['version', 'mediaAssetIds', 'targets'],
+    literal: { caption: [[404, 'POST_NOT_FOUND']] },
+    listFields: ['mediaAssetIds', 'targets'],
   },
   'POST /locations/:locationId/social-oauth/start': {
     method: 'post',

@@ -52,4 +52,21 @@ export const ISOLATION_CASES: IsolationCase[] = [
     body: { platforms: ['INSTAGRAM'], validityDays: 7 },
   },
   { method: 'POST', path: '/locations/:locationId/connect-invites/:inviteId/revoke' },
+  { method: 'GET', path: '/locations/:locationId/posts' },
+  { method: 'GET', path: '/locations/:locationId/posts/:postId' },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/posts',
+    body: {
+      caption: 'Invasão',
+      targets: [{ accountId: '00000000-0000-4000-8000-000000000000', format: 'TEXT' }],
+    },
+  },
+  {
+    method: 'PATCH',
+    path: '/locations/:locationId/posts/:postId',
+    body: { version: 1, caption: 'Invadido' },
+  },
+  { method: 'POST', path: '/locations/:locationId/posts/:postId/cancel' },
+  { method: 'DELETE', path: '/locations/:locationId/posts/:postId' },
 ];
