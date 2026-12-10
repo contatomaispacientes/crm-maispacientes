@@ -52,7 +52,7 @@
   - Testes: `NEEDS_REAUTH` e desconexão retêm `SCHEDULED`, `QUEUED` e `RETRYING` da conta e não tocam os de outras contas; `PUBLISHING` termina pelo caminho normal; reconectar libera os futuros e deixa os vencidos `OVERDUE`; `resolve` publica agora, reagenda (com as regras de agendamento) e cancela; `resolve` fora de `OVERDUE` e `retry` fora de `FAILED` → `POST_NOT_RETRYABLE`; `retry` com conta sem acesso → `ACCOUNT_NOT_ACTIVE`; `retry` zera as tentativas automáticas e usa `attempt` novo; contagem do preview conta posts distintos agendados ou retidos; isolamento (A tenta de novo e resolve destino de B → 404).
   - _Requisitos: AGE-08.4, AGE-08.5, AGE-09.1, AGE-09.2, AGE-09.3, AGE-09.4, AGE-09.5, AGE-12.1, AGE-12.2, AGE-NF7_
 
-- [ ] 10. Enviar o e-mail de falha
+- [x] 10. Enviar o e-mail de falha
   - Regra 10: trava `post-failed-mail:<postId>` por 1 h, job `mail/post-failed` com 60 s de atraso, destinatários (autor ativo + MANAGERs via `RecipientsService`), conteúdo com rede, conta, motivo pt-BR e link; Redis fora envia sem trava.
   - Testes: dois destinos falhando no mesmo minuto → um e-mail com os dois; nova falha 10 min depois → sem e-mail; depois de 1 h → novo e-mail; autor inativo não recebe; VIEWER e EDITOR que não são autores não recebem; e-mail sem legenda nem dado de acesso; Redis parado ainda envia.
   - _Requisitos: AGE-08.6, AGE-NF6_

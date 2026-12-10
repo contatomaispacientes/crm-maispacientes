@@ -8,6 +8,10 @@ export const MAIL_QUEUE = 'mail';
 export const INVITE_EMAIL_JOB = 'invite-email';
 export const CONNECTION_NOTICE_JOB = 'connection-notice';
 export const INVITE_ACCOUNTS_CONNECTED_JOB = 'invite-accounts-connected';
+export const POST_FAILED_JOB = 'post-failed';
+
+/** Regra 10 da spec 02: espera para juntar no mesmo e-mail os destinos do post que falharem juntos. */
+export const POST_FAILED_DELAY_MS = 60_000;
 
 /** Redis fora não pode deixar a requisição pendurada: o BullMQ espera a conexão voltar. */
 const ENQUEUE_TIMEOUT_MS = 3_000;
@@ -36,7 +40,13 @@ export interface InviteAccountsConnectedJob extends TenantJobData {
   accountIds: string[];
 }
 
-export type MailJob = InviteEmailJob | ConnectionNoticeJob | InviteAccountsConnectedJob;
+/** Destinos do post que falharam (AGE-08.6). Só ids: o worker lê os destinos `FAILED` na hora. */
+export interface PostFailedJob extends TenantJobData {
+  locationId: string;
+  postId: string;
+}
+
+export type MailJob = InviteEmailJob | ConnectionNoticeJob | InviteAccountsConnectedJob | PostFailedJob;
 
 const withTimeout = async <T>(promise: Promise<T>): Promise<T> => {
   let timer: NodeJS.Timeout | undefined;
@@ -106,5 +116,23 @@ export class MailQueue implements OnModuleInit {
     };
     const jobId = `invite-connected-${grantId}`;
     await withTimeout(enqueueForTenant(queue, INVITE_ACCOUNTS_CONNECTED_JOB, data, { jobId }));
+  }
+
+  /**
+   * Regra 10 da spec 02: a trava de 1 h no Redis já garante um e-mail por post por hora; sem
+   * `jobId`, para o próximo e-mail depois da hora não esbarrar no job concluído.
+   */
+  async enqueuePostFailed(data: PostFailedJob): Promise<void> {
+    const queue = {
+      add: (name: string, payload: PostFailedJob) =>
+        this.queue.add(name, payload, {
+          delay: POST_FAILED_DELAY_MS,
+          attempts: 5,
+          backoff: { type: 'exponential', delay: 30_000 },
+          removeOnComplete: { age: 86_400 },
+          removeOnFail: { age: 7 * 86_400 },
+        }),
+    };
+    await withTimeout(enqueueForTenant(queue, POST_FAILED_JOB, data));
   }
 }

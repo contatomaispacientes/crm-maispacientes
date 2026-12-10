@@ -20,6 +20,7 @@ import { ProviderAuthError } from '../../integrations/social/social-provider';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccountNotUsableError, GrantTokensService } from '../connections/grant-tokens.service';
+import { PostFailedNotifier } from './post-failed-mail';
 import { type DiscardJob, type PrepareJob, PublishQueue } from './publish-queue';
 import {
   errorKind,
@@ -63,6 +64,7 @@ export class PrepareService {
     private readonly cipher: SecretCipher,
     private readonly audit: AuditService,
     private readonly queue: PublishQueue,
+    private readonly failedMail: PostFailedNotifier,
   ) {}
 
   async prepare(job: PrepareJob): Promise<void> {
@@ -238,13 +240,16 @@ export class PrepareService {
     return { agencyId, locationId: target.locationId };
   }
 
-  private fail(target: PreparingTarget, reason: PostFailureReason, messageKey: PostFailureMessageKey) {
-    return this.transition(
+  private async fail(target: PreparingTarget, reason: PostFailureReason, messageKey: PostFailureMessageKey) {
+    const changed = await this.transition(
       target,
       { status: 'FAILED', failureReason: reason, failureMessage: POST_FAILURE_MESSAGES[messageKey] },
       'post_target.failed',
       { reason, stage: 'prepare' },
     );
+    // Depois do commit (Regra 10, AGE-08.6).
+    if (changed) await this.failedMail.notify(target.locationId, target.postId);
+    return changed;
   }
 
   private hold(target: PreparingTarget, reason: PostHoldReason) {

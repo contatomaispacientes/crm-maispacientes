@@ -15,7 +15,8 @@ import { SocialAuthProcessor } from './social-auth.processor';
 /**
  * O que o processo worker faz pelas conexões: fotos, renovação de acesso, `NEEDS_REAUTH` e
  * avisos. Exporta `GrantTokensService`, a porta dos tokens para as specs 02 e 04, e
- * `ConnectionHealthService`, para a publicação marcar `NEEDS_REAUTH` (AGE-08.4).
+ * `ConnectionHealthService`, para a publicação marcar `NEEDS_REAUTH` (AGE-08.4), e a `MailQueue`
+ * (uma instância só no processo), para o e-mail de falha (AGE-08.6).
  */
 @Module({
   imports: [
@@ -32,6 +33,6 @@ import { SocialAuthProcessor } from './social-auth.processor';
     AuditService,
     { provide: AccountStatusListener, useClass: HoldsService },
   ],
-  exports: [GrantTokensService, ConnectionHealthService],
+  exports: [GrantTokensService, ConnectionHealthService, MailQueue],
 })
 export class SocialAuthWorkerModule {}

@@ -8,6 +8,7 @@ import { ENV } from '../../config/env.module';
 import { MailAdapter } from '../../integrations/mail/mail.adapter';
 import { ConnectionNoticeMailer } from '../connections/connection-notice.mailer';
 import { InviteConnectedMailer } from '../connections/invite-connected.mailer';
+import { PostFailedMailer } from '../posts/post-failed-mail';
 import { inviteEmail, inviteLink } from './invite-email';
 import {
   CONNECTION_NOTICE_JOB,
@@ -18,9 +19,14 @@ import {
   type InviteEmailJob,
   MAIL_QUEUE,
   type MailJob,
+  POST_FAILED_JOB,
+  type PostFailedJob,
 } from './mail-queue';
 
-/** Consumidor da fila `mail` (processo worker): convites de usuário, avisos de conta e contas do convite. */
+/**
+ * Consumidor da fila `mail` (processo worker): convites de usuário, avisos de conta, contas do
+ * convite e falhas de publicação.
+ */
 @Processor(MAIL_QUEUE)
 export class MailProcessor extends WorkerHost {
   private readonly logger = new Logger(MailProcessor.name);
@@ -29,6 +35,7 @@ export class MailProcessor extends WorkerHost {
     private readonly mail: MailAdapter,
     private readonly connectionNotice: ConnectionNoticeMailer,
     private readonly inviteConnected: InviteConnectedMailer,
+    private readonly postFailed: PostFailedMailer,
     @Inject(ENV) private readonly env: Env,
   ) {
     super();
@@ -55,6 +62,13 @@ export class MailProcessor extends WorkerHost {
         UuidSchema.parse(data.inviteId);
         UuidSchema.array().min(1).parse(data.accountIds);
         await this.inviteConnected.send(data);
+        return;
+      }
+      if (job.name === POST_FAILED_JOB) {
+        const data = job.data as PostFailedJob;
+        if (!data.locationId) throw new Error('e-mail de falha sem sub-conta');
+        UuidSchema.parse(data.postId);
+        await this.postFailed.send(data);
         return;
       }
       throw new Error(`job de e-mail desconhecido: ${job.name}`);

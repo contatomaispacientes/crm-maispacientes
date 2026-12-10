@@ -21,6 +21,7 @@ import { ProviderAuthError, ProviderTemporaryError } from '../../integrations/so
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccountNotUsableError, GrantTokensService } from '../connections/grant-tokens.service';
+import { PostFailedNotifier } from './post-failed-mail';
 import type { PublishJob } from './publish-queue';
 import { errorKind, lockPostOf, PublishTargetLoader, publishCredentials } from './publish-target.loader';
 
@@ -85,6 +86,7 @@ export class PublishService {
     private readonly publishers: PublisherRegistry,
     private readonly cipher: SecretCipher,
     private readonly audit: AuditService,
+    private readonly failedMail: PostFailedNotifier,
   ) {}
 
   async publish(job: PublishJob): Promise<void> {
@@ -284,7 +286,7 @@ export class PublishService {
   }
 
   private async fail(target: Reserved, reason: PostFailureReason, messageKey: PostFailureMessageKey) {
-    await this.transition(
+    const changed = await this.transition(
       target,
       {
         status: 'FAILED',
@@ -295,6 +297,8 @@ export class PublishService {
       'post_target.failed',
       { reason },
     );
+    // Depois do commit: o aviso nunca desfaz a transição (Regra 10, AGE-08.6).
+    if (changed) await this.failedMail.notify(target.locationId, target.postId);
   }
 
   private async hold(target: Reserved, reason: PostHoldReason) {
