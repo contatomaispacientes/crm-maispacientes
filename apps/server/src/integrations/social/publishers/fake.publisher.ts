@@ -41,6 +41,7 @@ export class FakePublisher implements SocialPublisher {
   readonly posted: FakeNetworkPost[] = [];
   readonly calls = { publish: 0, verify: 0 };
   private script: FakePublishOutcome[] = [];
+  private verifyScript: (VerifyResult | Error)[] = [];
 
   constructor(readonly platform: SocialPlatform) {}
 
@@ -50,7 +51,17 @@ export class FakePublisher implements SocialPublisher {
     return this;
   }
 
+  /**
+   * Próximos resultados do `verify`, em ordem (um `Error` é lançado). Sem roteiro, responde pelo
+   * que está em `posted`: `PUBLISHED` ou `NOT_PUBLISHED`.
+   */
+  willVerify(...results: (VerifyResult | Error)[]): this {
+    this.verifyScript.push(...results);
+    return this;
+  }
+
   reset(): void {
+    this.verifyScript = [];
     this.latencyMs = 0;
     this.posted.length = 0;
     this.script = [];
@@ -81,6 +92,9 @@ export class FakePublisher implements SocialPublisher {
 
   verify(context: VerifyContext): Promise<VerifyResult> {
     this.calls.verify += 1;
+    const scripted = this.verifyScript.shift();
+    if (scripted instanceof Error) return Promise.reject(scripted);
+    if (scripted) return Promise.resolve(scripted);
     const found = this.posted.find((p) => p.targetId === context.target.id);
     return Promise.resolve(
       found

@@ -216,7 +216,8 @@ describe('[AGE-03] agendar', () => {
     expect(far.body.error.code).toBe('SCHEDULE_TOO_FAR');
     expect((await targetsOf(postId))[0]).toMatchObject({ status: 'DRAFT', runAt: null });
 
-    // Relógio do navegador 30 s atrasado: ainda aceito.
+    // Relógio do navegador 30 s atrasado: ainda aceito. Sem despacho imediato, para reagendar em seguida.
+    vi.spyOn(app.get(PostDispatcher), 'kick').mockResolvedValue();
     const skew = await api.schedule(postId, { at: new Date(Date.now() - 30_000).toISOString() });
     expect(skew.status, JSON.stringify(skew.body)).toBe(200);
     const limit = await api.schedule(postId, {
@@ -322,7 +323,8 @@ describe('[AGE-03] agendar', () => {
     const res = await (await as('MANAGER')).schedule(postId, { now: true });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const [row] = await targetsOf(postId);
-    expect(row!.status).toBe('SCHEDULED');
+    // Reservado na hora pelo kick (Regra 2.6), sem esperar o ciclo do scheduler.
+    expect(row).toMatchObject({ status: 'QUEUED', attempt: 1 });
     expect(row!.runAt!.getTime()).toBeGreaterThanOrEqual(before - 1000);
     expect(row!.runAt!.getTime()).toBeLessThanOrEqual(Date.now());
     expect(kick).toHaveBeenCalledWith(ids.locationA1, [targets[0]!.id]);

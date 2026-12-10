@@ -10,6 +10,7 @@ import type Redis from 'ioredis';
 import { REDIS, whenRedisReady } from '../../infra/redis/redis.module';
 import { AssetCleanupService } from './asset-cleanup.service';
 import { ConnectionsSweepsService } from './connections-sweeps';
+import { DISPATCH_INTERVAL_MS, Dispatcher } from './dispatcher';
 import {
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_KEY,
@@ -52,12 +53,14 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
   private leader = false;
   private stopped = false;
   private timer: NodeJS.Timeout | undefined;
+  private dispatchTimer: NodeJS.Timeout | undefined;
   private current: Promise<void> | undefined;
 
   constructor(
     @Inject(REDIS) private readonly redis: Redis,
     private readonly cleanup: AssetCleanupService,
     private readonly sweeps: ConnectionsSweepsService,
+    private readonly dispatcher: Dispatcher,
   ) {}
 
   get isLeader(): boolean {
@@ -66,13 +69,17 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
 
   async onApplicationBootstrap() {
     await this.loop();
+    this.dispatchLoop();
   }
 
   /** Antes de o Redis desconectar: solta a trava para a outra instância não esperar os 60 s. */
   async onModuleDestroy() {
     this.stopped = true;
     clearTimeout(this.timer);
+    clearTimeout(this.dispatchTimer);
     await this.current;
+    // O ciclo do dispatcher em andamento termina antes de o banco e o Redis fecharem.
+    await this.dispatcher.idle();
     await this.cleanup.idle();
     await this.sweeps.idle();
     if (!this.leader) return;
@@ -88,6 +95,21 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
       this.current = undefined;
     });
     return this.current;
+  }
+
+  /** Despacho (Regra 5): só a dona da trava (FND-12.3). Nunca rejeita. */
+  async dispatchIfLeader(): Promise<boolean> {
+    if (!this.leader || this.stopped) return false;
+    await this.dispatcher.tick();
+    return true;
+  }
+
+  /** Ciclo próprio de 5 s, ao lado do heartbeat de 15 s; o próximo só começa depois do anterior. */
+  private dispatchLoop(): void {
+    if (this.stopped) return;
+    this.dispatchTimer = setTimeout(() => {
+      void this.dispatchIfLeader().finally(() => this.dispatchLoop());
+    }, DISPATCH_INTERVAL_MS);
   }
 
   private async loop(): Promise<void> {

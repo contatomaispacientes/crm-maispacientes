@@ -2,13 +2,19 @@ import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { processInTenant } from '../../common/tenant/tenant-jobs';
-import { PUBLISH_JOB, type PublishJob, PublishJobSchema, publishQueueName } from './publish-queue';
+import {
+  PUBLISH_JOB,
+  type PublishJob,
+  PublishJobSchema,
+  publishQueueName,
+  VERIFY_JOB,
+} from './publish-queue';
 import { PublishService } from './publish.service';
 
 /**
  * Consumidor das filas `publish-<rede>` (processo worker). O payload é conferido com o schema
- * estrito antes de tudo: só ids (AGE-NF6). `prepare`, `verify` e `discard-prepared` entram nas
- * próximas tarefas. `@Injectable` aqui guarda os tipos do construtor para as subclasses.
+ * estrito antes de tudo: só ids (AGE-NF6). `prepare` e `discard-prepared` entram nas próximas
+ * tarefas. `@Injectable` aqui guarda os tipos do construtor para as subclasses.
  */
 @Injectable()
 abstract class PublishProcessor extends WorkerHost {
@@ -20,8 +26,10 @@ abstract class PublishProcessor extends WorkerHost {
 
   process(job: Job<PublishJob>): Promise<void> {
     return processInTenant(job, async () => {
-      if (job.name !== PUBLISH_JOB) throw new Error(`job de publicação desconhecido: ${job.name}`);
-      await this.service.publish(PublishJobSchema.parse(job.data));
+      const data = PublishJobSchema.parse(job.data);
+      if (job.name === PUBLISH_JOB) await this.service.publish(data);
+      else if (job.name === VERIFY_JOB) await this.service.verify(data);
+      else throw new Error(`job de publicação desconhecido: ${job.name}`);
     });
   }
 

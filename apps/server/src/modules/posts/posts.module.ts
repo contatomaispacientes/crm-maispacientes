@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
-import { NoopPostDispatcher, PostDispatcher } from './post-dispatcher';
+import { ApiPostDispatcher, PostDispatcher } from './post-dispatcher';
 import { PostsController } from './posts.controller';
+import { PostsDispatchModule } from './posts-dispatch.module';
 import { PostsService } from './posts.service';
 
 /** Posts e destinos (spec 02). */
 @Module({
+  imports: [PostsDispatchModule],
   controllers: [PostsController],
-  providers: [PostsService, { provide: PostDispatcher, useClass: NoopPostDispatcher }],
+  providers: [PostsService, { provide: PostDispatcher, useClass: ApiPostDispatcher }],
 })
 export class PostsModule {}

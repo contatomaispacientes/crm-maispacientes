@@ -18,10 +18,11 @@ import {
   type PublishState,
   type PublishTarget,
   ProviderRejectedError,
+  type VerifyResult,
 } from '../../integrations/social/publishers/social-publisher';
 import { ProviderAuthError, ProviderTemporaryError } from '../../integrations/social/social-provider';
 import { StorageAdapter } from '../../integrations/storage/storage.adapter';
-import { AppPrismaService } from '../../prisma/app-prisma.service';
+import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccountNotUsableError, GrantTokensService } from '../connections/grant-tokens.service';
 import { ConnectionHealthService } from '../connections/health.service';
@@ -39,6 +40,9 @@ export function retryDelayMs(autoRetries: number): number | null {
 
 /** Prazo do worker em `PUBLISHING`; vencido, o dispatcher manda verificar (Regra 5.6). */
 const LEASE_RENEW_MS = 60_000;
+/** Regra 7b: `IN_PROGRESS` reconsulta a cada minuto, até 30 min desde o início do envio. */
+export const VERIFY_RECHECK_MS = 60_000;
+export const VERIFY_WINDOW_MS = 30 * 60_000;
 /** Link de leitura da mídia para a rede: 1 h (AGE-NF6). */
 const SIGNED_URL_TTL_S = 3_600;
 
@@ -52,6 +56,7 @@ interface ReservedRow {
   options: Record<string, unknown>;
   auto_retries: number;
   publish_state_enc: string | null;
+  send_started_at: Date | null;
   lag_ms: number | null;
 }
 
@@ -154,6 +159,67 @@ export class PublishService {
     }
   }
 
+  /**
+   * Job `verify` (Regra 7b, AGE-10.2, AGE-10.3): o envio pode ter saído e ninguém sabe. Consulta a
+   * rede antes de qualquer nova tentativa. Enquanto a rede processa (`IN_PROGRESS`), até 30 min
+   * desde o início do envio, o prazo passa a vencer em 1 min: o dispatcher manda outro `verify`.
+   */
+  async verify(job: PublishJob, now = new Date()): Promise<void> {
+    const target = await this.reserveForVerify(job);
+    if (!target) return;
+    if (!target.sendStartedAt) {
+      // Nada foi enviado: repetir é seguro (Regra 8).
+      await this.retry(target, 'LEASE_EXPIRED');
+      return;
+    }
+
+    let result: VerifyResult;
+    try {
+      const credentials = await this.tokens.getCredentials(target.accountId);
+      const loaded = await this.load(target, false);
+      if (!loaded) throw new Error('post do destino não encontrado');
+      result = await this.publishers.get(target.platform).verify({
+        credentials: {
+          accountId: credentials.accountId,
+          externalId: credentials.externalId,
+          accessToken: credentials.accessToken,
+        },
+        target: loaded,
+        state: target.stateEnc ? (JSON.parse(this.cipher.decrypt(target.stateEnc)) as PublishState) : null,
+        sendStartedAt: target.sendStartedAt,
+      });
+    } catch (error) {
+      if (error instanceof ProviderAuthError) await this.markReauth(target, error);
+      // Sem acesso não há como conferir: só o tempo decide (abaixo). Erro temporário reconsulta.
+      result = error instanceof ProviderTemporaryError ? { status: 'IN_PROGRESS' } : { status: 'UNKNOWN' };
+      this.logger.warn({
+        msg: 'verify_error',
+        locationId: target.locationId,
+        targetId: target.id,
+        attempt: target.attempt,
+        error: errorKind(error),
+      });
+    }
+
+    if (result.status === 'IN_PROGRESS') {
+      if (now.getTime() - target.sendStartedAt.getTime() < VERIFY_WINDOW_MS) {
+        await this.write(target, { leaseUntil: new Date(now.getTime() + VERIFY_RECHECK_MS) });
+        return;
+      }
+      result = { status: 'UNKNOWN' };
+    }
+    if (result.status === 'PUBLISHED') await this.succeed(target, result.result);
+    else if (result.status === 'NOT_PUBLISHED') await this.retry(target, 'NOT_PUBLISHED');
+    else await this.fail(target, 'PUBLISH_UNCONFIRMED', 'PUBLISH_UNCONFIRMED');
+    this.logger.log({
+      msg: 'verify_done',
+      locationId: target.locationId,
+      targetId: target.id,
+      attempt: target.attempt,
+      result: result.status,
+    });
+  }
+
   /** Regra 7.6. */
   private async onError(target: Reserved, error: unknown, sendStarted: boolean): Promise<void> {
     if (error instanceof ProviderRejectedError) {
@@ -164,13 +230,7 @@ export class PublishService {
     if (error instanceof ProviderAuthError || error instanceof AccountNotUsableError) {
       // AGE-08.4: a rede recusou o acesso; nada foi publicado.
       await this.hold(target, 'ACCOUNT_NEEDS_REAUTH');
-      if (error instanceof ProviderAuthError) {
-        const account = await this.prisma.db.socialAccount.findFirst({
-          where: { id: target.accountId },
-          select: { grantId: true },
-        });
-        if (account?.grantId) await this.health.markGrantNeedsReauth(account.grantId, error.reason);
-      }
+      if (error instanceof ProviderAuthError) await this.markReauth(target, error);
       return;
     }
     if (sendStarted) {
@@ -188,6 +248,15 @@ export class PublishService {
       return;
     }
     await this.retry(target, errorKind(error));
+  }
+
+  /** AGE-08.4: a conta passa a `NEEDS_REAUTH` (Regra 6 da spec 01). */
+  private async markReauth(target: Reserved, error: ProviderAuthError): Promise<void> {
+    const account = await this.prisma.db.socialAccount.findFirst({
+      where: { id: target.accountId },
+      select: { grantId: true },
+    });
+    if (account?.grantId) await this.health.markGrantNeedsReauth(account.grantId, error.reason);
   }
 
   /** Regra 8 (AGE-08.1, AGE-08.2). */
@@ -323,10 +392,7 @@ export class PublishService {
    */
   private async reserve(job: PublishJob): Promise<Reserved | null> {
     const rows = await this.prisma.tenantTransaction(async (tx) => {
-      await tx.$queryRaw`
-        SELECT p.id FROM posts p
-        WHERE p.id = (SELECT post_id FROM post_targets WHERE id = ${job.targetId}::uuid)
-        FOR UPDATE`;
+      await lockPostOf(tx, job.targetId);
       return tx.$queryRaw<ReservedRow[]>`
         UPDATE post_targets
            SET status = 'PUBLISHING', status_changed_at = now(), updated_at = now(),
@@ -334,7 +400,7 @@ export class PublishService {
                started_at = coalesce(started_at, now()), send_started_at = null
          WHERE id = ${job.targetId}::uuid AND status = 'QUEUED' AND attempt = ${job.attempt}
         RETURNING id, post_id, account_id, platform::text AS platform, format::text AS format,
-                  caption_override, options, auto_retries, publish_state_enc,
+                  caption_override, options, auto_retries, publish_state_enc, send_started_at,
                   (extract(epoch FROM (now() - coalesce(next_attempt_at, run_at))) * 1000)::float8 AS lag_ms`;
     });
     const row = rows[0];
@@ -363,8 +429,47 @@ export class PublishService {
     };
   }
 
-  /** Regra 7.3: relê o post e valida de novo (sem rede). `null` se não cabe mais. */
-  private async load(target: Reserved): Promise<PublishTarget | null> {
+  /**
+   * Regra 7b.1: a mesma tentativa, ainda `PUBLISHING`, com o prazo do worker vencido (ninguém mais
+   * trabalha nela). Renova o prazo: um segundo `verify` ao mesmo tempo não acha nada.
+   */
+  private async reserveForVerify(
+    job: PublishJob,
+  ): Promise<(Reserved & { sendStartedAt: Date | null }) | null> {
+    const rows = await this.prisma.tenantTransaction(async (tx) => {
+      await lockPostOf(tx, job.targetId);
+      return tx.$queryRaw<ReservedRow[]>`
+        UPDATE post_targets
+           SET lease_until = now() + interval '5 minutes', updated_at = now()
+         WHERE id = ${job.targetId}::uuid AND status = 'PUBLISHING' AND attempt = ${job.attempt}
+           AND lease_until < now()
+        RETURNING id, post_id, account_id, platform::text AS platform, format::text AS format,
+                  caption_override, options, auto_retries, publish_state_enc, send_started_at,
+                  null::float8 AS lag_ms`;
+    });
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      postId: row.post_id,
+      accountId: row.account_id,
+      locationId: job.locationId,
+      platform: row.platform,
+      format: row.format,
+      captionOverride: row.caption_override,
+      options: row.options,
+      autoRetries: row.auto_retries,
+      stateEnc: row.publish_state_enc,
+      attempt: job.attempt,
+      sendStartedAt: row.send_started_at,
+    };
+  }
+
+  /**
+   * Regra 7.3: relê o post e valida de novo (sem rede). `null` se não cabe mais. A verificação
+   * (Regra 7b) lê sem validar: o que importa é achar o que já foi enviado.
+   */
+  private async load(target: Reserved, validate = true): Promise<PublishTarget | null> {
     const post = await this.prisma.db.post.findFirst({
       where: { id: target.postId, locationId: target.locationId },
       select: {
@@ -397,7 +502,7 @@ export class PublishService {
       media: assets,
       options: target.options,
     });
-    if (issues.length > 0) return null;
+    if (validate && issues.length > 0) return null;
 
     const media: PublishMedia[] = assets.map((asset) => {
       const key = assetStorageKey(target.locationId, asset.id);
@@ -431,4 +536,12 @@ function errorKind(error: unknown): string {
   if (error instanceof ProviderTemporaryError) return error.kind;
   if (error instanceof Error) return error.name;
   return 'UNKNOWN';
+}
+
+/** Trava o post do destino antes de mexer nele: a ordem do gatilho e da edição, sem impasse. */
+async function lockPostOf(tx: TenantTx, targetId: string): Promise<void> {
+  await tx.$queryRaw`
+    SELECT p.id FROM posts p
+    WHERE p.id = (SELECT post_id FROM post_targets WHERE id = ${targetId}::uuid)
+    FOR UPDATE`;
 }

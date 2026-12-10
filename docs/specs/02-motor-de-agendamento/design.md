@@ -247,11 +247,11 @@ Também no shared: `validateTarget(input, rules) → PostIssue[]` (função pura
        OR (t.status = 'RETRYING' AND t.next_attempt_at <= now() + interval '60 seconds'))
    RETURNING t.id, t.attempt, t.platform, coalesce(t.next_attempt_at, t.run_at) AS due
    ```
-   (escrito com `Prisma.sql`/`$queryRaw` parametrizado, ADR-004). Uma edição concorrente segura a linha (`FOR UPDATE` da Regra 1); a reserva espera e reavalia o `WHERE`, então um horário mudado não é despachado.
+   (escrito com `Prisma.sql`/`$queryRaw` parametrizado, ADR-004; os posts dos destinos são travados antes, em ordem de id, e a reserva de um `SCHEDULED` limpa um `next_attempt_at` antigo, que senão adiantaria o atraso do job). Uma edição concorrente segura a linha (`FOR UPDATE` da Regra 1); a reserva espera e reavalia o `WHERE`, então um horário mudado não é despachado.
 3. Para cada linha reservada: job `publish` na fila da rede, `jobId = publish-<id>-<attempt>`, `delay = max(0, due - now)`.
 4. Retenção de segurança (AGE-09.1): `SCHEDULED`/`RETRYING`/`QUEUED` de conta que não está `ACTIVE` → `ON_HOLD` com o motivo da conta (Regra 9). Cobre uma transição que o gancho da Regra 9 tenha perdido.
 5. Vencidos (AGE-05.3): `SCHEDULED` com `run_at < now - 30 min` → `ON_HOLD`, `hold_reason = 'OVERDUE'`; auditoria `post_target.held` com autor sistema.
-6. Recuperação de jobs perdidos (Redis reiniciado, scheduler caiu entre reservar e enfileirar): `QUEUED` com `queued_at < now - 2 min` e vencido há mais de 60 s → enfileira de novo com o **mesmo** `jobId` (o BullMQ ignora id que já existe; jobs concluídos ficam 24 h para isso). `PUBLISHING` com `lease_until < now` → job `verify` (`jobId = verify-<id>-<attempt>`).
+6. Recuperação de jobs perdidos (Redis reiniciado, scheduler caiu entre reservar e enfileirar): `QUEUED` com `queued_at < now - 2 min` e vencido há mais de 60 s → enfileira de novo com o **mesmo** `jobId` (o BullMQ ignora id que já existe; jobs concluídos ficam 24 h para isso; um job que falhou antes de reservar volta com `retry`). `PUBLISHING` com `lease_until < now` → job `verify` (`jobId = verify-<id>-<attempt>-<lease_until em ms>`: um por prazo vencido; um worker que cai no meio da verificação deixa um prazo novo, que ganha job novo).
 7. Preparação (Regra 6): `SCHEDULED` com `run_at ≤ now + 10 min` e `prepared_version` diferente de `posts.version` → job `prepare` (`jobId = prepare-<id>-<version>`).
 8. Cada passo grava o tempo do ciclo no log (`dispatcher_tick_ms`) e quantos itens tratou.
 
@@ -281,8 +281,9 @@ Também no shared: `validateTarget(input, rules) → PostIssue[]` (função pura
 3. Senão, `publisher.verify(estado)`:
    - `PUBLISHED(resultado)` → `PUBLISHED` com os dados achados;
    - `NOT_PUBLISHED` → Regra 8 (é seguro repetir);
-   - `IN_PROGRESS` → reagenda o `verify` em 1 min, até 30 min desde `send_started_at`; depois, `UNKNOWN`;
+   - `IN_PROGRESS` → `lease_until = now + 1 min`, e o dispatcher manda outro `verify` quando vencer, até 30 min desde `send_started_at`; depois, `UNKNOWN`;
    - `UNKNOWN` → `FAILED`, `PUBLISH_UNCONFIRMED`, "Confira na rede antes de tentar de novo" (AGE-10.3); e-mail da Regra 10.
+   - Sem como consultar (conta sem acesso, erro de autorização, erro inesperado) → `UNKNOWN`; erro de autorização também marca `NEEDS_REAUTH`. Erro temporário da rede → `IN_PROGRESS`.
 
 | Rede | Ponto sem volta | Como verifica |
 | --- | --- | --- |
@@ -318,7 +319,7 @@ Também no shared: `validateTarget(input, rules) → PostIssue[]` (função pura
 | --- | --- | --- | --- | --- | --- |
 | `publish-instagram`, `publish-facebook`, `publish-tiktok`, `publish-youtube` | `publish` `{ targetId, attempt }` | dispatcher, `kick` | sub-conta | nenhum no BullMQ (Regra 8 no banco) | AGE-05, 07, 08, 10.1 |
 | idem | `prepare` `{ targetId, version }` | dispatcher, `kick` | sub-conta | 3, 1 min | AGE-06 |
-| idem | `verify` `{ targetId, attempt }` | dispatcher, o próprio `verify` | sub-conta | 3, 30 s | AGE-10.2, 10.3 |
+| idem | `verify` `{ targetId, attempt }` | dispatcher, o próprio `verify` | sub-conta | nenhum no BullMQ: erro temporário da rede conta como `IN_PROGRESS`; com erro inesperado, o dispatcher manda outro quando o prazo vencer de novo | AGE-10.2, 10.3 |
 | idem | `discard-prepared` `{ targetId, state }` (estado cifrado) | Regras 1.8 e 4 | sub-conta | 5, exponencial 1 min | AGE-04.3 |
 | `mail` | `post-failed` `{ postId }` | Regra 10 | sub-conta | 5, exponencial 30 s | AGE-08.6 |
 | `media` | `asset-probe` `{ assetId }` | `complete` do asset | sub-conta | 3 | AGE-02.1 |
@@ -398,3 +399,4 @@ Cada teste cita o ID: `it('[AGE-10.3] resultado incerto sem verificação vira P
 | --- | --- |
 | 09/12/2026 | Versão inicial. Schema novo: `posts`, `post_media`, `post_targets`, cinco enums e gatilho de agregação (registrados em `data-model.md`). Permissões `POSTS_VIEW`, `POSTS_EDIT`, `POSTS_PUBLISH`; limite `posts_write`; ADR-020 e ADR-021. Fecham as perguntas em aberto do requirements: cotas na tabela de regras e na Regra 13 (a reconferir na tarefa de cada rede); verificação de existência na tabela da Regra 7b. Mudanças em specs anteriores: `DELETE` de asset ganha `ASSET_IN_USE` e o `complete` passa a enfileirar a medição (spec 00); a spec 01 ganha a interface `AccountStatusListener`, chamada na transação de mudança de status da conta. Códigos novos além do requirements: `POST_VERSION_CONFLICT`, `POST_NOT_DELETABLE`, `ASSET_IN_USE`. |
 | 09/12/2026 | Aprovado pelo dono; ADR-020 e ADR-021 aceitos. |
+| 10/12/2026 | Tarefa 7: `jobId` do `verify` leva o prazo vencido (`verify-<id>-<attempt>-<lease>`), e o `IN_PROGRESS` reconsulta pelo dispatcher (prazo de 1 min), sem retry do BullMQ: um worker que cai no meio da verificação não deixa o destino preso; sem como consultar a rede depois do envio → `UNKNOWN`; a reserva trava os posts antes e limpa `next_attempt_at` antigo de destino `SCHEDULED`; a recuperação reativa job de publicação que falhou antes de reservar. |
