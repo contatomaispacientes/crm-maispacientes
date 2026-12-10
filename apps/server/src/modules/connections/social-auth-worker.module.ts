@@ -12,7 +12,8 @@ import { SocialAuthProcessor } from './social-auth.processor';
 
 /**
  * O que o processo worker faz pelas conexões: fotos, renovação de acesso, `NEEDS_REAUTH` e
- * avisos. Exporta `GrantTokensService`, a porta dos tokens para as specs 02 e 04.
+ * avisos. Exporta `GrantTokensService`, a porta dos tokens para as specs 02 e 04, e
+ * `ConnectionHealthService`, para a publicação marcar `NEEDS_REAUTH` (AGE-08.4).
  */
 @Module({
   imports: [
@@ -28,6 +29,6 @@ import { SocialAuthProcessor } from './social-auth.processor';
     SecretCipher,
     AuditService,
   ],
-  exports: [GrantTokensService],
+  exports: [GrantTokensService, ConnectionHealthService],
 })
 export class SocialAuthWorkerModule {}

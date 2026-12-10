@@ -50,6 +50,10 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'post.scheduled': 'Post agendado',
   'post.rescheduled': 'Post reagendado',
   'post.deleted': 'Post apagado',
+  'post_target.published': 'Post publicado na rede',
+  'post_target.failed': 'Publicação falhou',
+  'post_target.retrying': 'Nova tentativa de publicação agendada',
+  'post_target.held': 'Publicação retida',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 

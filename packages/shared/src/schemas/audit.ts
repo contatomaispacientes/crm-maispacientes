@@ -37,6 +37,10 @@ export const AUDIT_ACTIONS = [
   'post.rescheduled',
   'post.canceled',
   'post.deleted',
+  'post_target.published',
+  'post_target.failed',
+  'post_target.retrying',
+  'post_target.held',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

@@ -1,0 +1,123 @@
+import type { PostFailureMessageKey, PostFormat, SocialPlatform } from '@crmsociais/shared';
+import type { Readable } from 'node:stream';
+
+/**
+ * Contrato dos publishers (spec 02, Regras 6, 7 e 7b). Cada rede implementa um; o processamento
+ * (`modules/posts/publish.service.ts`) decide o destino a partir do resultado e dos erros abaixo.
+ * Erros de acesso e temporários são os de `social-provider.ts` (`ProviderAuthError`,
+ * `ProviderTemporaryError`): a mesma classificação da spec 01.
+ */
+
+/** Credenciais lidas no momento do uso (`GrantTokensService`, AGE-NF6). Nunca vão a log nem payload. */
+export interface PublishCredentials {
+  accountId: string;
+  /** Id da conta na rede (Página, conta profissional, canal, open_id). */
+  externalId: string;
+  accessToken: string;
+}
+
+/** Uma mídia do post, lida do nosso storage (AGE-07.6): nunca do CDN de outra rede. */
+export interface PublishMedia {
+  assetId: string;
+  kind: 'IMAGE' | 'VIDEO' | 'DOCUMENT';
+  mime: string;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  /** Link de leitura assinado de 1 h, para a rede baixar (Instagram, Facebook). */
+  signedUrl(): Promise<string>;
+  /** Leitura em partes, para o upload pelo servidor (TikTok, YouTube). */
+  readRange(offset: number, length: number): Promise<Uint8Array>;
+  openRead(): Promise<Readable>;
+}
+
+/** O que vai para a rede. `caption` já é a efetiva (`captionOverride ?? caption`). */
+export interface PublishTarget {
+  id: string;
+  postId: string;
+  platform: SocialPlatform;
+  format: PostFormat;
+  caption: string;
+  options: Record<string, unknown>;
+  media: readonly PublishMedia[];
+}
+
+/**
+ * Referências do envio (container, `publish_id`, sessão de upload, id do vídeo). JSON simples,
+ * guardado cifrado em `post_targets.publish_state_enc` (AGE-NF6).
+ */
+export type PublishState = Record<string, unknown>;
+
+export interface PublishContext {
+  credentials: PublishCredentials;
+  target: PublishTarget;
+  /** Estado da preparação antecipada (Regra 6) ou `null`. */
+  state: PublishState | null;
+  /**
+   * Chamar **antes** da primeira chamada que cria algo visível na rede (ponto sem volta). Depois
+   * dele, qualquer falha sem resposta vira verificação, nunca nova tentativa às cegas (AGE-10.2).
+   */
+  markSendStarted(): Promise<void>;
+  /** Grava cada referência assim que a rede a devolve, para a verificação achar o post. */
+  saveState(state: PublishState): Promise<void>;
+}
+
+export interface PublishResult {
+  externalId: string;
+  permalink: string | null;
+}
+
+export interface VerifyContext {
+  credentials: PublishCredentials;
+  target: PublishTarget;
+  state: PublishState | null;
+  sendStartedAt: Date;
+}
+
+/** Regra 7b. */
+export type VerifyResult =
+  | { status: 'PUBLISHED'; result: PublishResult }
+  | { status: 'NOT_PUBLISHED' }
+  | { status: 'IN_PROGRESS' }
+  | { status: 'UNKNOWN' };
+
+export interface SocialPublisher {
+  readonly platform: SocialPlatform;
+  /** Upload antecipado onde a rede permite (Regra 6). Devolve o estado ou `null` se não há o que preparar. */
+  prepare?(context: PublishContext): Promise<PublishState | null>;
+  publish(context: PublishContext): Promise<PublishResult>;
+  verify(context: VerifyContext): Promise<VerifyResult>;
+  /** Apaga o que a preparação deixou na rede (AGE-04.3). */
+  discardPrepared?(credentials: PublishCredentials, state: PublishState): Promise<void>;
+}
+
+/**
+ * A rede recusou o conteúdo ou a mídia (AGE-08.3): falha definitiva, sem nova tentativa. A
+ * mensagem exibida sai de `POST_FAILURE_MESSAGES[messageKey]`, nunca do texto da rede.
+ */
+export class ProviderRejectedError extends Error {
+  constructor(
+    public readonly kind: 'CONTENT' | 'MEDIA',
+    public readonly messageKey: PostFailureMessageKey,
+  ) {
+    super(`Publicação recusada pela rede: ${kind} ${messageKey}`);
+    this.name = 'ProviderRejectedError';
+  }
+}
+
+/** O envio começou e não se sabe se o post saiu (AGE-10.2): só a verificação decide. */
+export class PublishUncertainError extends Error {
+  constructor(public readonly detail?: string) {
+    super('Resultado da publicação incerto');
+    this.name = 'PublishUncertainError';
+  }
+}
+
+/** Não há publisher para a rede neste ambiente. */
+export class PublisherNotConfiguredError extends Error {
+  constructor(public readonly platform: SocialPlatform) {
+    super(`Publicação não configurada para ${platform}`);
+    this.name = 'PublisherNotConfiguredError';
+  }
+}

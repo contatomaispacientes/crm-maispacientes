@@ -174,8 +174,12 @@ describe('[AGE-03] agendar', () => {
       entityId: postId,
       userId,
       locationId: ids.locationA1,
-      data: { at: '2027-05-10T15:00:00.000Z', targetIds: post.targets.map((t) => t.id) },
+      data: { at: '2027-05-10T15:00:00.000Z' },
     });
+    // A ordem dos ids não é contrato: os destinos foram criados no mesmo instante.
+    expect([...(log!.data as { targetIds: string[] }).targetIds].sort()).toEqual(
+      post.targets.map((t) => t.id).sort(),
+    );
     expect(JSON.stringify(log!.data)).not.toContain('Legenda');
   });
 
