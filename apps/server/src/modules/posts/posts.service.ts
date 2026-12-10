@@ -21,6 +21,7 @@ import { tenantContext } from '../../common/tenant/tenant-context';
 import type { Prisma, SocialPlatform } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { DispatchService, type PreparedToDiscard } from './dispatch.service';
 import { PostDispatcher } from './post-dispatcher';
 import { POST_DETAIL_INCLUDE, POST_SUMMARY_INCLUDE, toPostDetail, toPostSummary } from './post-view';
 import {
@@ -92,6 +93,8 @@ interface CheckedTarget {
 interface Scheduled {
   at: Date;
   targetIds: string[];
+  /** Preparado de antes do novo horário, a descartar depois do commit (Regra 2.5). */
+  discards: PreparedToDiscard[];
 }
 
 interface ResolvedTarget extends TargetInputData {
@@ -130,6 +133,7 @@ export class PostsService {
     private readonly prisma: AppPrismaService,
     private readonly audit: AuditService,
     private readonly dispatcher: PostDispatcher,
+    private readonly dispatch: DispatchService,
   ) {}
 
   /**
@@ -183,6 +187,7 @@ export class PostsService {
       const { post, targets } = await this.lockPost(tx, locationId, postId);
       return this.scheduleLocked(tx, locationId, post, targets, input, now);
     });
+    await this.dispatch.discard(scheduled.discards);
     await this.kickIfSoon(locationId, scheduled, now);
     return this.get(locationId, postId);
   }
@@ -196,6 +201,7 @@ export class PostsService {
   ): Promise<PostDetail> {
     if (input.targets) assertNoDuplicateAccounts(input.targets);
 
+    let discards: PreparedToDiscard[] = [];
     await this.prisma.tenantTransaction(async (tx) => {
       const { post, targets } = await this.lockPost(tx, locationId, postId);
       if (post.version !== input.version) throw postVersionConflict();
@@ -269,6 +275,9 @@ export class PostsService {
           updatedBy: userId,
         },
       });
+      // Regra 1.8 (AGE-04.3): a preparação da versão anterior deixa de valer; o dispatcher prepara
+      // de novo e o que já estava na rede é descartado depois do commit.
+      discards = await this.dispatch.takePrepared(tx, postId);
       if (mediaChanged) {
         await tx.postMedia.deleteMany({ where: { postId, locationId } });
         await this.writeMedia(tx, locationId, postId, input.mediaAssetIds!);
@@ -330,12 +339,13 @@ export class PostsService {
         tx,
       );
     });
+    await this.dispatch.discard(discards);
     return this.get(locationId, postId);
   }
 
   /** Regra 4 (AGE-04.2, AGE-04.4): ou cancela todos os que faltam sair, ou nenhum. */
   async cancel(locationId: string, postId: string): Promise<PostDetail> {
-    await this.prisma.tenantTransaction(async (tx) => {
+    const discards = await this.prisma.tenantTransaction(async (tx) => {
       const { targets } = await this.lockPost(tx, locationId, postId);
       const inFlight = targets.filter((t) => IN_FLIGHT.has(t.status));
       if (inFlight.length > 0) throw postLocked(inFlight.map(locked));
@@ -351,13 +361,15 @@ export class PostsService {
           tx,
         );
       }
+      return this.dispatch.takePrepared(tx, postId, toCancel);
     });
+    await this.dispatch.discard(discards);
     return this.get(locationId, postId);
   }
 
   /** Regra 4 (AGE-04.5): apagar é lógico e não tira o post da rede. */
   async remove(locationId: string, postId: string): Promise<void> {
-    await this.prisma.tenantTransaction(async (tx) => {
+    const discards = await this.prisma.tenantTransaction(async (tx) => {
       const { targets } = await this.lockPost(tx, locationId, postId);
       if (!targets.every((t) => t.status === 'DRAFT') && !canPublish()) throw forbidden();
       if (!targets.every((t) => DELETABLE.has(t.status))) throw postNotDeletable();
@@ -371,7 +383,9 @@ export class PostsService {
         },
         tx,
       );
+      return this.dispatch.takePrepared(tx, postId);
     });
+    await this.dispatch.discard(discards);
   }
 
   /** AGE-11.1: o intervalo é de dias no fuso da sub-conta e filtra pelo horário do post. */
@@ -462,7 +476,10 @@ export class PostsService {
       },
       tx,
     );
-    return { at, targetIds };
+    // Um preparado feito para outro horário pode vencer na rede (o container do Instagram dura
+    // 24 h): o novo horário prepara de novo, perto dele.
+    const discards = await this.dispatch.takePrepared(tx, post.id, targetIds);
+    return { at, targetIds, discards };
   }
 
   /** Regra 2.6: depois do commit. Falhar aqui não desfaz o agendamento: o ciclo de 5 s cobre. */

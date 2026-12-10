@@ -42,7 +42,7 @@
   - Testes: destino vencendo em 60 s é reservado uma vez e enfileirado com o atraso certo; edição concorrente com a reserva não despacha horário antigo; destino de conta não `ACTIVE` vira `ON_HOLD`; parada simulada (relógio falso): vencido há 20 min é publicado e há 40 min fica `OVERDUE`; Redis esvaziado com destinos `QUEUED` → reenfileirados com o mesmo `jobId` e publicados uma vez; `PUBLISHING` com prazo vencido → `verify`; `verify` sem `send_started_at` repete; `UNKNOWN` → `PUBLISH_UNCONFIRMED` com a mensagem; `IN_PROGRESS` reconsulta até 30 min; publicar agora sai sem esperar o ciclo; scheduler sem a trava não despacha.
   - _Requisitos: AGE-05.1, AGE-05.2, AGE-05.3, AGE-09.1, AGE-10.1, AGE-10.2, AGE-10.3, AGE-12.2, AGE-NF1_
 
-- [ ] 8. Implementar a preparação antecipada e o descarte
+- [x] 8. Implementar a preparação antecipada e o descarte
   - Job `prepare` (Regra 6) enfileirado pelo dispatcher aos 10 min e pelo `kick` para horários próximos; revalidação com as opções vivas da conta (`FAILED`/`VALIDATION_FAILED` quando não passa); gravação de `prepared_version` só se o destino segue na mesma versão; job `discard-prepared` na edição, no cancelamento e no apagamento (Regras 1.8 e 4); a publicação usa o que foi preparado ou faz o caminho completo.
   - Testes: preparação acontece entre 10 min e o horário, uma vez por versão; editar depois de preparar descarta e prepara de novo; cancelar descarta; preparação que falha por motivo temporário deixa a publicação seguir pelo caminho completo no horário; regra que mudou desde o agendamento → `FAILED` sem chamar a rede; agendado para daqui a 3 min prepara e publica em seguida; conta sem acesso na preparação → `ON_HOLD`.
   - _Requisitos: AGE-02.4, AGE-04.3, AGE-06.1, AGE-06.2, AGE-06.3_

@@ -3,7 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { tenantContext } from '../../common/tenant/tenant-context';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { PublishQueue } from './publish-queue';
+import { type DiscardJob, PublishQueue } from './publish-queue';
 
 interface ReservedRow {
   id: string;
@@ -28,6 +28,21 @@ interface AttemptRow {
 interface LeaseRow extends AttemptRow {
   lease_until: Date;
 }
+
+interface PrepareRow {
+  id: string;
+  platform: SocialPlatform;
+  version: number;
+}
+
+/** Preparado tirado de um destino (Regras 1.8 e 4), a descartar depois do commit. */
+export interface PreparedToDiscard {
+  platform: SocialPlatform;
+  job: DiscardJob;
+}
+
+/** Estados em que o preparado ainda não foi usado por um envio (a reserva o tira). */
+const NOT_IN_FLIGHT = ['DRAFT', 'SCHEDULED', 'ON_HOLD', 'FAILED', 'CANCELED'] as const;
 
 /**
  * Passos do despacho (Regra 5) que gravam, no contexto da sub-conta (cliente do app, RLS). Quem
@@ -144,10 +159,90 @@ export class DispatchService {
     return rows.length;
   }
 
-  private job(row: { id: string; attempt: number }) {
+  /**
+   * Regra 5.7 e 2.6 (AGE-06.1, AGE-06.3): `SCHEDULED` que vence em até 10 min e ainda não foi
+   * preparado na versão atual do post ganha um job `prepare` (um por versão).
+   */
+  async prepare(targetIds: string[]): Promise<number> {
+    if (targetIds.length === 0) return 0;
+    const rows = await this.prisma.db.$queryRaw<PrepareRow[]>`
+      SELECT t.id, t.platform::text AS platform, p.version
+        FROM post_targets t JOIN posts p ON p.id = t.post_id
+       WHERE t.id = ANY(${targetIds}::uuid[]) AND t.status = 'SCHEDULED' AND p.deleted_at IS NULL
+         AND t.run_at <= now() + interval '10 minutes' AND t.run_at >= now() - interval '30 minutes'
+         AND t.prepared_version IS DISTINCT FROM p.version`;
+    const { agencyId, locationId } = this.tenant();
+    for (const row of rows) {
+      await this.queue.enqueuePrepare(row.platform, {
+        agencyId,
+        locationId,
+        targetId: row.id,
+        version: row.version,
+      });
+    }
+    return rows.length;
+  }
+
+  /**
+   * Regras 1.8 e 4 (AGE-04.3): na transação de quem edita, cancela ou apaga, tira o preparado dos
+   * destinos (que ainda não saíram) e devolve o que descartar na rede depois do commit.
+   */
+  async takePrepared(tx: TenantTx, postId: string, targetIds?: string[]): Promise<PreparedToDiscard[]> {
+    const where = {
+      postId,
+      preparedVersion: { not: null },
+      status: { in: [...NOT_IN_FLIGHT] },
+      ...(targetIds && { id: { in: targetIds } }),
+    };
+    const rows = await tx.postTarget.findMany({
+      where,
+      select: { id: true, accountId: true, platform: true, preparedVersion: true, publishStateEnc: true },
+    });
+    if (rows.length === 0) return [];
+    await tx.postTarget.updateMany({
+      where: { id: { in: rows.map((r) => r.id) } },
+      data: { preparedVersion: null, publishStateEnc: null },
+    });
+    const { agencyId, locationId } = this.tenant();
+    return rows
+      .filter((r) => r.publishStateEnc !== null)
+      .map((r) => ({
+        platform: r.platform,
+        job: {
+          agencyId,
+          locationId,
+          targetId: r.id,
+          accountId: r.accountId,
+          preparedVersion: r.preparedVersion!,
+          stateEnc: r.publishStateEnc!,
+        },
+      }));
+  }
+
+  /** Depois do commit. Falhar aqui só deixa o preparado vencer sozinho na rede: não desfaz a ação. */
+  async discard(items: PreparedToDiscard[]): Promise<void> {
+    for (const { platform, job } of items) {
+      try {
+        await this.queue.enqueueDiscard(platform, job);
+      } catch (error) {
+        this.logger.warn({
+          msg: 'discard_enqueue_failed',
+          locationId: job.locationId,
+          targetId: job.targetId,
+          error: error instanceof Error ? error.name : 'UNKNOWN',
+        });
+      }
+    }
+  }
+
+  private tenant() {
     const { agencyId, locationId } = tenantContext.get();
     if (!agencyId || !locationId) throw new Error('despacho sem sub-conta no contexto');
-    return { agencyId, locationId, targetId: row.id, attempt: row.attempt };
+    return { agencyId, locationId };
+  }
+
+  private job(row: { id: string; attempt: number }) {
+    return { ...this.tenant(), targetId: row.id, attempt: row.attempt };
   }
 
   /** Auditoria de sistema (AGE-12.2): ids e motivo, nada do conteúdo. */

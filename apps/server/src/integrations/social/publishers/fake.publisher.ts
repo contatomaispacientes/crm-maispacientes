@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import type { PostFailureMessageKey, SocialPlatform, SocialReauthReason } from '@crmsociais/shared';
+import type {
+  PostFailureMessageKey,
+  PostIssue,
+  SocialPlatform,
+  SocialReauthReason,
+} from '@crmsociais/shared';
 import { ProviderAuthError, ProviderTemporaryError, type ProviderTemporaryKind } from '../social-provider';
 import {
   type PublishContext,
+  type PublishCredentials,
+  type PublishTarget,
   type PublishResult,
   type PublishState,
   ProviderRejectedError,
@@ -22,6 +29,13 @@ export type FakePublishOutcome =
   /** O post sai na rede e o processo "cai" antes de saber. */
   | { type: 'crash-after-send' };
 
+/** O que a próxima chamada a `prepare` faz. Sem roteiro, prepara. */
+export type FakePrepareOutcome =
+  | { type: 'ok' }
+  | { type: 'reject'; kind: 'CONTENT' | 'MEDIA'; messageKey: PostFailureMessageKey }
+  | { type: 'auth'; reason: SocialReauthReason }
+  | { type: 'temporary'; kind?: ProviderTemporaryKind };
+
 export interface FakeNetworkPost {
   externalId: string;
   targetId: string;
@@ -39,8 +53,17 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export class FakePublisher implements SocialPublisher {
   latencyMs = 0;
   readonly posted: FakeNetworkPost[] = [];
-  readonly calls = { publish: 0, verify: 0 };
+  readonly calls = { publish: 0, verify: 0, prepare: 0, liveIssues: 0 };
+  /** O que a preparação deixou "na rede" e ainda não foi usado nem descartado. */
+  readonly prepared = new Map<string, { targetId: string }>();
+  /** Estados recebidos por `discardPrepared`, em ordem. */
+  readonly discarded: PublishState[] = [];
+  /** Estado recebido em cada `publish` (o preparado ou `null`), em ordem. */
+  readonly publishStates: (PublishState | null)[] = [];
+  /** Problemas devolvidos por `liveIssues` (regras vivas da conta). */
+  liveProblems: PostIssue[] = [];
   private script: FakePublishOutcome[] = [];
+  private prepareScript: FakePrepareOutcome[] = [];
   private verifyScript: (VerifyResult | Error)[] = [];
 
   constructor(readonly platform: SocialPlatform) {}
@@ -48,6 +71,12 @@ export class FakePublisher implements SocialPublisher {
   /** Próximos resultados, em ordem. */
   will(...outcomes: FakePublishOutcome[]): this {
     this.script.push(...outcomes);
+    return this;
+  }
+
+  /** Próximos resultados do `prepare`, em ordem. */
+  willPrepare(...outcomes: FakePrepareOutcome[]): this {
+    this.prepareScript.push(...outcomes);
     return this;
   }
 
@@ -65,12 +94,45 @@ export class FakePublisher implements SocialPublisher {
     this.latencyMs = 0;
     this.posted.length = 0;
     this.script = [];
+    this.prepareScript = [];
+    this.prepared.clear();
+    this.discarded.length = 0;
+    this.publishStates.length = 0;
+    this.liveProblems = [];
     this.calls.publish = 0;
     this.calls.verify = 0;
+    this.calls.prepare = 0;
+    this.calls.liveIssues = 0;
+  }
+
+  liveIssues(_credentials: PublishCredentials, _target: PublishTarget): Promise<PostIssue[]> {
+    this.calls.liveIssues += 1;
+    return Promise.resolve(this.liveProblems);
+  }
+
+  async prepare(context: PublishContext): Promise<PublishState | null> {
+    this.calls.prepare += 1;
+    const outcome = this.prepareScript.shift() ?? { type: 'ok' };
+    if (this.latencyMs > 0) await sleep(this.latencyMs);
+    if (outcome.type === 'reject') throw new ProviderRejectedError(outcome.kind, outcome.messageKey);
+    if (outcome.type === 'auth') throw new ProviderAuthError(outcome.reason);
+    if (outcome.type === 'temporary') throw new ProviderTemporaryError(outcome.kind ?? 'SERVER_ERROR');
+    const preparedId = `prep-${randomUUID()}`;
+    this.prepared.set(preparedId, { targetId: context.target.id });
+    return { preparedId } satisfies PublishState;
+  }
+
+  discardPrepared(_credentials: PublishCredentials, state: PublishState): Promise<void> {
+    this.discarded.push(state);
+    if (typeof state.preparedId === 'string') this.prepared.delete(state.preparedId);
+    return Promise.resolve();
   }
 
   async publish(context: PublishContext): Promise<PublishResult> {
     this.calls.publish += 1;
+    this.publishStates.push(context.state);
+    // O que foi preparado vira o post: some da lista do que falta descartar.
+    if (typeof context.state?.preparedId === 'string') this.prepared.delete(context.state.preparedId);
     const outcome = this.script.shift() ?? { type: 'ok' };
     if (this.latencyMs > 0) await sleep(this.latencyMs);
 

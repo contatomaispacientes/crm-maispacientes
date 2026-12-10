@@ -6,28 +6,23 @@ import {
   type PostFormat,
   type PostHoldReason,
   type SocialPlatform,
-  validateTarget,
 } from '@crmsociais/shared';
 import { Injectable, Logger } from '@nestjs/common';
 import { SecretCipher } from '../../common/security/secret-cipher';
 import type { Prisma } from '../../generated/prisma/client';
 import { PublisherRegistry } from '../../integrations/social/publishers/publisher-registry';
 import {
-  type PublishMedia,
   type PublishResult,
   type PublishState,
-  type PublishTarget,
   ProviderRejectedError,
   type VerifyResult,
 } from '../../integrations/social/publishers/social-publisher';
 import { ProviderAuthError, ProviderTemporaryError } from '../../integrations/social/social-provider';
-import { StorageAdapter } from '../../integrations/storage/storage.adapter';
-import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
+import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccountNotUsableError, GrantTokensService } from '../connections/grant-tokens.service';
-import { ConnectionHealthService } from '../connections/health.service';
-import { assetStorageKey } from '../media/asset-key';
 import type { PublishJob } from './publish-queue';
+import { errorKind, lockPostOf, PublishTargetLoader, publishCredentials } from './publish-target.loader';
 
 /** Espera de cada nova tentativa automática, em minutos (Regra 8, AGE-08.1). */
 export const RETRY_DELAYS_MIN = [1, 2, 5, 10, 30] as const;
@@ -43,8 +38,6 @@ const LEASE_RENEW_MS = 60_000;
 /** Regra 7b: `IN_PROGRESS` reconsulta a cada minuto, até 30 min desde o início do envio. */
 export const VERIFY_RECHECK_MS = 60_000;
 export const VERIFY_WINDOW_MS = 30 * 60_000;
-/** Link de leitura da mídia para a rede: 1 h (AGE-NF6). */
-const SIGNED_URL_TTL_S = 3_600;
 
 interface ReservedRow {
   id: string;
@@ -88,9 +81,8 @@ export class PublishService {
   constructor(
     private readonly prisma: AppPrismaService,
     private readonly tokens: GrantTokensService,
-    private readonly health: ConnectionHealthService,
+    private readonly loader: PublishTargetLoader,
     private readonly publishers: PublisherRegistry,
-    private readonly storage: StorageAdapter,
     private readonly cipher: SecretCipher,
     private readonly audit: AuditService,
   ) {}
@@ -129,7 +121,7 @@ export class PublishService {
         throw error;
       }
 
-      const loaded = await this.load(target);
+      const loaded = await this.loader.load(target);
       if (!loaded) {
         await this.fail(target, 'VALIDATION_FAILED', 'VALIDATION_FAILED');
         return;
@@ -137,11 +129,7 @@ export class PublishService {
 
       const publisher = this.publishers.get(target.platform);
       const result = await publisher.publish({
-        credentials: {
-          accountId: credentials.accountId,
-          externalId: credentials.externalId,
-          accessToken: credentials.accessToken,
-        },
+        credentials: publishCredentials(credentials),
         target: loaded,
         state: target.stateEnc ? (JSON.parse(this.cipher.decrypt(target.stateEnc)) as PublishState) : null,
         markSendStarted: async () => {
@@ -176,20 +164,16 @@ export class PublishService {
     let result: VerifyResult;
     try {
       const credentials = await this.tokens.getCredentials(target.accountId);
-      const loaded = await this.load(target, false);
+      const loaded = await this.loader.load(target, false);
       if (!loaded) throw new Error('post do destino não encontrado');
       result = await this.publishers.get(target.platform).verify({
-        credentials: {
-          accountId: credentials.accountId,
-          externalId: credentials.externalId,
-          accessToken: credentials.accessToken,
-        },
+        credentials: publishCredentials(credentials),
         target: loaded,
         state: target.stateEnc ? (JSON.parse(this.cipher.decrypt(target.stateEnc)) as PublishState) : null,
         sendStartedAt: target.sendStartedAt,
       });
     } catch (error) {
-      if (error instanceof ProviderAuthError) await this.markReauth(target, error);
+      if (error instanceof ProviderAuthError) await this.loader.markNeedsReauth(target.accountId, error);
       // Sem acesso não há como conferir: só o tempo decide (abaixo). Erro temporário reconsulta.
       result = error instanceof ProviderTemporaryError ? { status: 'IN_PROGRESS' } : { status: 'UNKNOWN' };
       this.logger.warn({
@@ -230,7 +214,7 @@ export class PublishService {
     if (error instanceof ProviderAuthError || error instanceof AccountNotUsableError) {
       // AGE-08.4: a rede recusou o acesso; nada foi publicado.
       await this.hold(target, 'ACCOUNT_NEEDS_REAUTH');
-      if (error instanceof ProviderAuthError) await this.markReauth(target, error);
+      if (error instanceof ProviderAuthError) await this.loader.markNeedsReauth(target.accountId, error);
       return;
     }
     if (sendStarted) {
@@ -248,15 +232,6 @@ export class PublishService {
       return;
     }
     await this.retry(target, errorKind(error));
-  }
-
-  /** AGE-08.4: a conta passa a `NEEDS_REAUTH` (Regra 6 da spec 01). */
-  private async markReauth(target: Reserved, error: ProviderAuthError): Promise<void> {
-    const account = await this.prisma.db.socialAccount.findFirst({
-      where: { id: target.accountId },
-      select: { grantId: true },
-    });
-    if (account?.grantId) await this.health.markGrantNeedsReauth(account.grantId, error.reason);
   }
 
   /** Regra 8 (AGE-08.1, AGE-08.2). */
@@ -388,7 +363,10 @@ export class PublishService {
 
   /**
    * Regra 7.1: `QUEUED → PUBLISHING` só com o `attempt` do job. O post é travado antes (a ordem do
-   * gatilho e da edição): uma edição concorrente espera ou é esperada, sem impasse.
+   * gatilho e da edição): uma edição concorrente espera ou é esperada, sem impasse. O estado
+   * preparado passa a ser do envio (`prepared_version = null`): o descarte (AGE-04.3) não o toca
+   * mais, porque pode já ter virado um post na rede. Preparado de outra versão do post não é usado:
+   * o envio faz o caminho completo (Regra 6.4).
    */
   private async reserve(job: PublishJob): Promise<Reserved | null> {
     const rows = await this.prisma.tenantTransaction(async (tx) => {
@@ -397,7 +375,12 @@ export class PublishService {
         UPDATE post_targets
            SET status = 'PUBLISHING', status_changed_at = now(), updated_at = now(),
                lease_until = now() + interval '5 minutes',
-               started_at = coalesce(started_at, now()), send_started_at = null
+               started_at = coalesce(started_at, now()), send_started_at = null,
+               prepared_version = null,
+               publish_state_enc = CASE
+                 WHEN prepared_version IS NOT NULL
+                  AND prepared_version <> (SELECT p.version FROM posts p WHERE p.id = post_id) THEN NULL
+                 ELSE publish_state_enc END
          WHERE id = ${job.targetId}::uuid AND status = 'QUEUED' AND attempt = ${job.attempt}
         RETURNING id, post_id, account_id, platform::text AS platform, format::text AS format,
                   caption_override, options, auto_retries, publish_state_enc, send_started_at,
@@ -464,84 +447,4 @@ export class PublishService {
       sendStartedAt: row.send_started_at,
     };
   }
-
-  /**
-   * Regra 7.3: relê o post e valida de novo (sem rede). `null` se não cabe mais. A verificação
-   * (Regra 7b) lê sem validar: o que importa é achar o que já foi enviado.
-   */
-  private async load(target: Reserved, validate = true): Promise<PublishTarget | null> {
-    const post = await this.prisma.db.post.findFirst({
-      where: { id: target.postId, locationId: target.locationId },
-      select: {
-        caption: true,
-        media: {
-          orderBy: { position: 'asc' },
-          select: {
-            asset: {
-              select: {
-                id: true,
-                kind: true,
-                mime: true,
-                sizeBytes: true,
-                width: true,
-                height: true,
-                durationMs: true,
-              },
-            },
-          },
-        },
-      },
-    });
-    if (!post) return null;
-    const assets = post.media.map(({ asset }) => ({ ...asset, sizeBytes: Number(asset.sizeBytes) }));
-    const caption = target.captionOverride ?? post.caption;
-    const issues = validateTarget({
-      platform: target.platform,
-      format: target.format as Parameters<typeof validateTarget>[0]['format'],
-      caption,
-      media: assets,
-      options: target.options,
-    });
-    if (validate && issues.length > 0) return null;
-
-    const media: PublishMedia[] = assets.map((asset) => {
-      const key = assetStorageKey(target.locationId, asset.id);
-      return {
-        assetId: asset.id,
-        kind: asset.kind,
-        mime: asset.mime,
-        sizeBytes: asset.sizeBytes,
-        width: asset.width,
-        height: asset.height,
-        durationMs: asset.durationMs,
-        signedUrl: () => this.storage.presignGet(key, SIGNED_URL_TTL_S),
-        readRange: (offset, length) => this.storage.readRange(key, offset, length),
-        openRead: () => this.storage.openRead(key),
-      };
-    });
-    return {
-      id: target.id,
-      postId: target.postId,
-      platform: target.platform,
-      format: target.format,
-      caption,
-      options: target.options,
-      media,
-    };
-  }
-}
-
-/** Só o tipo do erro vai para log e auditoria: nunca a mensagem da rede. */
-function errorKind(error: unknown): string {
-  if (error instanceof ProviderTemporaryError) return error.kind;
-  if (error instanceof Error) return error.name;
-  return 'UNKNOWN';
-}
-
-/** Trava o post do destino antes de mexer nele: a ordem do gatilho e da edição, sem impasse. */
-async function lockPostOf(tx: TenantTx, targetId: string): Promise<void> {
-  await tx.$queryRaw`
-    SELECT p.id FROM posts p
-    WHERE p.id = (SELECT post_id FROM post_targets WHERE id = ${targetId}::uuid)
-    FOR UPDATE`;
 }

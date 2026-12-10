@@ -1,4 +1,4 @@
-import type { PostFailureMessageKey, PostFormat, SocialPlatform } from '@crmsociais/shared';
+import type { PostFailureMessageKey, PostFormat, PostIssue, SocialPlatform } from '@crmsociais/shared';
 import type { Readable } from 'node:stream';
 
 /**
@@ -84,7 +84,16 @@ export type VerifyResult =
 
 export interface SocialPublisher {
   readonly platform: SocialPlatform;
-  /** Upload antecipado onde a rede permite (Regra 6). Devolve o estado ou `null` se não há o que preparar. */
+  /**
+   * Regras que dependem da conta, lidas na hora (Regra 6.3: no TikTok, `creator_info` dá as
+   * privacidades e a duração máxima). Problema encontrado → `FAILED`/`VALIDATION_FAILED` antes
+   * de enviar qualquer coisa.
+   */
+  liveIssues?(credentials: PublishCredentials, target: PublishTarget): Promise<PostIssue[]>;
+  /**
+   * Upload antecipado onde a rede permite (Regra 6.4). Devolve o estado ou `null` se não há o que
+   * preparar. Nunca passa do ponto sem volta: `markSendStarted` não vale aqui.
+   */
   prepare?(context: PublishContext): Promise<PublishState | null>;
   publish(context: PublishContext): Promise<PublishResult>;
   verify(context: VerifyContext): Promise<VerifyResult>;

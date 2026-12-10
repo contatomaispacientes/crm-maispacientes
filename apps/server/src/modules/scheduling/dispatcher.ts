@@ -10,6 +10,8 @@ export const DISPATCH_INTERVAL_MS = 5_000;
 const LOOKAHEAD_MS = 60_000;
 /** Vencido há mais que isso espera decisão (AGE-05.3). */
 const OVERDUE_MS = 30 * 60_000;
+/** Preparação antecipada (Regra 5.7, AGE-06.1). */
+const PREPARE_AHEAD_MS = 10 * 60_000;
 /** `QUEUED` há mais que isso pode ter perdido o job (Regra 5.6). */
 const STUCK_QUEUED_MS = 2 * 60_000;
 /** Por passo e por ciclo: o resto fica para o próximo, 5 s depois. */
@@ -21,7 +23,7 @@ interface Row {
   location: { agencyId: string };
 }
 
-type Step = 'held' | 'overdue' | 'reserved' | 'requeued' | 'verify';
+type Step = 'held' | 'overdue' | 'reserved' | 'requeued' | 'verify' | 'prepare';
 
 /**
  * Dispatcher do scheduler (Regra 5, AGE-05, AGE-09.1, AGE-10). O cliente de sistema só escolhe os
@@ -61,7 +63,14 @@ export class Dispatcher {
     const ago = (ms: number) => new Date(now.getTime() - ms);
     const ahead = new Date(now.getTime() + LOOKAHEAD_MS);
     const select = { id: true, locationId: true, location: { select: { agencyId: true } } };
-    const counts: Record<Step, number> = { held: 0, overdue: 0, reserved: 0, requeued: 0, verify: 0 };
+    const counts: Record<Step, number> = {
+      held: 0,
+      overdue: 0,
+      reserved: 0,
+      requeued: 0,
+      verify: 0,
+      prepare: 0,
+    };
 
     // 4. Retenção de segurança: antes da reserva, para não gastar o lote com conta sem acesso.
     counts.held = await this.step(
@@ -119,6 +128,22 @@ export class Dispatcher {
         take: BATCH,
       }),
       (ids) => this.dispatch.verifyExpired(ids),
+    );
+
+    // 7. Preparação aos 10 min (Regra 6). A edição zera `prepared_version`: os já preparados
+    // na versão atual ficam de fora daqui; o passo no tenant ainda confere a versão do post.
+    counts.prepare = await this.step(
+      await this.system.postTarget.findMany({
+        where: {
+          status: 'SCHEDULED',
+          preparedVersion: null,
+          runAt: { lte: new Date(now.getTime() + PREPARE_AHEAD_MS), gte: ago(OVERDUE_MS) },
+        },
+        select,
+        orderBy: { runAt: 'asc' },
+        take: BATCH,
+      }),
+      (ids) => this.dispatch.prepare(ids),
     );
 
     const total = Object.values(counts).reduce((a, b) => a + b, 0);

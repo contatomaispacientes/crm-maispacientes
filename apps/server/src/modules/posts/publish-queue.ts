@@ -8,6 +8,10 @@ import { enqueueForTenant } from '../../common/tenant/tenant-jobs';
 export const PUBLISH_JOB = 'publish';
 /** Verificação antes de repetir (Regra 7b): mesmo payload do `publish`. */
 export const VERIFY_JOB = 'verify';
+/** Preparação antecipada (Regra 6). */
+export const PREPARE_JOB = 'prepare';
+/** Descarte do que a preparação deixou na rede (Regras 1.8 e 4, AGE-04.3). */
+export const DISCARD_JOB = 'discard-prepared';
 
 /** Uma fila por rede (Regra 12): o limite de uma rede não segura as outras. */
 export const publishQueueName = (platform: SocialPlatform) => `publish-${platform.toLowerCase()}`;
@@ -29,6 +33,32 @@ export const PublishJobSchema = z.strictObject({
 });
 export type PublishJob = z.infer<typeof PublishJobSchema>;
 
+/** Job `prepare`: a versão do post que se quer preparar (AGE-06.1, AGE-04.3). */
+export const PrepareJobSchema = z.strictObject({
+  agencyId: UuidSchema,
+  locationId: UuidSchema,
+  targetId: UuidSchema,
+  version: z.number().int().min(1),
+});
+export type PrepareJob = z.infer<typeof PrepareJobSchema>;
+
+/**
+ * Job `discard-prepared`: o estado vai **cifrado** (o mesmo texto de `publish_state_enc`), porque o
+ * destino já não o guarda (AGE-NF6). `preparedVersion` só compõe o `jobId`.
+ */
+export const DiscardJobSchema = z.strictObject({
+  agencyId: UuidSchema,
+  locationId: UuidSchema,
+  targetId: UuidSchema,
+  accountId: UuidSchema,
+  preparedVersion: z.number().int().min(1),
+  stateEnc: z.string().min(1).max(20_000),
+});
+export type DiscardJob = z.infer<typeof DiscardJobSchema>;
+
+/** O que passa pelas filas `publish-<rede>`. */
+export type PostJob = PublishJob | PrepareJob | DiscardJob;
+
 /** `attempt` é a chave de idempotência: cada reserva do dispatcher ganha um job novo. */
 export const publishJobId = (targetId: string, attempt: number) => `publish-${targetId}-${attempt}`;
 /**
@@ -37,6 +67,16 @@ export const publishJobId = (targetId: string, attempt: number) => `publish-${ta
  */
 export const verifyJobId = (targetId: string, attempt: number, leaseUntil: Date) =>
   `verify-${targetId}-${attempt}-${leaseUntil.getTime()}`;
+
+/** Uma preparação por versão do post (Regra 5.7): ciclos seguidos e o `kick` viram um job só. */
+export const prepareJobId = (targetId: string, version: number) => `prepare-${targetId}-${version}`;
+export const discardJobId = (targetId: string, preparedVersion: number) =>
+  `discard-${targetId}-${preparedVersion}`;
+
+/** Regra 6.5: erro temporário tenta de novo 3 vezes, 1 min entre elas; depois, o caminho completo. */
+const PREPARE_RETRY = { attempts: 3, backoff: { type: 'fixed', delay: 60_000 } } as const;
+/** Descarte: 5 tentativas, exponencial a partir de 1 min. */
+const DISCARD_RETRY = { attempts: 5, backoff: { type: 'exponential', delay: 60_000 } } as const;
 
 /** Redis fora não pode pendurar o ciclo nem a requisição: o BullMQ espera a conexão voltar. */
 const ENQUEUE_TIMEOUT_MS = 3_000;
@@ -55,13 +95,13 @@ function withTimeout<T>(task: Promise<T>): Promise<T> {
  */
 @Injectable()
 export class PublishQueue {
-  private readonly queues: Record<SocialPlatform, Queue<PublishJob>>;
+  private readonly queues: Record<SocialPlatform, Queue<PostJob>>;
 
   constructor(
-    @InjectQueue(publishQueueName('FACEBOOK')) facebook: Queue<PublishJob>,
-    @InjectQueue(publishQueueName('INSTAGRAM')) instagram: Queue<PublishJob>,
-    @InjectQueue(publishQueueName('TIKTOK')) tiktok: Queue<PublishJob>,
-    @InjectQueue(publishQueueName('YOUTUBE')) youtube: Queue<PublishJob>,
+    @InjectQueue(publishQueueName('FACEBOOK')) facebook: Queue<PostJob>,
+    @InjectQueue(publishQueueName('INSTAGRAM')) instagram: Queue<PostJob>,
+    @InjectQueue(publishQueueName('TIKTOK')) tiktok: Queue<PostJob>,
+    @InjectQueue(publishQueueName('YOUTUBE')) youtube: Queue<PostJob>,
   ) {
     this.queues = { FACEBOOK: facebook, INSTAGRAM: instagram, TIKTOK: tiktok, YOUTUBE: youtube };
   }
@@ -98,10 +138,28 @@ export class PublishQueue {
     });
   }
 
-  private async add(
+  /** Regra 5.7 e 2.6. O `jobId` por versão ignora o repetido (inclusive o que já desistiu). */
+  async enqueuePrepare(platform: SocialPlatform, job: PrepareJob): Promise<void> {
+    const data = PrepareJobSchema.parse(job);
+    await this.add(platform, PREPARE_JOB, data, prepareJobId(data.targetId, data.version), {
+      ...PREPARE_RETRY,
+      removeOnFail: { age: KEEP_FAILED_S },
+    });
+  }
+
+  /** Regras 1.8 e 4 (AGE-04.3). */
+  async enqueueDiscard(platform: SocialPlatform, job: DiscardJob): Promise<void> {
+    const data = DiscardJobSchema.parse(job);
+    await this.add(platform, DISCARD_JOB, data, discardJobId(data.targetId, data.preparedVersion), {
+      ...DISCARD_RETRY,
+      removeOnFail: { age: KEEP_FAILED_S },
+    });
+  }
+
+  private async add<T extends PostJob>(
     platform: SocialPlatform,
     name: string,
-    data: PublishJob,
+    data: T,
     jobId: string,
     opts: JobsOptions,
   ): Promise<void> {
@@ -109,7 +167,7 @@ export class PublishQueue {
     await withTimeout(
       enqueueForTenant(
         {
-          add: (jobName: string, payload: PublishJob) =>
+          add: (jobName: string, payload: T) =>
             queue.add(jobName, payload, {
               jobId,
               attempts: 1,

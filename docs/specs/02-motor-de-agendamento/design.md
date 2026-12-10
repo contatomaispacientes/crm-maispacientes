@@ -257,8 +257,8 @@ Também no shared: `validateTarget(input, rules) → PostIssue[]` (função pura
 
 **6. Preparação antecipada** (AGE-06.1–06.3, 02.4), job `prepare`, sem mudar o status:
 1. Relê o destino; só segue se `SCHEDULED` e a versão do post for a do job.
-2. `getCredentials(accountId)` (spec 01): `AccountNotUsableError` → Regra 9 (retém). Erro de autorização → Regra 8.
-3. Valida de novo (com as opções vivas da conta: no TikTok, `creator_info` dá privacidades e duração máxima). Não passa → `FAILED`, `VALIDATION_FAILED`, mensagem dos problemas; e-mail da Regra 10.
+2. `getCredentials(accountId)` (spec 01): `AccountNotUsableError` → Regra 9 (retém). Erro de autorização da rede → conta `NEEDS_REAUTH` e destino `ON_HOLD`, como na Regra 7.6.
+3. Valida de novo: `validateTarget` e, onde a rede tem regras que dependem da conta, `publisher.liveIssues` (no TikTok, `creator_info` dá privacidades e duração máxima). Não passa → `FAILED`, `VALIDATION_FAILED`, mensagem dos problemas; e-mail da Regra 10.
 4. Upload antecipado onde a rede permite: Instagram cria os containers e espera `FINISHED`; YouTube envia o vídeo como `private`. Grava `publish_state_enc` e `prepared_version` na mesma transação que confere que o destino continua `SCHEDULED` na mesma versão; se mudou, descarta o que acabou de preparar.
 5. Erro temporário → o job tenta de novo (3 vezes, 1 min); depois desiste em silêncio e a publicação faz o caminho completo (AGE-06.2).
 
@@ -320,7 +320,7 @@ Também no shared: `validateTarget(input, rules) → PostIssue[]` (função pura
 | `publish-instagram`, `publish-facebook`, `publish-tiktok`, `publish-youtube` | `publish` `{ targetId, attempt }` | dispatcher, `kick` | sub-conta | nenhum no BullMQ (Regra 8 no banco) | AGE-05, 07, 08, 10.1 |
 | idem | `prepare` `{ targetId, version }` | dispatcher, `kick` | sub-conta | 3, 1 min | AGE-06 |
 | idem | `verify` `{ targetId, attempt }` | dispatcher, o próprio `verify` | sub-conta | nenhum no BullMQ: erro temporário da rede conta como `IN_PROGRESS`; com erro inesperado, o dispatcher manda outro quando o prazo vencer de novo | AGE-10.2, 10.3 |
-| idem | `discard-prepared` `{ targetId, state }` (estado cifrado) | Regras 1.8 e 4 | sub-conta | 5, exponencial 1 min | AGE-04.3 |
+| idem | `discard-prepared` `{ targetId, accountId, preparedVersion, stateEnc }` (estado cifrado; `jobId = discard-<id>-<preparedVersion>`) | Regras 1.8 e 4 | sub-conta | 5, exponencial 1 min | AGE-04.3 |
 | `mail` | `post-failed` `{ postId }` | Regra 10 | sub-conta | 5, exponencial 30 s | AGE-08.6 |
 | `media` | `asset-probe` `{ assetId }` | `complete` do asset | sub-conta | 3 | AGE-02.1 |
 
@@ -400,3 +400,4 @@ Cada teste cita o ID: `it('[AGE-10.3] resultado incerto sem verificação vira P
 | 09/12/2026 | Versão inicial. Schema novo: `posts`, `post_media`, `post_targets`, cinco enums e gatilho de agregação (registrados em `data-model.md`). Permissões `POSTS_VIEW`, `POSTS_EDIT`, `POSTS_PUBLISH`; limite `posts_write`; ADR-020 e ADR-021. Fecham as perguntas em aberto do requirements: cotas na tabela de regras e na Regra 13 (a reconferir na tarefa de cada rede); verificação de existência na tabela da Regra 7b. Mudanças em specs anteriores: `DELETE` de asset ganha `ASSET_IN_USE` e o `complete` passa a enfileirar a medição (spec 00); a spec 01 ganha a interface `AccountStatusListener`, chamada na transação de mudança de status da conta. Códigos novos além do requirements: `POST_VERSION_CONFLICT`, `POST_NOT_DELETABLE`, `ASSET_IN_USE`. |
 | 09/12/2026 | Aprovado pelo dono; ADR-020 e ADR-021 aceitos. |
 | 10/12/2026 | Tarefa 7: `jobId` do `verify` leva o prazo vencido (`verify-<id>-<attempt>-<lease>`), e o `IN_PROGRESS` reconsulta pelo dispatcher (prazo de 1 min), sem retry do BullMQ: um worker que cai no meio da verificação não deixa o destino preso; sem como consultar a rede depois do envio → `UNKNOWN`; a reserva trava os posts antes e limpa `next_attempt_at` antigo de destino `SCHEDULED`; a recuperação reativa job de publicação que falhou antes de reservar. |
+| 10/12/2026 | Tarefa 8: o contrato dos publishers ganha `liveIssues` (regras vivas da conta, Regra 6.3). A reserva do envio zera `prepared_version`: daí em diante o estado é do envio e o descarte não o toca (um preparado de outra versão do post é ignorado e o envio faz o caminho completo). A edição, o cancelamento e o apagamento zeram `prepared_version` e `publish_state_enc` dos destinos que não saíram e enfileiram o descarte; por isso o passo 7 da Regra 5 lê `prepared_version IS NULL` com o cliente de sistema (que não lê `post_targets.post_id`) e confere a versão do post no tenant. Erro de autorização na preparação retém como a Regra 7.6. Reagendar (Regra 2.5) também descarta o preparado: o novo horário prepara de novo, perto dele. Destino com estado de um envio anterior (nova tentativa) não é preparado, para esse estado nunca ser descartado; e a preparação só muda o status do destino se o post seguir na versão do job. |

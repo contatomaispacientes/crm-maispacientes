@@ -12,7 +12,7 @@ export abstract class PostDispatcher {
 
 /**
  * Na api, no contexto da requisição: reserva e enfileira já o que vence em até 60 s (publicar
- * agora). A preparação aos 10 min entra com o job `prepare` (tarefa 8).
+ * agora) e manda preparar o resto que vence em até 10 min (AGE-06.3).
  */
 @Injectable()
 export class ApiPostDispatcher extends PostDispatcher {
@@ -25,5 +25,6 @@ export class ApiPostDispatcher extends PostDispatcher {
       throw new Error('kick fora do contexto da sub-conta');
     }
     await this.dispatch.reserve(targetIds);
+    await this.dispatch.prepare(targetIds);
   }
 }
