@@ -1,12 +1,17 @@
-/** Consumidor `delete-object` (FND-09.4, FND-09.5): dentro do tenant e sem apagar o que está pronto. */
+/**
+ * Consumidores da fila `media`: `delete-object` (FND-09.4, FND-09.5), dentro do tenant e sem apagar
+ * o que está pronto; `asset-probe` (AGE-02.1), medição pelo storage de verdade.
+ */
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { INestApplicationContext } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWorker } from '../../src/app/bootstrap';
 import type { PrismaClient } from '../../src/generated/prisma/client';
 import { StorageAdapter } from '../../src/integrations/storage/storage.adapter';
-import type { DeleteObjectJob } from '../../src/modules/media/media-queue';
+import type { AssetJob, DeleteObjectJob } from '../../src/modules/media/media-queue';
 import { MediaProcessor } from '../../src/modules/media/media.processor';
 import { seedTenants, superClient, type TenantFixture } from '../db';
 import { testEnv } from '../test-api';
@@ -79,5 +84,71 @@ describe('fila media: delete-object', () => {
     ).rejects.toThrow();
     await expect(run({ assetId: ids.assetA1 })).rejects.toThrow('job sem tenant');
     expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('[AGE-02.1] fila media: asset-probe', () => {
+  const probe = (data: Partial<AssetJob>) =>
+    worker.get(MediaProcessor).process({ id: randomUUID(), name: 'asset-probe', data } as Job<AssetJob>);
+  const fixture = (name: string) => readFileSync(join(__dirname, '../fixtures/media', name));
+
+  /** Grava a amostra na chave do asset e marca o asset como pronto, com o tipo dela. */
+  async function readyWith(assetId: string, locationId: string, name: string, mime: string) {
+    const bytes = fixture(name);
+    await worker.get(StorageAdapter).put(keyOf(locationId, assetId), bytes, mime);
+    await db.asset.update({
+      where: { id: assetId },
+      data: {
+        status: 'READY',
+        mime,
+        kind: mime.startsWith('video/') ? 'VIDEO' : 'IMAGE',
+        sizeBytes: bytes.length,
+      },
+    });
+  }
+
+  const measures = (id: string) =>
+    db.asset.findUniqueOrThrow({ where: { id }, select: { width: true, height: true, durationMs: true } });
+
+  it('[AGE-02.1] vídeo girado: grava largura, altura e duração lidas do storage', async () => {
+    await readyWith(ids.assetA1, ids.locationA1, 'rotated.mp4', 'video/mp4');
+    await probe({ agencyId: ids.agencyA, locationId: ids.locationA1, assetId: ids.assetA1 });
+    const { width, height, durationMs } = await measures(ids.assetA1);
+    expect({ width, height }).toEqual({ width: 36, height: 64 });
+    expect(durationMs).toBeGreaterThanOrEqual(2000);
+  });
+
+  it('[AGE-02.1] arquivo que não confere com o tipo deixa nulo, sem erro', async () => {
+    await readyWith(ids.assetA1, ids.locationA1, 'image.png', 'image/png');
+    await db.asset.update({ where: { id: ids.assetA1 }, data: { mime: 'image/jpeg', width: 1, height: 1 } });
+    await probe({ agencyId: ids.agencyA, locationId: ids.locationA1, assetId: ids.assetA1 });
+    expect(await measures(ids.assetA1)).toEqual({ width: null, height: null, durationMs: null });
+  });
+
+  it('[AGE-02.1] asset pendente ou PDF não é medido nem lido', async () => {
+    const read = vi.spyOn(worker.get(StorageAdapter), 'readRange');
+    await probe({ agencyId: ids.agencyA, locationId: ids.locationA1, assetId: ids.assetA1 });
+    await db.asset.update({
+      where: { id: ids.assetA1 },
+      data: { status: 'READY', kind: 'DOCUMENT', mime: 'application/pdf' },
+    });
+    await probe({ agencyId: ids.agencyA, locationId: ids.locationA1, assetId: ids.assetA1 });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('[AGE-02.1] falha do storage sobe para nova tentativa', async () => {
+    await db.asset.update({ where: { id: ids.assetA1 }, data: { status: 'READY', mime: 'image/png' } });
+    vi.spyOn(worker.get(StorageAdapter), 'readRange').mockRejectedValue(new Error('storage fora'));
+    await expect(
+      probe({ agencyId: ids.agencyA, locationId: ids.locationA1, assetId: ids.assetA1 }),
+    ).rejects.toThrow('storage fora');
+  });
+
+  it('[FND-06.5] o tenant do job limita o alcance: asset de outra sub-conta não é lido nem gravado', async () => {
+    await db.asset.update({ where: { id: ids.assetB1 }, data: { status: 'READY', mime: 'image/png' } });
+    const read = vi.spyOn(worker.get(StorageAdapter), 'readRange');
+    await probe({ agencyId: ids.agencyA, locationId: ids.locationA1, assetId: ids.assetB1 });
+    expect(read).not.toHaveBeenCalled();
+    await expect(probe({ agencyId: ids.agencyA, locationId: null, assetId: ids.assetA1 })).rejects.toThrow();
   });
 });

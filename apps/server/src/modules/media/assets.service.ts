@@ -13,7 +13,7 @@ import { DEFAULT_ERRORS, DomainException } from '../../common/filters/domain-exc
 import { tenantContext } from '../../common/tenant/tenant-context';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
-import type { Asset, Prisma } from '../../generated/prisma/client';
+import type { Asset, PostTargetStatus, Prisma } from '../../generated/prisma/client';
 import { StorageAdapter } from '../../integrations/storage/storage.adapter';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -21,10 +21,27 @@ import { assetStorageKey } from './asset-key';
 import { ASSET_ORDER_BY } from './asset-sort';
 import { sanitizeFileName } from './file-name';
 import { MediaQueue } from './media-queue';
-import { assetNotFound, mediaTooLarge, mediaTypeNotAllowed, mediaUploadMismatch } from './media.errors';
+import {
+  assetInUse,
+  assetNotFound,
+  mediaTooLarge,
+  mediaTypeNotAllowed,
+  mediaUploadMismatch,
+} from './media.errors';
 
 /** FND-09.1 */
 const UPLOAD_URL_TTL_SECONDS = 15 * 60;
+
+/** Destinos que ainda podem publicar (ou ser repetidos): a mídia deles fica (spec 02, design "Dados"). */
+const OPEN_TARGET_STATUSES = [
+  'DRAFT',
+  'SCHEDULED',
+  'QUEUED',
+  'PUBLISHING',
+  'RETRYING',
+  'ON_HOLD',
+  'FAILED',
+] as const satisfies readonly PostTargetStatus[];
 
 const UPLOAD_REFUSALS = {
   MEDIA_TYPE_NOT_ALLOWED: mediaTypeNotAllowed,
@@ -98,13 +115,13 @@ export class AssetsService {
       throw mediaUploadMismatch();
     }
 
-    await this.prisma.tenantTransaction(async (tx) => {
+    const confirmedNow = await this.prisma.tenantTransaction(async (tx) => {
       const { count } = await tx.asset.updateMany({
         where: { id, locationId, status: 'PENDING' },
         data: { status: 'READY' },
       });
       // Duas confirmações simultâneas: só a que mudou a situação audita.
-      if (count === 0) return;
+      if (count === 0) return false;
       await this.audit.record(
         {
           action: 'asset.uploaded',
@@ -114,8 +131,28 @@ export class AssetsService {
         },
         tx,
       );
+      return true;
     });
+    if (confirmedNow) await this.enqueueProbe(locationId, id);
     return this.confirmed(locationId, id);
+  }
+
+  /**
+   * AGE-02.1: as medidas vêm depois, pelo worker. Fila fora não recusa o envio já confirmado:
+   * sem medida, a regra da rede é pulada (ADR-021).
+   */
+  private async enqueueProbe(locationId: string, assetId: string): Promise<void> {
+    const agencyId = tenantContext.get().agencyId!;
+    try {
+      await this.queue.enqueueProbe({ agencyId, locationId, assetId });
+    } catch (error) {
+      this.logger.warn({
+        msg: 'asset_probe_not_enqueued',
+        locationId,
+        assetId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   /** FND-09.4. Envio não confirmado não faz parte da biblioteca. */
@@ -147,8 +184,20 @@ export class AssetsService {
 
   async remove(locationId: string, id: string): Promise<void> {
     await this.prisma.tenantTransaction(async (tx) => {
+      // A trava segura quem anexa a mídia a um post (a FK pede trava compartilhada na linha): sem
+      // ela, um anexo entre a contagem e o DELETE seria apagado em cascata sem aviso.
+      await tx.$queryRaw`SELECT id FROM assets WHERE id = ${id}::uuid AND location_id = ${locationId}::uuid FOR UPDATE`;
       const asset = await tx.asset.findFirst({ where: { id, locationId } });
       if (!asset) throw assetNotFound();
+      // Post apagado ou com todos os destinos encerrados (publicados ou cancelados) libera a mídia.
+      const inUse = await tx.postMedia.count({
+        where: {
+          assetId: id,
+          locationId,
+          post: { deletedAt: null, targets: { some: { status: { in: [...OPEN_TARGET_STATUSES] } } } },
+        },
+      });
+      if (inUse > 0) throw assetInUse();
       const { count } = await tx.asset.deleteMany({ where: { id, locationId } });
       if (count === 0) throw assetNotFound();
       await this.audit.record(

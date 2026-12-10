@@ -15,7 +15,7 @@
   - Testes: `rls-coverage` com as três tabelas; contexto A não lê nem insere em B; FK composta recusa destino com conta ou mídia de outra sub-conta mesmo sem RLS; gatilho produz o mesmo status e `scheduled_at` que `aggregatePostStatus` em todas as combinações (inserir, mudar status, mudar horário, apagar destino); `crm_system` lê as colunas permitidas e não lê `caption`, `options` nem `publish_state_enc`.
   - _Requisitos: AGE-01.2, AGE-01.3, AGE-01.5, AGE-NF7_
 
-- [ ] 3. Medir a mídia no servidor e proteger mídia em uso
+- [x] 3. Medir a mídia no servidor e proteger mídia em uso
   - `StorageAdapter.readRange`, `openRead` e `presignGet` (com `STORAGE_PUBLIC_ENDPOINT`, validade ≤ 1 h) no adapter S3; `modules/media/asset-probe.ts` (JPEG `SOFn`, PNG `IHDR`, WebP `VP8`/`VP8L`/`VP8X`, MP4/MOV `moov` → `mvhd` e `tkhd` com rotação, por leituras parciais); fila `media` com o job `asset-probe` enfileirado pelo `complete`; `DELETE` de asset recusa com 409 `ASSET_IN_USE` quando um post não apagado o usa com destino não encerrado (ADR-021).
   - Testes: medidas certas em arquivos de amostra (`test/fixtures/media/`: JPEG progressivo, PNG, as três variantes de WebP, MP4 com `moov` no início e no fim, MOV, vídeo girado 90°); arquivo truncado ou desconhecido deixa nulo sem erro; nunca lê o arquivo inteiro (contagem de bytes lidos); `presignGet` vence em ≤ 1 h e usa o endpoint público; `ASSET_IN_USE` com rascunho e liberado com post publicado ou apagado; job leva só ids.
   - _Requisitos: AGE-02.1, AGE-07.6, AGE-NF6_

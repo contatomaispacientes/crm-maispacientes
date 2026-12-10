@@ -1,15 +1,20 @@
 /** Biblioteca de mídia (FND-09) com Postgres, Redis, RustFS e o worker de verdade. */
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import type { AssetDto, AssetUploadDto } from '@crmsociais/shared';
+import type { AssetDto, AssetUploadDto, PostTargetStatus } from '@crmsociais/shared';
+import { getQueueToken } from '@nestjs/bullmq';
 import type { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import type { Queue } from 'bullmq';
 import Redis from 'ioredis';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { createWorker } from '../../src/app/bootstrap';
 import type { PrismaClient } from '../../src/generated/prisma/client';
 import { REDIS, whenRedisReady } from '../../src/infra/redis/redis.module';
+import { MEDIA_QUEUE, MediaQueue } from '../../src/modules/media/media-queue';
 import { seedTenants, superClient, type TenantFixture } from '../db';
 import { createTestApi, TEST_JWT_SECRET, testEnv } from '../test-api';
 
@@ -369,4 +374,106 @@ describe('[FND-09.4] lista, detalhe e exclusão', () => {
   it('[FND-09.4] id que não é uuid → 400', async () => {
     expect((await api().get('1%27%20OR%201=1')).status).toBe(400);
   });
+});
+
+describe('[AGE-02.1] medição depois do complete', () => {
+  const png = readFileSync(join(__dirname, '../fixtures/media/image.png'));
+
+  it('[AGE-02.1][AGE-NF6] complete enfileira asset-probe só com ids, e o worker grava as medidas', async () => {
+    const upload = await requestUpload({ fileName: 'quadro.png', mime: 'image/png', sizeBytes: png.length });
+    expect((await put(upload, png)).status).toBe(200);
+    expect((await api().complete(upload.assetId)).status).toBe(200);
+
+    const job = await app.get<Queue>(getQueueToken(MEDIA_QUEUE)).getJob(`asset-probe-${upload.assetId}`);
+    expect(job?.name).toBe('asset-probe');
+    expect(job?.data).toEqual({ agencyId: ids.agencyA, locationId: ids.locationA1, assetId: upload.assetId });
+
+    await vi.waitFor(
+      async () => {
+        const res = await api().get(upload.assetId);
+        expect(res.body).toMatchObject({ width: 40, height: 30, durationMs: null });
+      },
+      { timeout: 15_000, interval: 200 },
+    );
+  });
+
+  it('[AGE-02.1] fila fora não recusa o complete: o asset fica pronto, sem medidas', async () => {
+    const enqueue = vi
+      .spyOn(app.get(MediaQueue), 'enqueueProbe')
+      .mockRejectedValueOnce(new Error('redis fora'));
+    const asset = await uploadReady();
+    expect(enqueue).toHaveBeenCalledOnce();
+    enqueue.mockRestore();
+    expect(asset).toMatchObject({ status: 'READY', width: null, height: null });
+  });
+});
+
+describe('[AGE-02.1] ASSET_IN_USE: mídia de post não encerrado não sai', () => {
+  /** Post da sub-conta A1 com a mídia e um destino por status, criado como superusuário. */
+  async function attach(assetId: string, statuses: PostTargetStatus[], deletedAt: Date | null = null) {
+    const post = await db.post.create({
+      data: { locationId: ids.locationA1, caption: 'Legenda', createdBy: userId, deletedAt },
+    });
+    await db.postMedia.create({
+      data: { postId: post.id, locationId: ids.locationA1, assetId, position: 0 },
+    });
+    for (const status of statuses) {
+      const account = await db.socialAccount.create({
+        data: {
+          locationId: ids.locationA1,
+          platform: 'TIKTOK',
+          authProvider: 'TIKTOK',
+          type: 'TIKTOK_PROFILE',
+          externalId: randomUUID(),
+          name: 'Perfil',
+          status: 'ACTIVE',
+          statusChangedAt: new Date(),
+          connectedAt: new Date(),
+        },
+      });
+      await db.postTarget.create({
+        data: {
+          postId: post.id,
+          locationId: ids.locationA1,
+          accountId: account.id,
+          platform: 'TIKTOK',
+          format: 'VIDEO',
+          status,
+        },
+      });
+    }
+    return post.id;
+  }
+
+  it.each([
+    ['rascunho', ['DRAFT']],
+    ['agendado', ['SCHEDULED']],
+    ['em publicação', ['PUBLISHED', 'PUBLISHING']],
+    ['com falha', ['PUBLISHED', 'FAILED']],
+    ['retido', ['ON_HOLD', 'CANCELED']],
+  ] as [string, PostTargetStatus[]][])('[AGE-02.1] post %s → 409 ASSET_IN_USE', async (_label, statuses) => {
+    const asset = await uploadReady();
+    await attach(asset.id, statuses);
+    const res = await api().remove(asset.id);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('ASSET_IN_USE');
+    expect(await db.asset.count({ where: { id: asset.id } })).toBe(1);
+    expect(await publicStatus(keyOf(asset.id))).toBe(200);
+    expect((await logs()).map((l) => l.action)).toEqual(['asset.uploaded']);
+  });
+
+  it.each([
+    ['publicado', ['PUBLISHED'], null],
+    ['publicado em parte e cancelado no resto', ['PUBLISHED', 'CANCELED'], null],
+    ['apagado', ['DRAFT'], new Date()],
+  ] as [string, PostTargetStatus[], Date | null][])(
+    '[AGE-02.1] post %s libera a mídia',
+    async (_label, statuses, deletedAt) => {
+      const asset = await uploadReady();
+      const postId = await attach(asset.id, statuses, deletedAt);
+      expect((await api().remove(asset.id)).status).toBe(204);
+      expect(await db.postMedia.count({ where: { postId } })).toBe(0);
+      await objectIsGone(keyOf(asset.id));
+    },
+  );
 });

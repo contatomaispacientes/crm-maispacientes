@@ -25,3 +25,11 @@ export const mediaUploadMismatch = () =>
 /** Asset inexistente ou de outra sub-conta: a mesma resposta (FND-06.3). */
 export const assetNotFound = () =>
   new DomainException(DEFAULT_ERRORS[404]!.code, DEFAULT_ERRORS[404]!.message, HttpStatus.NOT_FOUND);
+
+/** ADR-021, spec 02: mídia de post ainda não encerrado não sai da biblioteca. */
+export const assetInUse = () =>
+  new DomainException(
+    'ASSET_IN_USE',
+    'Esta mídia está em um post que ainda não foi publicado. Tire-a do post ou apague o post antes',
+    HttpStatus.CONFLICT,
+  );

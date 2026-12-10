@@ -72,6 +72,14 @@ const envShape = z.object({
   S3_ACCESS_KEY: z.string(required('um texto')).min(1, { error: 'não pode ficar vazia' }),
   S3_SECRET_KEY: z.string(required('um texto')).min(1, { error: 'não pode ficar vazia' }),
   S3_BUCKET_MEDIA: z.string(required('um texto')).min(3, { error: 'precisa ter 3 caracteres ou mais' }),
+  /**
+   * Endereço público da API S3, só para assinar links de leitura que as redes baixam (AGE-07.6):
+   * domínio do R2 ou do RustFS pelo Caddy em produção, túnel em dev. Vazio = sem publicar na Meta.
+   */
+  STORAGE_PUBLIC_ENDPOINT: z.preprocess(
+    emptyAsUnset,
+    urlWithProtocol(['https:', 'http:'], 'uma URL http(s)').optional(),
+  ),
   /** Base das URLs públicas do bucket de mídia (FND-09.6). */
   MEDIA_PUBLIC_URL: urlWithProtocol(['http:', 'https:'], 'uma URL http(s)'),
   /** Só para HMAC (rastreadores do rate limit); nunca o mesmo valor de outra chave. */
