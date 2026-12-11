@@ -150,7 +150,7 @@ export class PrepareService {
 
   /**
    * Job `discard-prepared` (AGE-04.3). Sem acesso à conta não há como apagar: o que ficou na rede
-   * vence sozinho (container do Instagram em 24 h; vídeo privado do YouTube fica privado).
+   * vence sozinho (container do Instagram em 24 h).
    */
   async discard(job: DiscardJob): Promise<void> {
     let credentials;

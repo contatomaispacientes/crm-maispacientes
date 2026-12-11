@@ -425,6 +425,24 @@ function checkOptions(input: TargetForValidation, network: string, issues: PostI
           issue('FIELD_REQUIRED', 'options.madeForKids', 'Informe se o vídeo é feito para crianças'),
         );
       }
+      // A descrição (a legenda) também não aceita < e >.
+      if (/[<>]/.test(input.caption)) {
+        issues.push(
+          issue('FIELD_INVALID', 'caption', 'A descrição do YouTube não pode ter os caracteres < e >'),
+        );
+      }
+      // As tags somam até 500 caracteres; a tag com espaço conta com as aspas que a API põe.
+      if (Array.isArray(options.tags)) {
+        const tags = options.tags.filter((tag): tag is string => typeof tag === 'string');
+        const total =
+          tags.reduce((sum, tag) => sum + [...tag].length + (tag.includes(' ') ? 2 : 0), 0) +
+          Math.max(0, tags.length - 1);
+        if (total > 500) {
+          issues.push(
+            issue('FIELD_INVALID', 'options.tags', 'As tags do YouTube somam mais de 500 caracteres'),
+          );
+        }
+      }
       break;
     }
     case 'INSTAGRAM':

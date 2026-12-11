@@ -54,3 +54,20 @@ Pré-requisitos: perfil de teste **privado** conectado (spec 01) com `video.publ
 | 6 | Arquivo que não é vídeo renomeado para `.mp4` | `FAILED` com `MEDIA_REJECTED`; anotar o `fail_reason` | | |
 
 Se algum resultado divergir, parar e atualizar o design e os mapas de `tiktok.publisher.ts`. Trocar as fixtures `publish-*` de `apps/server/test/fixtures/social/tiktok/` pelas respostas reais.
+
+## Tarefa 15 — YouTube (Data API v3, upload resumível)
+
+**Estado: pendente.** O projeto do Google Cloud ainda não existe. Sem auditoria, os vídeos enviados pela API ficam privados.
+
+Pré-requisitos: canal de teste conectado (spec 01) com `youtube.upload`; YouTube Data API v3 ativada no projeto.
+
+| # | Conferência | Esperado | Resultado | Data |
+| --- | --- | --- | --- | --- |
+| 1 | Vídeo MP4 de 30 s e 3 MB, `PRIVATE`, com título, descrição, tags e "feito para crianças" = não | `PUBLISHED`; id e link `watch?v=` abrem o vídeo; metadados conferem no YouTube Studio | | |
+| 2 | Vídeo de 20 MB (três partes de 8 MB, a última com 4 MB) | Respostas 308, 308 e 201; vídeo íntegro | | |
+| 3 | Derrubar o worker no meio do upload | Nova tentativa consulta a sessão (308 com `Range`) e continua do byte seguinte; um vídeo só no canal | | |
+| 4 | Derrubar o worker logo após a última parte | `verify` acha a sessão completa e marca `PUBLISHED` com o id | | |
+| 5 | `PUBLIC` com o projeto sem auditoria | Anotar se o vídeo fica bloqueado como privado e qual `privacyStatus` volta na resposta | | |
+| 6 | Esgotar a cota (ou simular com cota baixa no console) | 403 `quotaExceeded` vira nova tentativa (`RETRYING`), não recusa | | |
+
+Se algum resultado divergir, parar e atualizar o design e os mapas de `youtube.publisher.ts`. Trocar as fixtures `publish-*` de `apps/server/test/fixtures/social/youtube/` pelas respostas reais.

@@ -282,6 +282,23 @@ describe('[AGE-02.1] YouTube', () => {
     // 2.501 "é" = 5.002 bytes.
     expect(codes({ ...base, caption: 'é'.repeat(2501) })).toEqual(['CAPTION_TOO_LONG@caption']);
   });
+
+  it('[AGE-02.1] descrição sem < e >', () => {
+    const base = { platform: 'YOUTUBE', format: 'VIDEO', media: [mp4()], options: YT_OPTIONS } as const;
+    expect(codes({ ...base, caption: 'antes <depois>' })).toEqual(['FIELD_INVALID@caption']);
+  });
+
+  it('[AGE-02.1] tags somam até 500 caracteres, com aspas nas que têm espaço e as vírgulas', () => {
+    const base = { platform: 'YOUTUBE', format: 'VIDEO', media: [mp4()] } as const;
+    // 5 × 99 + 4 vírgulas = 499.
+    const fits = Array.from({ length: 5 }, () => 'a'.repeat(99));
+    expect(check({ ...base, options: { ...YT_OPTIONS, tags: fits } })).toEqual([]);
+    // Uma com espaço ganha 2 aspas: 501.
+    const quoted = [...fits.slice(0, 4), `${'a'.repeat(49)} ${'a'.repeat(49)}`];
+    expect(codes({ ...base, options: { ...YT_OPTIONS, tags: quoted } })).toEqual([
+      'FIELD_INVALID@options.tags',
+    ]);
+  });
 });
 
 describe('[AGE-02.1] formatos fora da tabela', () => {

@@ -26,6 +26,11 @@ export interface SocialRequest {
   ignoreBody?: boolean;
   /** Inteiros acima de 2^53 voltam como texto (TikTok manda o id do vídeo como número). */
   keepLargeIntegers?: boolean;
+  /**
+   * Upload resumível do Google: `308 Resume Incomplete` é resposta, não redirecionamento. Volta
+   * como `ok: false` (com os cabeçalhos) e nunca é seguido.
+   */
+  resumable?: boolean;
   timeoutMs?: number;
   /** Redes que avisam o limite de uso no corpo, e não com 429 (Meta, TikTok, Google). */
   isRateLimit?: (response: SocialResponse) => boolean;
@@ -36,6 +41,8 @@ export interface SocialResponse {
   status: number;
   ok: boolean;
   body: unknown;
+  /** Lidos só pelo adapter (`Location`, `Range` do upload resumível); nunca vão a log. */
+  headers?: Headers;
 }
 
 const logger = new Logger('SocialHttp');
@@ -57,6 +64,7 @@ export async function socialRequest(request: SocialRequest): Promise<SocialRespo
 
   let status: number;
   let text: string;
+  let headers: Headers;
   try {
     const response = await fetch(request.url, {
       method,
@@ -66,10 +74,11 @@ export async function socialRequest(request: SocialRequest): Promise<SocialRespo
           : { 'Content-Type': 'application/json; charset=UTF-8', ...request.headers },
       body: requestBody(request),
       // Um redirecionamento levaria o token junto para outro endereço.
-      redirect: 'error',
+      redirect: request.resumable ? 'manual' : 'error',
       signal: AbortSignal.timeout(request.timeoutMs ?? SOCIAL_TIMEOUT_MS),
     });
     status = response.status;
+    headers = response.headers;
     text = await response.text();
   } catch (error) {
     throw fail((error as Error | undefined)?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK');
@@ -88,7 +97,11 @@ export async function socialRequest(request: SocialRequest): Promise<SocialRespo
     }
   }
 
-  const result = { status, ok, body };
+  // Com `manual`, outro 3xx (um redirecionamento de verdade) não é seguido nem aceito.
+  if (request.resumable && status >= 300 && status < 400 && status !== 308)
+    throw fail('BAD_RESPONSE', status);
+
+  const result = { status, ok, body, headers };
   if (request.isRateLimit?.(result)) throw fail('RATE_LIMITED', status);
   logger.debug({ msg: 'social_request', provider, operation, status, ms: Date.now() - startedAt });
   return result;

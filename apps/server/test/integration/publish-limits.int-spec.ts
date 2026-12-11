@@ -177,7 +177,7 @@ describe('[AGE-NF5] limites de saída por fila', () => {
     const publisher = fake('FACEBOOK');
     publisher.latencyMs = 300;
     const accountId = await seedAccount('FACEBOOK');
-    const rows = [];
+    const rows: Array<Awaited<ReturnType<typeof seedTarget>>> = [];
     for (let i = 0; i < 6; i += 1) rows.push(await seedTarget('FACEBOOK', accountId));
     await enqueue(
       'FACEBOOK',
@@ -186,7 +186,13 @@ describe('[AGE-NF5] limites de saída por fila', () => {
 
     await vi.waitFor(() => expect(publisher.posted).toHaveLength(6), { timeout: 20_000, interval: 100 });
     expect(publisher.maxInFlight).toBe(FACEBOOK_CONCURRENCY);
-    for (const row of rows) expect((await target(row.id)).status).toBe('PUBLISHED');
+    // O falso registra o post antes de o worker gravar `PUBLISHED`: espera a gravação também.
+    await vi.waitFor(
+      async () => {
+        for (const row of rows) expect((await target(row.id)).status).toBe('PUBLISHED');
+      },
+      { timeout: 5_000, interval: 100 },
+    );
   });
 });
 

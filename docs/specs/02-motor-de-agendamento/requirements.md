@@ -80,7 +80,7 @@ Desenho de referência: seções 5.4, 10.1.3, 10.1.4 e 10.1.9 de `docs/reference
 **História:** Como social media, quero que vídeos pesados saiam no horário, para não depender do tempo de envio no minuto da publicação.
 
 **Critérios de aceite**
-- AGE-06.1 — QUANDO faltarem 10 minutos para o horário de um destino, o sistema DEVE prepará-lo: conferir que a conta segue `ACTIVE` e com acesso válido, validar de novo (AGE-02.4) e, onde a rede permitir, enviar a mídia antes (ex.: container do Instagram, upload do YouTube).
+- AGE-06.1 — QUANDO faltarem 10 minutos para o horário de um destino, o sistema DEVE prepará-lo: conferir que a conta segue `ACTIVE` e com acesso válido, validar de novo (AGE-02.4) e, onde a rede permitir, enviar a mídia antes (ex.: container do Instagram).
 - AGE-06.2 — SE a preparação falhar por motivo temporário, ENTÃO o sistema DEVE tentar de novo até o horário e, no horário, publicar pelo caminho completo, sem a parte já preparada.
 - AGE-06.3 — QUANDO um post for agendado para menos de 10 minutos à frente (ou publicado agora), o sistema DEVE preparar e publicar em seguida, sem esperar.
 
@@ -172,3 +172,4 @@ Desenho de referência: seções 5.4, 10.1.3, 10.1.4 e 10.1.9 de `docs/reference
 | --- | --- |
 | 09/12/2026 | Versão inicial, a partir das seções 5.4 e 10.1 da referência. Decisões propostas para revisão: só agendamento único e publicar agora (recorrência e fila na spec 06); EDITOR só rascunho, MANAGER agenda e publica; edição até sair para publicação; retenção `ON_HOLD` com retorno automático e decisão sobre vencidos; incerteza de publicação vira falha `PUBLISH_UNCONFIRMED` em vez de nova tentativa. |
 | 09/12/2026 | Aprovado pelo dono, com as propostas das perguntas em aberto aceitas. |
+| 11/12/2026 | AGE-06.1: o exemplo do upload antecipado do YouTube saiu (tarefa 15 do design): sem o escopo `youtube.force-ssl` não há como mudar a privacidade nem apagar o vídeo preparado, e o YouTube sobe no horário. |

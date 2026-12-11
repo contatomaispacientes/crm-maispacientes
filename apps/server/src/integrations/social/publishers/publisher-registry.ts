@@ -6,12 +6,12 @@ import { FakePublisher } from './fake.publisher';
 import { FacebookPublisher } from './facebook.publisher';
 import { InstagramPublisher } from './instagram.publisher';
 import { TikTokPublisher } from './tiktok.publisher';
+import { YouTubePublisher } from './youtube.publisher';
 import { PublisherNotConfiguredError, type SocialPublisher } from './social-publisher';
 
 /**
  * Um publisher por rede. Com `NODE_ENV=test` todos são o falso: teste nenhum chama a rede
- * (AGE-NF8). Fora dos testes, cada rede com o app configurado ganha o real; as que faltam entram
- * nas tarefas de cada rede.
+ * (AGE-NF8). Fora dos testes, cada rede com o app configurado ganha o real.
  */
 @Injectable()
 export class PublisherRegistry {
@@ -36,6 +36,9 @@ export class PublisherRegistry {
     // A publicação usa só o token do perfil; o app precisa existir para haver contas conectadas.
     if (env.TIKTOK_CLIENT_KEY && env.TIKTOK_CLIENT_SECRET) {
       this.publishers.set('TIKTOK', new TikTokPublisher());
+    }
+    if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
+      this.publishers.set('YOUTUBE', new YouTubePublisher());
     }
   }
 

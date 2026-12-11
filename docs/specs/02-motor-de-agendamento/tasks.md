@@ -79,9 +79,9 @@
   - Testes de contrato com respostas em `test/fixtures/social/tiktok/publish-*`: caminho feliz com várias partes; privacidade fora das opções da conta → `VALIDATION_FAILED` na preparação; falha de processamento → recusa de mídia; `verify` em cada estado e sem `publish_id`. Manual: publicar um vídeo `SELF_ONLY` na conta de teste com o app sem auditoria.
   - _Requisitos: AGE-07.3, AGE-07.5, AGE-08.3, AGE-10.2, AGE-NF8_
 
-- [ ] 15. Implementar o publisher do YouTube — conferência manual em sandbox ao final
-  - `youtube.publisher.ts`: upload resumível em partes lidas do storage com título, descrição, privacidade e `madeForKids`; preparação enviando como `private` e publicação com `videos.update` da privacidade; `discardPrepared` com `videos.delete`; `verify` pela sessão de upload (completa, incompleta → retoma, vencida → `UNKNOWN`); `quotaExceeded` temporário; mapa de erro. Registrar o pedido de aumento de cota em `docs/integrations/revisoes-plataformas.md`.
-  - Testes de contrato com respostas em `test/fixtures/social/youtube/publish-*`: upload direto e preparado; descarte; sessão em cada estado; cota esgotada; erro de acesso. Manual: publicar um vídeo no canal de teste (fica privado enquanto o projeto não tem auditoria) e conferir o descarte.
+- [x] 15. Implementar o publisher do YouTube — conferência manual pendente até o projeto do Google existir (`docs/testes/publicacao-sandbox.md`)
+  - `youtube.publisher.ts`: upload resumível em partes lidas do storage com título, descrição, privacidade final e `madeForKids`, no horário (sem preparação antecipada: `videos.update`/`videos.delete` exigiriam o escopo `youtube.force-ssl`, decisão de 11/12/2026); nova tentativa retoma a sessão; `verify` pela sessão de upload (completa, incompleta → retoma, vencida → `UNKNOWN`); `quotaExceeded` temporário; mapa de erro. Registrar o pedido de aumento de cota em `docs/integrations/revisoes-plataformas.md`.
+  - Testes de contrato com respostas em `test/fixtures/social/youtube/publish-*`: upload em partes; retomada da sessão; sessão em cada estado; cota esgotada; erro de acesso. Manual: publicar um vídeo no canal de teste (fica privado enquanto o projeto não tem auditoria) e conferir a retomada.
   - _Requisitos: AGE-07.4, AGE-07.5, AGE-04.3, AGE-08.3, AGE-10.2, AGE-10.3, AGE-NF5, AGE-NF8_
 
 ## Front

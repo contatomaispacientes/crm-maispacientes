@@ -36,7 +36,7 @@
 - [ ] Projeto no Google Cloud, tela de consentimento OAuth
 - [ ] YouTube Data API v3: `youtube.upload`, `youtube.readonly`; YouTube Analytics API para métricas
 - [ ] Verificação OAuth (escopos sensíveis)
-- [ ] Pedido de aumento de **cota diária** (um upload consome muito)
+- [ ] Pedido de aumento de **cota diária** (um upload consome muito): o upload custa 1.600 unidades e a cota padrão é 10.000 por dia, ≈ 6 vídeos por dia para a agência inteira (spec 02, Regra 13). Pedir pelo formulário de auditoria e extensão de cota da YouTube API, com a estimativa de vídeos por dia dos clientes. A auditoria também tira o bloqueio de vídeos privados de projetos não verificados.
 - [ ] GBP (depois do MVP): formulário de acesso à Business Profile API, escopo `business.manage`
 
 ## LinkedIn (depois do MVP)

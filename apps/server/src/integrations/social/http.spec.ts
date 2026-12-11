@@ -1,4 +1,6 @@
 import { createHmac } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
 import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -56,7 +58,11 @@ const expectNoSecrets = (value: unknown) => {
 describe('[CON-11.5] chamada HTTP às redes', () => {
   it('[CON-11.5] devolve status e corpo, inclusive em 4xx, para o adapter classificar', async () => {
     answer(400, { error: { code: 190 } });
-    await expect(request()).resolves.toEqual({ status: 400, ok: false, body: { error: { code: 190 } } });
+    await expect(request()).resolves.toMatchObject({
+      status: 400,
+      ok: false,
+      body: { error: { code: 190 } },
+    });
   });
 
   it('[CON-11.5] não loga URL, corpo nem cabeçalhos, no sucesso e na falha', async () => {
@@ -112,11 +118,32 @@ describe('[CON-11.5] chamada HTTP às redes', () => {
       'fetch',
       vi.fn(async () => new Response('ok', { status: 206 })),
     );
-    await expect(request({ method: 'PUT', ignoreBody: true })).resolves.toEqual({
+    await expect(request({ method: 'PUT', ignoreBody: true })).resolves.toMatchObject({
       status: 206,
       ok: true,
       body: null,
     });
+  });
+
+  it('[AGE-07.4] upload resumível: 308 de um servidor real volta com o Range, sem virar redirecionamento', async () => {
+    const server = createServer((req, res) => {
+      if (req.url === '/redirect') res.writeHead(302, { Location: 'http://127.0.0.1:1/' });
+      else res.writeHead(308, { Range: 'bytes=0-262143' });
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const response = await request({ url: `http://127.0.0.1:${port}/`, method: 'PUT', resumable: true });
+      expect(response).toMatchObject({ status: 308, ok: false, body: null });
+      expect(response.headers?.get('range')).toBe('bytes=0-262143');
+      // Sem `resumable`, o 308 continua recusado (nada de seguir redirecionamento com o token).
+      await failure(request({ url: `http://127.0.0.1:${port}/`, method: 'PUT' }));
+      // Redirecionamento de verdade não é seguido nem aceito no upload.
+      await failure(request({ url: `http://127.0.0.1:${port}/redirect`, method: 'PUT', resumable: true }));
+    } finally {
+      server.close();
+    }
   });
 
   it('[AGE-07.5] id inteiro acima de 2^53 volta como texto, sem perder dígitos', async () => {

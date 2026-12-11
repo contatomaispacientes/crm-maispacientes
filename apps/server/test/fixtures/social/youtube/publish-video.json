@@ -1,0 +1,25 @@
+{
+  "uploaded": {
+    "kind": "youtube#video",
+    "etag": "fake-etag",
+    "id": "dQw4w9WgXcQ",
+    "snippet": {
+      "title": "Consulta de rotina",
+      "description": "Dica de saúde",
+      "channelId": "UC-canal-de-teste"
+    },
+    "status": { "uploadStatus": "uploaded", "privacyStatus": "public", "selfDeclaredMadeForKids": false }
+  },
+  "rejected": {
+    "kind": "youtube#video",
+    "etag": "fake-etag",
+    "id": "dQw4w9WgXcR",
+    "status": { "uploadStatus": "rejected", "rejectionReason": "duplicate", "privacyStatus": "public" }
+  },
+  "failed": {
+    "kind": "youtube#video",
+    "etag": "fake-etag",
+    "id": "dQw4w9WgXcS",
+    "status": { "uploadStatus": "failed", "failureReason": "codec", "privacyStatus": "public" }
+  }
+}

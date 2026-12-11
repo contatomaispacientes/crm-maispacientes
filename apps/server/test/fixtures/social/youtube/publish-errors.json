@@ -1,0 +1,65 @@
+{
+  "quotaExceeded": {
+    "error": {
+      "code": 403,
+      "message": "The request cannot be completed because you have exceeded your quota.",
+      "errors": [{ "domain": "youtube.quota", "reason": "quotaExceeded" }]
+    }
+  },
+  "insufficientPermissions": {
+    "error": {
+      "code": 403,
+      "message": "Request had insufficient authentication scopes.",
+      "errors": [{ "domain": "global", "reason": "insufficientPermissions" }]
+    }
+  },
+  "forbidden": {
+    "error": {
+      "code": 403,
+      "message": "Forbidden",
+      "errors": [{ "domain": "youtube.video", "reason": "forbidden" }]
+    }
+  },
+  "youtubeSignupRequired": {
+    "error": {
+      "code": 401,
+      "message": "Unauthorized",
+      "errors": [{ "domain": "youtube.header", "reason": "youtubeSignupRequired" }]
+    }
+  },
+  "uploadLimitExceeded": {
+    "error": {
+      "code": 400,
+      "message": "The user has exceeded the number of videos they may upload.",
+      "errors": [{ "domain": "youtube.video", "reason": "uploadLimitExceeded" }]
+    }
+  },
+  "invalidTitle": {
+    "error": {
+      "code": 400,
+      "message": "The request metadata specifies an invalid video title.",
+      "errors": [{ "domain": "youtube.video", "reason": "invalidTitle" }]
+    }
+  },
+  "invalidDescription": {
+    "error": {
+      "code": 400,
+      "message": "The request metadata specifies an invalid video description.",
+      "errors": [{ "domain": "youtube.video", "reason": "invalidDescription" }]
+    }
+  },
+  "badRequest": {
+    "error": {
+      "code": 400,
+      "message": "Bad Request",
+      "errors": [{ "domain": "global", "reason": "badRequest" }]
+    }
+  },
+  "authError": {
+    "error": {
+      "code": 401,
+      "message": "Invalid Credentials",
+      "errors": [{ "domain": "global", "reason": "authError" }]
+    }
+  }
+}
