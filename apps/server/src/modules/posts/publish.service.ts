@@ -244,6 +244,15 @@ export class PublishService {
       return;
     }
     const at = new Date(Date.now() + delay);
+    this.logger.warn({
+      msg: 'publish_retrying',
+      locationId: target.locationId,
+      targetId: target.id,
+      attempt: target.attempt,
+      platform: target.platform,
+      error: kind,
+      retry: target.autoRetries + 1,
+    });
     await this.transition(
       target,
       {

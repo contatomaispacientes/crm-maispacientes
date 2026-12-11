@@ -93,7 +93,7 @@
 
 ## Qualidade e fechamento do M3
 
-- [ ] 17. Rodar o teste de caos e a varredura de segredos
+- [x] 17. Rodar o teste de caos e a varredura de segredos
   - Harness em `apps/server/test/chaos/`: api, 2 workers e scheduler como processos filhos, Postgres e Redis em contêiner, publisher falso compartilhado que registra cada post "na rede" (no Postgres de teste, fora do RLS da aplicação). Cenário: 1.000 destinos no mesmo minuto; `SIGKILL` de um worker no meio do envio, do scheduler durante o despacho e reinício do Redis com jobs na fila. Ao final, varredura dos logs de todos os processos, de `audit_logs` e dos payloads de job atrás de tokens, links assinados e legendas. Script `pnpm test:chaos` (fora do `pnpm test` padrão, documentado no README do server).
   - Testes: cada destino publicado exatamente uma vez ou `PUBLISH_UNCONFIRMED`; nenhum destino perdido (todos encerrados); varredura sem achados.
   - _Requisitos: AGE-05.1, AGE-10.1, AGE-10.2, AGE-10.3, AGE-12.2, AGE-NF3, AGE-NF6_
