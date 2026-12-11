@@ -210,3 +210,30 @@ describe('[CON-NF2] credenciais dos apps das redes', () => {
     expect(problems).toEqual([{ name: 'META_APP_ID', message: `obrigatória junto com ${name}` }]);
   });
 });
+
+describe('[AGE-NF5] concorrência das filas de publicação', () => {
+  it('[AGE-NF5] ausentes ou vazias usam os padrões da Regra 12', () => {
+    expect(parseEnv({ ...VALID, PUBLISH_CONCURRENCY_TIKTOK: '' })).toMatchObject({
+      PUBLISH_CONCURRENCY_INSTAGRAM: 8,
+      PUBLISH_CONCURRENCY_FACEBOOK: 8,
+      PUBLISH_CONCURRENCY_TIKTOK: 4,
+      PUBLISH_CONCURRENCY_YOUTUBE: 2,
+    });
+  });
+
+  it('[AGE-NF5] valor informado substitui o padrão', () => {
+    expect(parseEnv({ ...VALID, PUBLISH_CONCURRENCY_YOUTUBE: '5' }).PUBLISH_CONCURRENCY_YOUTUBE).toBe(5);
+  });
+
+  it.each(['0', '51', '2.5', 'muitos', '-1'])('[AGE-NF5] valor inválido (%s) falha no boot', (value) => {
+    const problems = problemsOf({ ...VALID, PUBLISH_CONCURRENCY_FACEBOOK: value });
+    expect(problems).toEqual([
+      { name: 'PUBLISH_CONCURRENCY_FACEBOOK', message: 'precisa ser um inteiro de 1 a 50' },
+    ]);
+    const exit = vi.fn(() => undefined as never);
+    const write = vi.fn();
+    loadEnvOrExit({ ...VALID, PUBLISH_CONCURRENCY_FACEBOOK: value }, { exit, write });
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(write.mock.calls[0]?.[0]).toContain('PUBLISH_CONCURRENCY_FACEBOOK');
+  });
+});

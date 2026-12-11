@@ -30,6 +30,18 @@ const metaConfigId = z.preprocess(
   z.string().regex(/^\d+$/, { error: 'precisa ter só dígitos' }).optional(),
 );
 
+/** Concorrência de uma fila de publicação: inteiro de 1 a 50; vazio ou ausente = padrão. */
+const publishConcurrency = (fallback: number) =>
+  z.preprocess(
+    emptyAsUnset,
+    z.coerce
+      .number(required('um inteiro de 1 a 50'))
+      .int({ error: 'precisa ser um inteiro de 1 a 50' })
+      .min(1, { error: 'precisa ser um inteiro de 1 a 50' })
+      .max(50, { error: 'precisa ser um inteiro de 1 a 50' })
+      .default(fallback),
+  );
+
 /** Configurações que só valem com o app da Meta. */
 export const META_CONFIG_IDS = ['META_FACEBOOK_CONFIG_ID', 'META_INSTAGRAM_CONFIG_ID'] as const;
 
@@ -111,6 +123,11 @@ const envShape = z.object({
   TIKTOK_CLIENT_SECRET: credential,
   GOOGLE_CLIENT_ID: credential,
   GOOGLE_CLIENT_SECRET: credential,
+  /** Jobs simultâneos por fila de publicação, no worker (Regra 12 da spec 02, AGE-NF5). */
+  PUBLISH_CONCURRENCY_INSTAGRAM: publishConcurrency(8),
+  PUBLISH_CONCURRENCY_FACEBOOK: publishConcurrency(8),
+  PUBLISH_CONCURRENCY_TIKTOK: publishConcurrency(4),
+  PUBLISH_CONCURRENCY_YOUTUBE: publishConcurrency(2),
 });
 
 export const envSchema = envShape

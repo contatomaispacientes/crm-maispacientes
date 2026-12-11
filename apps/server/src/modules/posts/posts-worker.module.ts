@@ -9,6 +9,7 @@ import { RecipientsService } from '../users/recipients.service';
 import { PostFailedMailer, PostFailedNotifier } from './post-failed-mail';
 import { PostsDispatchModule } from './posts-dispatch.module';
 import { PrepareService } from './prepare.service';
+import { PublishRateLimiter } from './publish-limits';
 import { PublishTargetLoader } from './publish-target.loader';
 import { PUBLISH_PROCESSORS } from './publish.processor';
 import { PublishService } from './publish.service';
@@ -25,6 +26,7 @@ import { PublishService } from './publish.service';
     PublishService,
     PrepareService,
     PublishTargetLoader,
+    PublishRateLimiter,
     PublisherRegistry,
     SecretCipher,
     AuditService,

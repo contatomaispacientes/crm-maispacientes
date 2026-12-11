@@ -54,6 +54,9 @@ export class FakePublisher implements SocialPublisher {
   latencyMs = 0;
   readonly posted: FakeNetworkPost[] = [];
   readonly calls = { publish: 0, verify: 0, prepare: 0, liveIssues: 0 };
+  /** `publish` em andamento agora e o máximo já visto ao mesmo tempo (limites de saída, Regra 12). */
+  inFlight = 0;
+  maxInFlight = 0;
   /** O que a preparação deixou "na rede" e ainda não foi usado nem descartado. */
   readonly prepared = new Map<string, { targetId: string }>();
   /** Estados recebidos por `discardPrepared`, em ordem. */
@@ -103,6 +106,8 @@ export class FakePublisher implements SocialPublisher {
     this.calls.verify = 0;
     this.calls.prepare = 0;
     this.calls.liveIssues = 0;
+    this.inFlight = 0;
+    this.maxInFlight = 0;
   }
 
   liveIssues(_credentials: PublishCredentials, _target: PublishTarget): Promise<PostIssue[]> {
@@ -134,7 +139,13 @@ export class FakePublisher implements SocialPublisher {
     // O que foi preparado vira o post: some da lista do que falta descartar.
     if (typeof context.state?.preparedId === 'string') this.prepared.delete(context.state.preparedId);
     const outcome = this.script.shift() ?? { type: 'ok' };
-    if (this.latencyMs > 0) await sleep(this.latencyMs);
+    this.inFlight += 1;
+    this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
+    try {
+      if (this.latencyMs > 0) await sleep(this.latencyMs);
+    } finally {
+      this.inFlight -= 1;
+    }
 
     if (outcome.type === 'reject') throw new ProviderRejectedError(outcome.kind, outcome.messageKey);
     if (outcome.type === 'auth') throw new ProviderAuthError(outcome.reason);

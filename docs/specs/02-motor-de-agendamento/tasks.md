@@ -57,7 +57,7 @@
   - Testes: dois destinos falhando no mesmo minuto → um e-mail com os dois; nova falha 10 min depois → sem e-mail; depois de 1 h → novo e-mail; autor inativo não recebe; VIEWER e EDITOR que não são autores não recebem; e-mail sem legenda nem dado de acesso; Redis parado ainda envia.
   - _Requisitos: AGE-08.6, AGE-NF6_
 
-- [ ] 11. Aplicar os limites de saída
+- [x] 11. Aplicar os limites de saída
   - Regra 12: `PUBLISH_CONCURRENCY_<REDE>` validadas no `env.ts` com padrões; limitador do BullMQ por fila; contador por conta no Redis (`publish-rate:<accountId>`, TikTok 6 e demais 30 por minuto) que devolve o job com atraso (`DelayedError`) sem gastar tentativa nem mudar `attempt`.
   - Testes: concorrência respeitada por fila (publisher falso com latência); 10 destinos da mesma conta TikTok no mesmo minuto → 6 saem e 4 atrasam sem virar `RETRYING`; contas diferentes não se bloqueiam; variável inválida falha no boot.
   - _Requisitos: AGE-NF5_
