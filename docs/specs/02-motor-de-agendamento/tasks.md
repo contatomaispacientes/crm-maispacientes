@@ -98,7 +98,7 @@
   - Testes: cada destino publicado exatamente uma vez ou `PUBLISH_UNCONFIRMED`; nenhum destino perdido (todos encerrados); varredura sem achados.
   - _Requisitos: AGE-05.1, AGE-10.1, AGE-10.2, AGE-10.3, AGE-12.2, AGE-NF3, AGE-NF6_
 
-- [ ] 18. Rodar o teste de carga do motor
-  - Script `pnpm test:load:publish` (mesmo harness da 17, sem quedas): 500 destinos no mesmo minuto com 200 ms de latência no publisher falso; depois 1.000 destinos por hora por 3 horas em tempo acelerado (relógio do banco e do processo deslocados). Relatório com p50, p95 e p99 de `publish_lag_ms` e a taxa de sucesso, gravado em `docs/testes/agendamento-carga.md`.
+- [x] 18. Rodar o teste de carga do motor
+  - Script `pnpm test:load:publish` (mesmo harness da 17, sem quedas): 500 destinos no mesmo minuto com 200 ms de latência no publisher falso; depois 1.000 destinos por hora por 3 horas em tempo comprimido (cada hora em `LOAD_HOUR_MS`, padrão 6 min). Teto por fila de Instagram e Facebook em 600 jobs por minuto, configurável (`PUBLISH_QUEUE_RATE_<REDE>`). Relatório com p50, p95 e p99 de `publish_lag_ms` e a taxa de sucesso, gravado em `docs/testes/agendamento-carga.md`.
   - Testes: p99 ≤ 60 s; sucesso ≥ 99,5% com o publisher falso sem recusas; fila sem acúmulo ao fim de cada hora; atraso medido a partir de `run_at`, `started_at` e `published_at` gravados no destino.
   - _Requisitos: AGE-05.2, AGE-05.4, AGE-NF1, AGE-NF2, AGE-NF4_

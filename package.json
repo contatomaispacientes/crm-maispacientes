@@ -17,6 +17,8 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm test:lint-rules && pnpm -r --if-present test",
     "test:lint-rules": "node --test tooling/lint-rules.test.mjs",
+    "test:chaos": "pnpm --filter @crmsociais/server test:chaos",
+    "test:load:publish": "pnpm --filter @crmsociais/server test:load:publish",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

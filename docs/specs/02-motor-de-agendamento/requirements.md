@@ -1,6 +1,6 @@
 # 02 — Motor de agendamento · Requisitos
 
-> Status: **Aprovado** · Prefixo: `AGE` · Depende de: 00 (Fundação), 01 (Conexões) · Marco: M3
+> Status: **Implementado** · Prefixo: `AGE` · Depende de: 00 (Fundação), 01 (Conexões) · Marco: M3
 
 ## Contexto
 

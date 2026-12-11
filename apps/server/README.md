@@ -11,6 +11,7 @@ convenções em `docs/architecture/stack.md`.
 | `pnpm test:integration` | Integração com Postgres, Redis, Mailpit e RustFS reais (`test/**/*.int-spec.ts`) | Docker |
 | `pnpm test` | Os dois acima | Docker |
 | `pnpm test:chaos` | Teste de caos do motor de agendamento (`test/chaos/`), fora do `pnpm test` | Docker; ~10 a 15 min |
+| `pnpm test:load:publish` | Teste de carga do motor de agendamento (`test/load/`), fora do `pnpm test` | Docker; ~25 min |
 
 ### Teste de caos (`pnpm test:chaos`, spec 02, tarefa 17)
 
@@ -35,7 +36,22 @@ Confere no fim:
   está no Redis (antes do reinício e no fim) atrás dos tokens das contas, das legendas, de links
   assinados (`X-Amz-Signature`, `X-Amz-Credential`) e dos segredos do ambiente: nenhum achado.
 
-O tempo vem dos limitadores de saída (Regra 12: 120 jobs por minuto por fila) e do prazo de 5 min
-dos envios interrompidos antes da verificação. `CHAOS_TARGETS=100 pnpm test:chaos` roda um cenário
+O tempo vem do prazo de 5 min dos envios interrompidos antes da verificação. `CHAOS_TARGETS=100 pnpm test:chaos` roda um cenário
 menor. A linha do tempo dos eventos e a pasta dos logs saem no fim da execução; os logs ficam em
 `%TEMP%/crm-chaos-<instante>` (ou `/tmp`) para conferência.
+
+### Teste de carga (`pnpm test:load:publish`, spec 02, tarefa 18)
+
+O mesmo harness do caos (`test/chaos/harness.ts` e `child.cjs`), sem quedas: dois `worker` e um
+`scheduler` a partir de `dist`, a "rede" falsa com 200 ms de latência e a mistura 46% Instagram, 46%
+Facebook, 6% TikTok e 2% YouTube (100 contas em 20 sub-contas).
+
+1. **Pico:** 500 destinos no mesmo minuto.
+2. **Sustentado:** 1.000 destinos por hora por 3 horas em tempo comprimido: cada hora dura
+   `LOAD_HOUR_MS` (padrão 6 min, 10× a taxa real), e ao fim de cada uma (mais 1 min de folga) não pode
+   sobrar destino vencido em aberto.
+
+Confere p99 de `started_at - run_at` ≤ 60 s (AGE-NF1), sucesso ≥ 99,5% e nenhuma duplicidade na rede.
+O resumo (p50, p95, p99, máximo, por rede) sai no console e em `load-report.json` na pasta dos logs.
+`LOAD_PEAK`, `LOAD_PER_HOUR`, `LOAD_HOURS` e `LOAD_HOUR_MS` ajustam o tamanho. Resultado registrado
+em `docs/testes/agendamento-carga.md`.

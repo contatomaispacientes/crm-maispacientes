@@ -237,3 +237,26 @@ describe('[AGE-NF5] concorrência das filas de publicação', () => {
     expect(write.mock.calls[0]?.[0]).toContain('PUBLISH_CONCURRENCY_FACEBOOK');
   });
 });
+
+describe('[AGE-NF5] limitador das filas de publicação', () => {
+  it('[AGE-NF5] ausentes ou vazios usam os padrões da Regra 12', () => {
+    expect(parseEnv({ ...VALID, PUBLISH_QUEUE_RATE_FACEBOOK: '' })).toMatchObject({
+      PUBLISH_QUEUE_RATE_INSTAGRAM: 600,
+      PUBLISH_QUEUE_RATE_FACEBOOK: 600,
+      PUBLISH_QUEUE_RATE_TIKTOK: 60,
+      PUBLISH_QUEUE_RATE_YOUTUBE: 20,
+    });
+  });
+
+  it('[AGE-NF5] valor informado substitui o padrão', () => {
+    expect(parseEnv({ ...VALID, PUBLISH_QUEUE_RATE_INSTAGRAM: '1200' }).PUBLISH_QUEUE_RATE_INSTAGRAM).toBe(
+      1200,
+    );
+  });
+
+  it.each(['0', '6001', '2.5', 'muitos'])('[AGE-NF5] valor inválido (%s) falha no boot', (value) => {
+    expect(problemsOf({ ...VALID, PUBLISH_QUEUE_RATE_TIKTOK: value })).toEqual([
+      { name: 'PUBLISH_QUEUE_RATE_TIKTOK', message: 'precisa ser um inteiro de 1 a 6000' },
+    ]);
+  });
+});

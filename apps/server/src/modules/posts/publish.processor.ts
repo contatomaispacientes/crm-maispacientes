@@ -6,7 +6,7 @@ import { processInTenant } from '../../common/tenant/tenant-jobs';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import {
-  PUBLISH_LIMITS,
+  publishQueueRate,
   PUBLISH_RATE_WINDOW_MS,
   PublishRateLimiter,
   publishConcurrency,
@@ -50,12 +50,12 @@ abstract class PublishProcessor extends WorkerHost implements OnApplicationBoots
     super();
   }
 
-  /** Regra 12: concorrência da fila (`PUBLISH_CONCURRENCY_<REDE>`) e limitador do app na rede. */
+  /** Regra 12: concorrência (`PUBLISH_CONCURRENCY_<REDE>`) e limitador da fila (`PUBLISH_QUEUE_RATE_<REDE>`). */
   onApplicationBootstrap() {
     const worker = this.worker;
     worker.concurrency = publishConcurrency(this.env, this.platform);
     Object.assign(worker.opts, {
-      limiter: { max: PUBLISH_LIMITS[this.platform].perQueue, duration: PUBLISH_RATE_WINDOW_MS },
+      limiter: { max: publishQueueRate(this.env, this.platform), duration: PUBLISH_RATE_WINDOW_MS },
     });
     worker.run().catch((error: unknown) => {
       this.logger.error(`worker de publicação parou: ${error instanceof Error ? error.message : error}`);

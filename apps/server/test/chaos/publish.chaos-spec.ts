@@ -17,6 +17,7 @@ import {
   type Finding,
   ProcessFleet,
   redisDump,
+  resetChaosNetwork,
   scanText,
   seedChaos,
   startRestartableRedis,
@@ -53,15 +54,7 @@ const openCount = async () =>
 
 beforeAll(async () => {
   db = superClient();
-  await db.$executeRaw`CREATE SCHEMA IF NOT EXISTS chaos`;
-  await db.$executeRaw`
-    CREATE TABLE IF NOT EXISTS chaos.network_posts (
-      target_id uuid NOT NULL,
-      external_id text NOT NULL,
-      platform text NOT NULL,
-      at timestamptz NOT NULL DEFAULT clock_timestamp()
-    )`;
-  await db.$executeRaw`TRUNCATE chaos.network_posts`;
+  await resetChaosNetwork(db);
 
   redis = await startRestartableRedis();
   // Todos no mesmo minuto, um pouco à frente: dá tempo de os processos subirem.

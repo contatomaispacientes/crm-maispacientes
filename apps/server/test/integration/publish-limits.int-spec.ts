@@ -35,6 +35,7 @@ const cipher = new SecretCipher({ TOKEN_ENCRYPTION_KEY: TEST_TOKEN_ENCRYPTION_KE
 
 /** Concorrência do Facebook neste arquivo: diferente do padrão (8), para provar que vem do ambiente. */
 const FACEBOOK_CONCURRENCY = 2;
+const TIKTOK_QUEUE_RATE = 45;
 
 const queue = (platform: SocialPlatform) =>
   worker.get<Queue<PostJob>>(getQueueToken(publishQueueName(platform)));
@@ -116,7 +117,13 @@ const delayedOf = async (platform: SocialPlatform) =>
 
 beforeAll(async () => {
   db = superClient();
-  Object.assign(process.env, testEnv({ PUBLISH_CONCURRENCY_FACEBOOK: String(FACEBOOK_CONCURRENCY) }));
+  Object.assign(
+    process.env,
+    testEnv({
+      PUBLISH_CONCURRENCY_FACEBOOK: String(FACEBOOK_CONCURRENCY),
+      PUBLISH_QUEUE_RATE_TIKTOK: String(TIKTOK_QUEUE_RATE),
+    }),
+  );
   worker = await createWorker();
   redis = worker.get<Redis>(REDIS);
 });
@@ -157,17 +164,17 @@ afterAll(async () => {
 });
 
 describe('[AGE-NF5] limites de saída por fila', () => {
-  it('[AGE-NF5] a concorrência e o limitador de cada fila vêm da Regra 12 e do ambiente', () => {
+  it('[AGE-NF5] a concorrência e o limitador de cada fila vêm do ambiente, com os padrões da Regra 12', () => {
     const facebook = worker.get(FacebookPublishProcessor).worker;
     const tiktok = worker.get(TikTokPublishProcessor).worker;
     expect(facebook.concurrency).toBe(FACEBOOK_CONCURRENCY);
     expect(tiktok.concurrency).toBe(4);
     expect(facebook.opts.limiter).toEqual({
-      max: PUBLISH_LIMITS.FACEBOOK.perQueue,
+      max: 600,
       duration: PUBLISH_RATE_WINDOW_MS,
     });
     expect(tiktok.opts.limiter).toEqual({
-      max: PUBLISH_LIMITS.TIKTOK.perQueue,
+      max: TIKTOK_QUEUE_RATE,
       duration: PUBLISH_RATE_WINDOW_MS,
     });
     expect(facebook.isRunning()).toBe(true);

@@ -150,6 +150,19 @@ export class ProcessFleet {
   }
 }
 
+/** A "rede" falsa dos processos filhos (`child.cjs`): cada post que sai vira uma linha, vazia no início. */
+export async function resetChaosNetwork(db: PrismaClient): Promise<void> {
+  await db.$executeRaw`CREATE SCHEMA IF NOT EXISTS chaos`;
+  await db.$executeRaw`
+    CREATE TABLE IF NOT EXISTS chaos.network_posts (
+      target_id uuid NOT NULL,
+      external_id text NOT NULL,
+      platform text NOT NULL,
+      at timestamptz NOT NULL DEFAULT clock_timestamp()
+    )`;
+  await db.$executeRaw`TRUNCATE chaos.network_posts`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Massa de dados
 
@@ -273,6 +286,185 @@ export async function seedChaos(
   if (media.length > 0) await db.postMedia.createMany({ data: media });
   await db.postTarget.createMany({ data: targets });
   return { agencyId, targetIds: targets.map((t) => t.id), secrets };
+}
+
+export type LoadPlatform = 'INSTAGRAM' | 'FACEBOOK' | 'TIKTOK' | 'YOUTUBE';
+
+const LOAD_ACCOUNT: Record<
+  LoadPlatform,
+  {
+    provider: 'META_FACEBOOK' | 'TIKTOK' | 'GOOGLE';
+    type: 'INSTAGRAM_BUSINESS' | 'FACEBOOK_PAGE' | 'TIKTOK_PROFILE' | 'YOUTUBE_CHANNEL';
+    format: 'PHOTO' | 'TEXT' | 'VIDEO';
+    media: 'image' | 'video' | null;
+    /** Opções obrigatórias da rede (a publicação revalida e recusa sem elas). */
+    options: Record<string, string | boolean>;
+  }
+> = {
+  INSTAGRAM: {
+    provider: 'META_FACEBOOK',
+    type: 'INSTAGRAM_BUSINESS',
+    format: 'PHOTO',
+    media: 'image',
+    options: {},
+  },
+  FACEBOOK: { provider: 'META_FACEBOOK', type: 'FACEBOOK_PAGE', format: 'TEXT', media: null, options: {} },
+  TIKTOK: {
+    provider: 'TIKTOK',
+    type: 'TIKTOK_PROFILE',
+    format: 'VIDEO',
+    media: 'video',
+    options: { privacy: 'PUBLIC_TO_EVERYONE' },
+  },
+  YOUTUBE: {
+    provider: 'GOOGLE',
+    type: 'YOUTUBE_CHANNEL',
+    format: 'VIDEO',
+    media: 'video',
+    options: { title: 'Dica de saúde', privacy: 'PUBLIC', madeForKids: false },
+  },
+};
+
+/**
+ * Massa do teste de carga (tarefa 18): `accounts[rede]` contas espalhadas em rodízio por `locations`
+ * sub-contas (um grant por provedor em cada uma) e um destino por item de `targets`, na próxima conta
+ * da rede (rodízio). Já preparados, como no caos. Devolve os ids na ordem de `targets`.
+ */
+export async function seedLoad(
+  db: PrismaClient,
+  options: {
+    locations: number;
+    accounts: Record<LoadPlatform, number>;
+    targets: { platform: LoadPlatform; runAt: Date }[];
+  },
+): Promise<string[]> {
+  const cipher = new SecretCipher({ TOKEN_ENCRYPTION_KEY: TEST_TOKEN_ENCRYPTION_KEY });
+  const runId = randomUUID().slice(0, 8);
+  const agencyId = randomUUID();
+  await db.agency.create({ data: { id: agencyId, name: `Agência carga ${runId}` } });
+  const user = await db.user.create({
+    data: { agencyId, name: 'Social media', email: `carga-${runId}@teste.local`, agencyRole: 'OWNER' },
+  });
+
+  const locations: { id: string; image: string; video: string; grants: Map<string, string> }[] = [];
+  for (let l = 0; l < options.locations; l += 1) {
+    const id = randomUUID();
+    await db.location.create({ data: { id, agencyId, name: `Clínica carga ${l} ${runId}` } });
+    const asset = async (kind: 'IMAGE' | 'VIDEO') => {
+      const assetId = randomUUID();
+      await db.asset.create({
+        data: {
+          id: assetId,
+          locationId: id,
+          kind,
+          fileName: kind === 'IMAGE' ? 'foto.jpg' : 'video.mp4',
+          storageKey: `locations/${id}/assets/${assetId}`,
+          mime: kind === 'IMAGE' ? 'image/jpeg' : 'video/mp4',
+          sizeBytes: kind === 'IMAGE' ? 500_000n : 20_000_000n,
+          width: 1080,
+          height: kind === 'IMAGE' ? 1350 : 1920,
+          durationMs: kind === 'VIDEO' ? 30_000 : null,
+          status: 'READY',
+          createdBy: user.id,
+        },
+      });
+      return assetId;
+    };
+    locations.push({ id, image: await asset('IMAGE'), video: await asset('VIDEO'), grants: new Map() });
+  }
+
+  const accounts = new Map<LoadPlatform, { locationId: string; accountId: string }[]>();
+  let next = 0;
+  for (const platform of Object.keys(options.accounts) as LoadPlatform[]) {
+    const spec = LOAD_ACCOUNT[platform];
+    const list: { locationId: string; accountId: string }[] = [];
+    for (let a = 0; a < options.accounts[platform]; a += 1) {
+      const location = locations[next % locations.length]!;
+      next += 1;
+      let grantId = location.grants.get(spec.provider);
+      if (!grantId) {
+        grantId = (
+          await db.socialGrant.create({
+            data: {
+              locationId: location.id,
+              authProvider: spec.provider,
+              externalUserId: `pessoa-${randomUUID()}`,
+              status: 'ACTIVE',
+              accessTokenEnc: cipher.encrypt(`token-do-grant-${randomUUID()}`),
+              scopes: [],
+              createdByUserId: user.id,
+            },
+          })
+        ).id;
+        location.grants.set(spec.provider, grantId);
+      }
+      const account = await db.socialAccount.create({
+        data: {
+          locationId: location.id,
+          grantId,
+          platform,
+          authProvider: spec.provider,
+          type: spec.type,
+          externalId: `conta-${randomUUID()}`,
+          name: `Conta ${platform} ${a}`,
+          accessTokenEnc: platform === 'FACEBOOK' ? cipher.encrypt(`token-${randomUUID()}`) : null,
+          status: 'ACTIVE',
+          statusChangedAt: new Date(),
+          connectedAt: new Date(),
+          connectedByUserId: user.id,
+        },
+      });
+      list.push({ locationId: location.id, accountId: account.id });
+    }
+    accounts.set(platform, list);
+  }
+
+  const used = new Map<LoadPlatform, number>();
+  const posts = [];
+  const media = [];
+  const targets = [];
+  for (const [i, item] of options.targets.entries()) {
+    const list = accounts.get(item.platform);
+    if (!list || list.length === 0) throw new Error(`sem conta de ${item.platform} na massa`);
+    const n = used.get(item.platform) ?? 0;
+    used.set(item.platform, n + 1);
+    const account = list[n % list.length]!;
+    const location = locations.find((l) => l.id === account.locationId)!;
+    const spec = LOAD_ACCOUNT[item.platform];
+    const postId = randomUUID();
+    posts.push({ id: postId, locationId: account.locationId, caption: `Dica ${i}`, createdBy: user.id });
+    if (spec.media) {
+      media.push({
+        postId,
+        locationId: account.locationId,
+        assetId: spec.media === 'image' ? location.image : location.video,
+        position: 0,
+      });
+    }
+    targets.push({
+      id: randomUUID(),
+      postId,
+      locationId: account.locationId,
+      accountId: account.accountId,
+      platform: item.platform,
+      format: spec.format,
+      options: spec.options,
+      status: 'SCHEDULED' as const,
+      runAt: item.runAt,
+      preparedVersion: 1,
+    });
+  }
+  // Em lotes, a mídia antes dos destinos: um destino já agendado nunca fica sem a mídia dele.
+  for (let start = 0; start < targets.length; start += 1000) {
+    const end = start + 1000;
+    const batch = posts.slice(start, end);
+    const ids = new Set(batch.map((p) => p.id));
+    await db.post.createMany({ data: batch });
+    const batchMedia = media.filter((m) => ids.has(m.postId));
+    if (batchMedia.length > 0) await db.postMedia.createMany({ data: batchMedia });
+    await db.postTarget.createMany({ data: targets.slice(start, end) });
+  }
+  return targets.map((t) => t.id);
 }
 
 // ---------------------------------------------------------------------------------------------

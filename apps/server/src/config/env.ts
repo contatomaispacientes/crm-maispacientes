@@ -42,6 +42,18 @@ const publishConcurrency = (fallback: number) =>
       .default(fallback),
   );
 
+/** Limitador de uma fila de publicação: jobs por minuto no app inteiro, de 1 a 6000; vazio = padrão. */
+const publishQueueRate = (fallback: number) =>
+  z.preprocess(
+    emptyAsUnset,
+    z.coerce
+      .number(required('um inteiro de 1 a 6000'))
+      .int({ error: 'precisa ser um inteiro de 1 a 6000' })
+      .min(1, { error: 'precisa ser um inteiro de 1 a 6000' })
+      .max(6000, { error: 'precisa ser um inteiro de 1 a 6000' })
+      .default(fallback),
+  );
+
 /** Configurações que só valem com o app da Meta. */
 export const META_CONFIG_IDS = ['META_FACEBOOK_CONFIG_ID', 'META_INSTAGRAM_CONFIG_ID'] as const;
 
@@ -128,6 +140,10 @@ const envShape = z.object({
   PUBLISH_CONCURRENCY_FACEBOOK: publishConcurrency(8),
   PUBLISH_CONCURRENCY_TIKTOK: publishConcurrency(4),
   PUBLISH_CONCURRENCY_YOUTUBE: publishConcurrency(2),
+  PUBLISH_QUEUE_RATE_INSTAGRAM: publishQueueRate(600),
+  PUBLISH_QUEUE_RATE_FACEBOOK: publishQueueRate(600),
+  PUBLISH_QUEUE_RATE_TIKTOK: publishQueueRate(60),
+  PUBLISH_QUEUE_RATE_YOUTUBE: publishQueueRate(20),
 });
 
 export const envSchema = envShape

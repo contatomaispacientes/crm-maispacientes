@@ -10,19 +10,24 @@ import type { PublishJob } from './publish-queue';
 export const PUBLISH_RATE_WINDOW_MS = 60_000;
 
 /**
- * Limites de saída por rede (Regra 12, AGE-NF5). `perQueue`: jobs por janela na fila inteira,
- * pelo limitador do BullMQ (o teto do app na rede); `perAccount`: publicações por janela numa conta.
+ * Limite por conta (Regra 12, AGE-NF5): publicações por janela numa conta. Os limites das redes são
+ * por conta; o teto da fila inteira (`publishQueueRate`) é só a margem do app, configurável.
  */
-export const PUBLISH_LIMITS: Record<SocialPlatform, { perQueue: number; perAccount: number }> = {
-  INSTAGRAM: { perQueue: 120, perAccount: 30 },
-  FACEBOOK: { perQueue: 120, perAccount: 30 },
-  TIKTOK: { perQueue: 60, perAccount: 6 },
-  YOUTUBE: { perQueue: 20, perAccount: 30 },
+export const PUBLISH_LIMITS: Record<SocialPlatform, { perAccount: number }> = {
+  INSTAGRAM: { perAccount: 30 },
+  FACEBOOK: { perAccount: 30 },
+  TIKTOK: { perAccount: 6 },
+  YOUTUBE: { perAccount: 30 },
 };
 
 /** Concorrência configurada da fila de uma rede. */
 export function publishConcurrency(env: Env, platform: SocialPlatform): number {
   return env[`PUBLISH_CONCURRENCY_${platform}`];
+}
+
+/** Limitador do BullMQ da fila de uma rede: jobs por janela no app inteiro (`PUBLISH_QUEUE_RATE_<REDE>`). */
+export function publishQueueRate(env: Env, platform: SocialPlatform): number {
+  return env[`PUBLISH_QUEUE_RATE_${platform}`];
 }
 
 export const publishRateKey = (accountId: string) => `publish-rate:${accountId}`;
