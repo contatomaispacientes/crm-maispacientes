@@ -92,6 +92,42 @@ describe('[CON-11.5] chamada HTTP às redes', () => {
     expect(String(init.body)).toBe('code=a+b');
   });
 
+  it('[AGE-07.3] envia JSON com Content-Type próprio e bytes crus no PUT', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+    await request({ method: 'POST', json: { publish_id: 'p1' } });
+    const jsonInit = fetchMock.mock.calls[0]![1];
+    expect(jsonInit.body).toBe('{"publish_id":"p1"}');
+    expect((jsonInit.headers as Record<string, string>)['Content-Type']).toBe(
+      'application/json; charset=UTF-8',
+    );
+
+    const bytes = new Uint8Array([1, 2, 3]);
+    await request({ method: 'PUT', bytes, headers: { 'Content-Type': 'video/mp4' } });
+    expect(fetchMock.mock.calls[1]![1].body).toBe(bytes);
+  });
+
+  it('[AGE-07.3] ignoreBody aceita sucesso sem JSON (upload em partes)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('ok', { status: 206 })),
+    );
+    await expect(request({ method: 'PUT', ignoreBody: true })).resolves.toEqual({
+      status: 206,
+      ok: true,
+      body: null,
+    });
+  });
+
+  it('[AGE-07.5] id inteiro acima de 2^53 volta como texto, sem perder dígitos', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{"ids":[7451234567890123456],"n":5}')),
+    );
+    const { body } = await request({ keepLargeIntegers: true });
+    expect(body).toEqual({ ids: ['7451234567890123456'], n: 5 });
+  });
+
   it('[CON-05.2] timeout vira erro temporário', async () => {
     vi.stubGlobal(
       'fetch',

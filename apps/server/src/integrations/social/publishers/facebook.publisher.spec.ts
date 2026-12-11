@@ -239,6 +239,15 @@ describe('FacebookPublisher.publish', () => {
       permalink: `https://www.facebook.com/${POST_ID}`,
     });
   });
+
+  it('[AGE-10.2] erro de acesso ao buscar o link com o post já criado não derruba a publicação', async () => {
+    graph(ok('publish-feed'), fail('passwordChanged'));
+    const { ctx } = context('TEXT');
+    await expect(publisher.publish(ctx)).resolves.toEqual({
+      externalId: POST_ID,
+      permalink: `https://www.facebook.com/${POST_ID}`,
+    });
+  });
 });
 
 describe('FacebookPublisher.verify', () => {

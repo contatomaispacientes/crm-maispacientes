@@ -5,6 +5,7 @@ import { ENV } from '../../../config/env.module';
 import { FakePublisher } from './fake.publisher';
 import { FacebookPublisher } from './facebook.publisher';
 import { InstagramPublisher } from './instagram.publisher';
+import { TikTokPublisher } from './tiktok.publisher';
 import { PublisherNotConfiguredError, type SocialPublisher } from './social-publisher';
 
 /**
@@ -31,6 +32,10 @@ export class PublisherRegistry {
       };
       this.publishers.set('INSTAGRAM', new InstagramPublisher(meta));
       this.publishers.set('FACEBOOK', new FacebookPublisher(meta));
+    }
+    // A publicação usa só o token do perfil; o app precisa existir para haver contas conectadas.
+    if (env.TIKTOK_CLIENT_KEY && env.TIKTOK_CLIENT_SECRET) {
+      this.publishers.set('TIKTOK', new TikTokPublisher());
     }
   }
 

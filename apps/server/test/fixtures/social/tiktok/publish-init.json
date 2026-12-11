@@ -1,0 +1,7 @@
+{
+  "data": {
+    "publish_id": "v_pub_file~v2-1.7451234567890000001",
+    "upload_url": "https://open-upload.tiktokapis.com/video/?upload_id=67890&upload_token=FAKE"
+  },
+  "error": { "code": "ok", "message": "", "log_id": "20261211000000FAKE" }
+}

@@ -1,0 +1,38 @@
+{
+  "PROCESSING_UPLOAD": {
+    "data": { "status": "PROCESSING_UPLOAD", "uploaded_bytes": 10000000 },
+    "error": { "code": "ok", "message": "", "log_id": "20261211000000FAKE" }
+  },
+  "PROCESSING_DOWNLOAD": {
+    "data": { "status": "PROCESSING_DOWNLOAD" },
+    "error": { "code": "ok", "message": "", "log_id": "20261211000000FAKE" }
+  },
+  "PUBLISH_COMPLETE": {
+    "data": { "status": "PUBLISH_COMPLETE", "publicaly_available_post_id": [7451234567890123456] },
+    "error": { "code": "ok", "message": "", "log_id": "20261211000000FAKE" }
+  },
+  "PUBLISH_COMPLETE_PRIVATE": {
+    "data": { "status": "PUBLISH_COMPLETE", "publicaly_available_post_id": [] },
+    "error": { "code": "ok", "message": "", "log_id": "20261211000000FAKE" }
+  },
+  "FAILED_FORMAT": {
+    "data": { "status": "FAILED", "fail_reason": "file_format_check_failed" },
+    "error": { "code": "ok", "message": "", "log_id": "20261211000000FAKE" }
+  },
+  "FAILED_DURATION": {
+    "data": { "status": "FAILED", "fail_reason": "duration_check_failed" },
+    "error": { "code": "ok", "message": "", "log_id": "20261211000000FAKE" }
+  },
+  "FAILED_INTERNAL": {
+    "data": { "status": "FAILED", "fail_reason": "internal" },
+    "error": { "code": "ok", "message": "", "log_id": "20261211000000FAKE" }
+  },
+  "FAILED_SPAM": {
+    "data": { "status": "FAILED", "fail_reason": "spam_risk_text" },
+    "error": { "code": "ok", "message": "", "log_id": "20261211000000FAKE" }
+  },
+  "FAILED_AUTH": {
+    "data": { "status": "FAILED", "fail_reason": "auth_removed" },
+    "error": { "code": "ok", "message": "", "log_id": "20261211000000FAKE" }
+  }
+}

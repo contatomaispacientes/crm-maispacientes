@@ -6,7 +6,6 @@
  */
 import { type PostFailureMessageKey, z } from '@crmsociais/shared';
 import { MetaGraph, type MetaAppConfig, type MetaError, parse } from '../meta-graph';
-import { ProviderAuthError } from '../social-provider';
 import {
   type PublishContext,
   type PublishResult,
@@ -183,14 +182,16 @@ export class FacebookPublisher implements SocialPublisher {
     return body.post_id ?? body.id;
   }
 
-  /** O link é um extra (AGE-07.5); sem o campo, o endereço do post da Página. */
+  /**
+   * O link é um extra (AGE-07.5); sem o campo, o endereço do post da Página. O post já existe:
+   * nenhum erro aqui, nem de acesso, pode fazer a publicação parecer não feita (repetir duplicaria).
+   */
   private async permalink(token: string, postId: string): Promise<string> {
     try {
       const body = await this.graph.getAs(token, 'fb_permalink', postId, { fields: 'permalink_url' });
       const url = parse(permalinkSchema, body).permalink_url;
       return url ? absolute(url) : fallbackLink(postId);
-    } catch (error) {
-      if (error instanceof ProviderAuthError) throw error;
+    } catch {
       return fallbackLink(postId);
     }
   }

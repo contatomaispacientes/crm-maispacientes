@@ -37,3 +37,20 @@ Pré-requisitos: uma Página de teste conectada (spec 01) com `pages_manage_post
 | 6 | Imagem PNG de 5 MB (forçando pela API) e o mesmo texto duas vezes seguidas | Anotar os códigos (a regra usa 324 e 506) | | |
 
 Se algum resultado divergir, parar e atualizar o design e o mapa de códigos de `facebook.publisher.ts`. Trocar as fixtures de `apps/server/test/fixtures/social/facebook/` pelas respostas reais.
+
+## Tarefa 14 — TikTok (Content Posting API, Direct Post)
+
+**Estado: pendente.** O app do TikTok ainda não existe (sem auditoria, só `SELF_ONLY`).
+
+Pré-requisitos: perfil de teste **privado** conectado (spec 01) com `video.publish`; app com o produto Content Posting API e Direct Post habilitado.
+
+| # | Conferência | Esperado | Resultado | Data |
+| --- | --- | --- | --- | --- |
+| 1 | `creator_info` do perfil | `privacy_level_options` só com `SELF_ONLY` (app sem auditoria) e `max_video_post_duration_sec` | | |
+| 2 | Vídeo MP4 de 30 s e 3 MB, `SELF_ONLY` | `PUBLISHED`; anotar se `publicaly_available_post_id` vem vazio (então `external_id` = `publish_id`) | | |
+| 3 | Vídeo de 25 MB (três partes, a última com 15 MB) | Respostas 206, 206 e 201; vídeo íntegro no perfil | | |
+| 4 | Privacidade `PUBLIC_TO_EVERYONE` forçada pela API | `FAILED` com `PRIVACY_NOT_ALLOWED`; anotar o `error.code` | | |
+| 5 | `verify` depois de derrubar o worker logo após a última parte | `PUBLISHED` (ou `IN_PROGRESS` até terminar) pelo `status/fetch` | | |
+| 6 | Arquivo que não é vídeo renomeado para `.mp4` | `FAILED` com `MEDIA_REJECTED`; anotar o `fail_reason` | | |
+
+Se algum resultado divergir, parar e atualizar o design e os mapas de `tiktok.publisher.ts`. Trocar as fixtures `publish-*` de `apps/server/test/fixtures/social/tiktok/` pelas respostas reais.

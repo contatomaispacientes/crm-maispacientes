@@ -1,0 +1,74 @@
+{
+  "privacy_level_option_mismatch": {
+    "data": {},
+    "error": {
+      "code": "privacy_level_option_mismatch",
+      "message": "privacy_level specified is not one of the options from creator_info.",
+      "log_id": "20261211000000FAKE"
+    }
+  },
+  "unaudited_client_can_only_post_to_private_accounts": {
+    "data": {},
+    "error": {
+      "code": "unaudited_client_can_only_post_to_private_accounts",
+      "message": "Unaudited clients can only post to private accounts.",
+      "log_id": "20261211000000FAKE"
+    }
+  },
+  "spam_risk_too_many_posts": {
+    "data": {},
+    "error": {
+      "code": "spam_risk_too_many_posts",
+      "message": "The daily post cap from the API is reached for the current user.",
+      "log_id": "20261211000000FAKE"
+    }
+  },
+  "spam_risk_user_banned_from_posting": {
+    "data": {},
+    "error": {
+      "code": "spam_risk_user_banned_from_posting",
+      "message": "The user is banned from making new posts.",
+      "log_id": "20261211000000FAKE"
+    }
+  },
+  "reached_active_user_cap": {
+    "data": {},
+    "error": {
+      "code": "reached_active_user_cap",
+      "message": "The daily quota for active publishing users from your client is reached.",
+      "log_id": "20261211000000FAKE"
+    }
+  },
+  "invalid_param": {
+    "data": {},
+    "error": {
+      "code": "invalid_param",
+      "message": "Check error message for details.",
+      "log_id": "20261211000000FAKE"
+    }
+  },
+  "access_token_invalid": {
+    "data": {},
+    "error": {
+      "code": "access_token_invalid",
+      "message": "The access token is invalid or not found in the request.",
+      "log_id": "20261211000000FAKE"
+    }
+  },
+  "scope_not_authorized": {
+    "data": {},
+    "error": {
+      "code": "scope_not_authorized",
+      "message": "The user did not authorize the scope required for completing this request.",
+      "log_id": "20261211000000FAKE"
+    }
+  },
+  "rate_limit_exceeded": {
+    "data": {},
+    "error": {
+      "code": "rate_limit_exceeded",
+      "message": "The API rate limit was exceeded.",
+      "log_id": "20261211000000FAKE"
+    }
+  }
+}

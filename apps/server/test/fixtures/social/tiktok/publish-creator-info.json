@@ -1,0 +1,13 @@
+{
+  "data": {
+    "creator_avatar_url": "https://p16-sign.tiktokcdn-us.com/avatar-ficticio.jpeg",
+    "creator_username": "consultorio.teste",
+    "creator_nickname": "Consultório Teste",
+    "privacy_level_options": ["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"],
+    "comment_disabled": false,
+    "duet_disabled": false,
+    "stitch_disabled": true,
+    "max_video_post_duration_sec": 300
+  },
+  "error": { "code": "ok", "message": "", "log_id": "20261211000000FAKE" }
+}

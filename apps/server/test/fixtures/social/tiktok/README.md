@@ -3,3 +3,11 @@
 Montadas a partir da documentação do TikTok for Developers (consultada em 09/12/2026), com ids e
 tokens fictícios. **Não são gravações reais**: a validação em sandbox da tarefa 19 troca o que divergir
 (em especial se o app Web passar a exigir PKCE e o formato de `scope`).
+
+## Publicação (Content Posting API, `publish-*`)
+
+`publish-creator-info.json`, `publish-init.json`, `publish-status.json` (um corpo por estado do
+`status/fetch`) e `publish-errors.json` (um corpo por `error.code`), montados a partir da
+documentação do Content Posting API (Direct Post, consultada em 11/12/2026). O id do vídeo vem como
+inteiro acima de 2^53 (`publicaly_available_post_id`, com a grafia da API). Também fictícios: a
+conferência em sandbox (`docs/testes/publicacao-sandbox.md`) troca o que divergir.

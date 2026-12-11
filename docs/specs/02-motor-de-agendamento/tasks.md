@@ -74,7 +74,7 @@
   - Testes de contrato com respostas em `test/fixtures/social/facebook/publish-*`: cada formato; foto recusada; erro de acesso; 5xx; `verify` achando e não achando. Manual: publicar os quatro formatos na Página de teste.
   - _Requisitos: AGE-07.2, AGE-07.5, AGE-07.6, AGE-08.3, AGE-10.2, AGE-10.3, AGE-NF8_
 
-- [ ] 14. Implementar o publisher do TikTok — conferência manual em sandbox ao final
+- [x] 14. Implementar o publisher do TikTok — conferência manual pendente até o app do TikTok existir (`docs/testes/publicacao-sandbox.md`)
   - `tiktok.publisher.ts`: `creator_info` na preparação (privacidades e duração máxima entram na revalidação), `init` com `FILE_UPLOAD`, envio em partes lidas do storage, `publish_id` gravado antes do upload, consulta de status até `PUBLISH_COMPLETE`; `verify` pela tabela do design; mapa de erro. Reconferir as regras e o limite por minuto.
   - Testes de contrato com respostas em `test/fixtures/social/tiktok/publish-*`: caminho feliz com várias partes; privacidade fora das opções da conta → `VALIDATION_FAILED` na preparação; falha de processamento → recusa de mídia; `verify` em cada estado e sem `publish_id`. Manual: publicar um vídeo `SELF_ONLY` na conta de teste com o app sem auditoria.
   - _Requisitos: AGE-07.3, AGE-07.5, AGE-08.3, AGE-10.2, AGE-NF8_

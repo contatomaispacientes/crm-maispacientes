@@ -14,10 +14,18 @@ export interface SocialRequest {
   /** Nome fixo da chamada, para o log (ex.: `exchange_code`). */
   operation: string;
   url: string | URL;
-  method?: 'GET' | 'POST' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   headers?: Record<string, string>;
   /** Corpo `application/x-www-form-urlencoded`. */
   form?: Record<string, string>;
+  /** Corpo `application/json` (TikTok). */
+  json?: unknown;
+  /** Corpo binário (upload em partes); o `Content-Type` vem em `headers`. */
+  bytes?: Uint8Array;
+  /** A resposta de sucesso não é JSON (upload em partes): o corpo é ignorado. */
+  ignoreBody?: boolean;
+  /** Inteiros acima de 2^53 voltam como texto (TikTok manda o id do vídeo como número). */
+  keepLargeIntegers?: boolean;
   timeoutMs?: number;
   /** Redes que avisam o limite de uso no corpo, e não com 429 (Meta, TikTok, Google). */
   isRateLimit?: (response: SocialResponse) => boolean;
@@ -52,8 +60,11 @@ export async function socialRequest(request: SocialRequest): Promise<SocialRespo
   try {
     const response = await fetch(request.url, {
       method,
-      headers: request.headers,
-      body: request.form ? new URLSearchParams(request.form) : undefined,
+      headers:
+        request.json === undefined
+          ? request.headers
+          : { 'Content-Type': 'application/json; charset=UTF-8', ...request.headers },
+      body: requestBody(request),
       // Um redirecionamento levaria o token junto para outro endereço.
       redirect: 'error',
       signal: AbortSignal.timeout(request.timeoutMs ?? SOCIAL_TIMEOUT_MS),
@@ -69,9 +80,9 @@ export async function socialRequest(request: SocialRequest): Promise<SocialRespo
 
   const ok = status >= 200 && status < 300;
   let body: unknown = null;
-  if (text !== '') {
+  if (text !== '' && !(ok && request.ignoreBody)) {
     try {
-      body = JSON.parse(text);
+      body = request.keepLargeIntegers ? JSON.parse(text, keepLargeIntegers) : JSON.parse(text);
     } catch {
       if (ok) throw fail('BAD_RESPONSE', status);
     }
@@ -81,6 +92,28 @@ export async function socialRequest(request: SocialRequest): Promise<SocialRespo
   if (request.isRateLimit?.(result)) throw fail('RATE_LIMITED', status);
   logger.debug({ msg: 'social_request', provider, operation, status, ms: Date.now() - startedAt });
   return result;
+}
+
+/**
+ * Inteiros acima de 2^53 (o TikTok devolve ids de vídeo como número) voltam como o texto original,
+ * sem perder dígitos. Usa o acesso ao texto-fonte do `JSON.parse` (Node 22+).
+ */
+function keepLargeIntegers(_key: string, value: unknown, context?: { source?: string }): unknown {
+  if (
+    typeof value === 'number' &&
+    !Number.isSafeInteger(value) &&
+    context?.source &&
+    /^-?\d+$/.test(context.source)
+  ) {
+    return context.source;
+  }
+  return value;
+}
+
+function requestBody(request: SocialRequest): URLSearchParams | string | Uint8Array | undefined {
+  if (request.form) return new URLSearchParams(request.form);
+  if (request.json !== undefined) return JSON.stringify(request.json);
+  return request.bytes;
 }
 
 /** Prova de posse do segredo do app exigida pela Meta em chamadas com token de usuário ou Página. */
