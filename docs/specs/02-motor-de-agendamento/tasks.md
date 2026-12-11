@@ -86,7 +86,7 @@
 
 ## Front
 
-- [ ] 16. Expor posts no `api-client` do web e mostrar a contagem real na desconexão
+- [x] 16. Expor posts no `api-client` do web e mostrar a contagem real na desconexão
   - Funções e chaves de cache de posts (`['posts', locationId, filtros]`, `['post', locationId, postId]`) para a spec 03; mensagens de erro e de motivo (`POST_FAILURE_MESSAGES`, `POST_HOLD_MESSAGES`) disponíveis no front; o diálogo de desconexão continua com o texto atual, agora com a contagem real.
   - Testes: contrato das funções com `mockApi` (rotas, query serializada, erros com `details`); diálogo de desconexão mostra "N posts agendados ficarão retidos" com N vindo da API e some o aviso com 0.
   - _Requisitos: AGE-09.5, AGE-11.1, AGE-11.2_

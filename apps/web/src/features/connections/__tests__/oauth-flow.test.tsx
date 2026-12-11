@@ -390,7 +390,7 @@ describe('reconectar e desconectar', () => {
     return { user, menu: await screen.findByRole('menu') };
   };
 
-  it('[CON-08.1] [CON-08.2] pede confirmação com a contagem e a explicação, e desconecta', async () => {
+  it('[CON-08.1] [CON-08.2] [AGE-09.5] pede confirmação com a contagem e a explicação, e desconecta', async () => {
     let accounts = [active];
     const { calls } = mockApi(
       handlers({
@@ -423,6 +423,22 @@ describe('reconectar e desconectar', () => {
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
     // A lista é recarregada e mostra o novo status.
     expect(await screen.findByText('Desconectada')).toBeInTheDocument();
+  });
+
+  it('[AGE-09.5] sem posts agendados ou retidos, o aviso de retenção some', async () => {
+    mockApi(
+      handlers({
+        [`GET ${base}/social-accounts/${active.id}/disconnect-preview`]: () =>
+          json({ scheduledPostsCount: 0 }),
+      }),
+    );
+    renderApp(URL_CONTAS);
+
+    const { user, menu } = await openMenu('Página Alfa');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Desconectar' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(await within(dialog).findByText('Nenhum post agendado para esta conta.')).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(/retid/);
   });
 
   it('[CON-08.1] "Cancelar" fecha sem desconectar', async () => {
