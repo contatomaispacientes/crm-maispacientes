@@ -20,3 +20,20 @@ Pré-requisitos: as conferências da tarefa 5 da spec 01 (`conexoes-sandbox.md`)
 | 8 | `verify` depois de derrubar o worker logo após o `media_publish` | `PUBLISHED` com o id e o link achados na lista de mídias | | |
 
 Se algum resultado divergir, parar e atualizar o design (tabela de regras ou Regra 7b) e o mapa de subcódigos de `instagram.publisher.ts`. Trocar as fixtures de `apps/server/test/fixtures/social/instagram/` pelas respostas reais, sem tokens nem ids de clientes.
+
+## Tarefa 13 — Página do Facebook
+
+**Estado: pendente.** O app da Meta ainda não existe.
+
+Pré-requisitos: uma Página de teste conectada (spec 01) com `pages_manage_posts`; `STORAGE_PUBLIC_ENDPOINT` acessível pela internet.
+
+| # | Conferência | Esperado | Resultado | Data |
+| --- | --- | --- | --- | --- |
+| 1 | Texto | `PUBLISHED`, `external_id` `{page}_{post}`, link abre o post | | |
+| 2 | Texto com link | Prévia do link no post | | |
+| 3 | Uma foto e três fotos | Um post com as fotos; nenhuma foto solta na Página | | |
+| 4 | Vídeo MP4 de 30 s (`graph-video.facebook.com`, `file_url`) | Vídeo na Página; anotar se o `permalink_url` vem relativo | | |
+| 5 | Campos de `published_posts` (`message`, `permalink_url`) e o filtro `since` | Presentes e respeitados (a verificação depende deles) | | |
+| 6 | Imagem PNG de 5 MB (forçando pela API) e o mesmo texto duas vezes seguidas | Anotar os códigos (a regra usa 324 e 506) | | |
+
+Se algum resultado divergir, parar e atualizar o design e o mapa de códigos de `facebook.publisher.ts`. Trocar as fixtures de `apps/server/test/fixtures/social/facebook/` pelas respostas reais.

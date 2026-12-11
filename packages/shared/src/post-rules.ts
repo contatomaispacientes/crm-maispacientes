@@ -118,7 +118,8 @@ export const POST_RULES: PostRules = deepFreeze({
       media: {
         min: 1,
         max: 10,
-        items: [{ kind: 'IMAGE', mimes: ['image/jpeg', 'image/png'], maxBytes: 10 * MB }],
+        // A referência de `/photos` limita a 4 MB (conferido em 11/12/2026).
+        items: [{ kind: 'IMAGE', mimes: ['image/jpeg', 'image/png'], maxBytes: 4 * MB }],
       },
     },
     VIDEO: {

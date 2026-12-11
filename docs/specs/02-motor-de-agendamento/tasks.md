@@ -69,7 +69,7 @@
   - Testes de contrato com respostas em `test/fixtures/social/instagram/publish-*`: cada formato no caminho feliz; container em `ERROR` → `MEDIA_REJECTED`; cota esgotada → temporário; erro de acesso com subcódigos; `verify` em `PUBLISHED`, `FINISHED` e sem container. Manual: publicar foto, carrossel e reel nas contas de teste pelos dois caminhos e conferir link e id.
   - _Requisitos: AGE-07.1, AGE-07.5, AGE-07.6, AGE-08.3, AGE-10.2, AGE-NF5, AGE-NF8_
 
-- [ ] 13. Implementar o publisher do Facebook — conferência manual em sandbox ao final
+- [x] 13. Implementar o publisher do Facebook — conferência manual pendente até o app da Meta existir (`docs/testes/publicacao-sandbox.md`)
   - `facebook.publisher.ts`: texto e link em `/feed`, foto única em `/photos`, várias fotos (não publicadas + `attached_media`), vídeo em `/videos` com `file_url`; `verify` por `published_posts` com a mensagem exata (não achou → `UNKNOWN`); mapa de erro. Reconferir as regras.
   - Testes de contrato com respostas em `test/fixtures/social/facebook/publish-*`: cada formato; foto recusada; erro de acesso; 5xx; `verify` achando e não achando. Manual: publicar os quatro formatos na Página de teste.
   - _Requisitos: AGE-07.2, AGE-07.5, AGE-07.6, AGE-08.3, AGE-10.2, AGE-10.3, AGE-NF8_

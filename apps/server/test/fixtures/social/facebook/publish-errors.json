@@ -1,0 +1,39 @@
+{
+  "invalidImage": {
+    "error": { "message": "Missing or invalid image file", "type": "OAuthException", "code": 324 }
+  },
+  "abusive": {
+    "error": {
+      "message": "It looks like you were misusing this feature",
+      "type": "OAuthException",
+      "code": 368
+    }
+  },
+  "duplicate": { "error": { "message": "Duplicate status message", "type": "OAuthException", "code": 506 } },
+  "cannotFetchVideo": {
+    "error": { "message": "Unable to fetch video file from URL.", "type": "OAuthException", "code": 389 }
+  },
+  "passwordChanged": {
+    "error": {
+      "message": "Error validating access token",
+      "type": "OAuthException",
+      "code": 190,
+      "error_subcode": 460
+    }
+  },
+  "permission": {
+    "error": {
+      "message": "(#200) Requires pages_manage_posts permission",
+      "type": "OAuthException",
+      "code": 200
+    }
+  },
+  "unknown": {
+    "error": {
+      "message": "An unknown error has occurred.",
+      "type": "OAuthException",
+      "code": 1,
+      "is_transient": true
+    }
+  }
+}

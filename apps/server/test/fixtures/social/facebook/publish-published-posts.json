@@ -1,0 +1,20 @@
+{
+  "found": {
+    "data": [
+      {
+        "id": "104000000000001_200000000000009",
+        "message": "Outro post",
+        "permalink_url": "https://www.facebook.com/104000000000001/posts/200000000000009"
+      },
+      {
+        "id": "104000000000001_200000000000001",
+        "message": "Legenda do post",
+        "permalink_url": "https://www.facebook.com/104000000000001/posts/200000000000001"
+      }
+    ],
+    "paging": { "cursors": { "before": "QVFIUj", "after": "QVFIUk" } }
+  },
+  "notFound": {
+    "data": [{ "id": "104000000000001_200000000000009", "message": "Outro post" }]
+  }
+}

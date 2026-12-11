@@ -188,16 +188,16 @@ describe('[AGE-02.1] Facebook', () => {
     expect(check({ platform: 'FACEBOOK', format: 'LINK', options: { link: 'https://a.com' } })).toEqual([]);
   });
 
-  it('[AGE-02.1] foto: 1 a 10 imagens JPEG ou PNG até 10 MB', () => {
+  it('[AGE-02.1] foto: 1 a 10 imagens JPEG ou PNG até 4 MB', () => {
     expect(
       check({ platform: 'FACEBOOK', format: 'PHOTO', media: [jpeg(), png({ width: 1080, height: 1920 })] }),
     ).toEqual([]);
     expect(codes({ platform: 'FACEBOOK', format: 'PHOTO', media: [jpeg({ mime: 'image/webp' })] })).toEqual([
       'MEDIA_TYPE@media[0]',
     ]);
-    expect(
-      codes({ platform: 'FACEBOOK', format: 'PHOTO', media: [png({ sizeBytes: 10 * MB + 1 })] }),
-    ).toEqual(['MEDIA_TOO_LARGE@media[0]']);
+    expect(codes({ platform: 'FACEBOOK', format: 'PHOTO', media: [png({ sizeBytes: 4 * MB + 1 })] })).toEqual(
+      ['MEDIA_TOO_LARGE@media[0]'],
+    );
     expect(codes({ platform: 'FACEBOOK', format: 'PHOTO', media: Array(11).fill(jpeg()) })).toEqual([
       'MEDIA_COUNT@media',
     ]);

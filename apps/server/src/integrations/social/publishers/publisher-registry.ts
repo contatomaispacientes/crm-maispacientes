@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Env } from '../../../config/env';
 import { ENV } from '../../../config/env.module';
 import { FakePublisher } from './fake.publisher';
+import { FacebookPublisher } from './facebook.publisher';
 import { InstagramPublisher } from './instagram.publisher';
 import { PublisherNotConfiguredError, type SocialPublisher } from './social-publisher';
 
@@ -29,6 +30,7 @@ export class PublisherRegistry {
         graphVersion: env.META_GRAPH_VERSION,
       };
       this.publishers.set('INSTAGRAM', new InstagramPublisher(meta));
+      this.publishers.set('FACEBOOK', new FacebookPublisher(meta));
     }
   }
 

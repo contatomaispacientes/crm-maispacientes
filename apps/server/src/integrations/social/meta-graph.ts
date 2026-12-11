@@ -65,6 +65,10 @@ export type MetaError = z.output<typeof errorSchema>['error'];
  * Classificação própria de uma chamada (ex.: os subcódigos 2207xxx da publicação no Instagram),
  * consultada antes da regra geral. `undefined` → regra geral.
  */
+/** Vídeos de Página sobem pelo host de vídeo da Graph API. */
+const HOSTS = { graph: 'graph.facebook.com', video: 'graph-video.facebook.com' } as const;
+export type MetaHost = keyof typeof HOSTS;
+
 export type MetaErrorMap = (error: MetaError) => Error | undefined;
 
 const isRateLimit = ({ body }: SocialResponse) => {
@@ -181,8 +185,9 @@ export class MetaGraph {
     path: string,
     form: Record<string, string>,
     map?: MetaErrorMap,
+    host: MetaHost = 'graph',
   ): Promise<unknown> {
-    const response = await this.request(operation, path, {}, { ...form, ...this.auth(token) });
+    const response = await this.request(operation, path, {}, { ...form, ...this.auth(token) }, host);
     if (!response.ok) throw classify(response, map);
     return response.body;
   }
@@ -207,8 +212,9 @@ export class MetaGraph {
     path: string,
     query: Record<string, string>,
     form?: Record<string, string>,
+    host: MetaHost = 'graph',
   ) {
-    const url = new URL(`https://graph.facebook.com/${this.version}/${path}`);
+    const url = new URL(`https://${HOSTS[host]}/${this.version}/${path}`);
     url.search = new URLSearchParams(query).toString();
     return socialRequest({
       provider: this.provider,
