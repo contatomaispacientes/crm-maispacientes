@@ -3,19 +3,33 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Env } from '../../../config/env';
 import { ENV } from '../../../config/env.module';
 import { FakePublisher } from './fake.publisher';
+import { InstagramPublisher } from './instagram.publisher';
 import { PublisherNotConfiguredError, type SocialPublisher } from './social-publisher';
 
 /**
  * Um publisher por rede. Com `NODE_ENV=test` todos são o falso: teste nenhum chama a rede
- * (AGE-NF8). Os reais entram nas tarefas de cada rede.
+ * (AGE-NF8). Fora dos testes, cada rede com o app configurado ganha o real; as que faltam entram
+ * nas tarefas de cada rede.
  */
 @Injectable()
 export class PublisherRegistry {
   private readonly publishers = new Map<SocialPlatform, SocialPublisher>();
 
   constructor(@Inject(ENV) env: Env) {
-    if (env.NODE_ENV !== 'test') return;
-    for (const platform of SOCIAL_PLATFORMS) this.publishers.set(platform, new FakePublisher(platform));
+    if (env.NODE_ENV === 'test') {
+      for (const platform of SOCIAL_PLATFORMS) this.publishers.set(platform, new FakePublisher(platform));
+      return;
+    }
+    if (env.META_APP_ID && env.META_APP_SECRET) {
+      // O `config_id` é só do login: a publicação não usa.
+      const meta = {
+        appId: env.META_APP_ID,
+        appSecret: env.META_APP_SECRET,
+        configId: '',
+        graphVersion: env.META_GRAPH_VERSION,
+      };
+      this.publishers.set('INSTAGRAM', new InstagramPublisher(meta));
+    }
   }
 
   get(platform: SocialPlatform): SocialPublisher {

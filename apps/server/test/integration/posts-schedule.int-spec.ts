@@ -1,6 +1,6 @@
 /** Agendar e publicar agora (spec 02, tarefa 5), com Postgres e RLS reais. */
 import { randomUUID } from 'node:crypto';
-import type { PostDetail, PostTargetStatus } from '@crmsociais/shared';
+import { POST_RULES, type PostDetail, type PostTargetStatus } from '@crmsociais/shared';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import Redis from 'ioredis';
@@ -269,9 +269,10 @@ describe('[AGE-03] agendar', () => {
     expect(await logs('post.scheduled')).toHaveLength(0);
   });
 
-  it('[AGE-NF5][AGE-02.2] 100 publicações do Instagram nas 24 h anteriores → DAILY_LIMIT; com 99 agenda', async () => {
+  it('[AGE-NF5][AGE-02.2] limite de publicações do Instagram nas 24 h anteriores → DAILY_LIMIT; um a menos agenda', async () => {
+    const limit = POST_RULES.INSTAGRAM.PHOTO!.dailyLimit!;
     const at = minuteFromNow(24 * 60);
-    const postIds = Array.from({ length: 100 }, () => randomUUID());
+    const postIds = Array.from({ length: limit }, () => randomUUID());
     await db.post.createMany({
       data: postIds.map((id) => ({ id, locationId: ids.locationA1, caption: 'x', createdBy: userId })),
     });
@@ -284,7 +285,7 @@ describe('[AGE-03] agendar', () => {
         format: 'PHOTO' as const,
         // Do limite aberto (at - 24 h, exclusive) até o próprio horário, com um já publicado.
         status: i === 0 ? ('PUBLISHED' as const) : ('SCHEDULED' as const),
-        runAt: new Date(at.getTime() - DAY + MINUTE + i * 10 * MINUTE),
+        runAt: new Date(at.getTime() - DAY + MINUTE + i * Math.floor((DAY - MINUTE) / limit)),
       })),
     });
     const { postId } = await seedPost([{ platform: 'INSTAGRAM', status: 'DRAFT' }]);
@@ -297,7 +298,10 @@ describe('[AGE-03] agendar', () => {
     ]);
 
     // Um destino cancelado sai da conta.
-    await db.postTarget.updateMany({ where: { postId: postIds[50] }, data: { status: 'CANCELED' } });
+    await db.postTarget.updateMany({
+      where: { postId: postIds[Math.floor(limit / 2)] },
+      data: { status: 'CANCELED' },
+    });
     const ok = await api.schedule(postId, { at: at.toISOString() });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
   });

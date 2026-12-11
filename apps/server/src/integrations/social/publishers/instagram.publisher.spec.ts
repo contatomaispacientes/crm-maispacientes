@@ -1,0 +1,383 @@
+/** Contrato do publisher do Instagram contra respostas em `test/fixtures/social/instagram/publish-*`. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { PostFormat } from '@crmsociais/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { appSecretProof } from '../http';
+import { ProviderAuthError, ProviderTemporaryError } from '../social-provider';
+import { InstagramPublisher, type InstagramState } from './instagram.publisher';
+import {
+  type PublishContext,
+  type PublishMedia,
+  type PublishState,
+  ProviderRejectedError,
+} from './social-publisher';
+
+const SECRET = 'segredo-do-app';
+const TOKEN = 'token-da-pagina';
+const IG_USER = '17841400000000001';
+const CONTAINER = '17889455560051444';
+const MEDIA_ID = '17920238422030506';
+const NOW = Date.parse('2026-12-11T12:00:00Z');
+
+const FIXTURES = join(__dirname, '../../../../test/fixtures/social/instagram');
+const fixture = (name: string) => JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), 'utf8'));
+const statuses = fixture('publish-status');
+const errors = fixture('publish-errors');
+
+type Reply = { status?: number; body: unknown };
+interface Call {
+  method: string;
+  url: URL;
+  form: URLSearchParams;
+}
+
+/** Responde as chamadas na ordem e guarda o que foi pedido. */
+const graph = (...replies: Reply[]) => {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL, init?: RequestInit) => {
+      calls.push({
+        method: init?.method ?? 'GET',
+        url: new URL(input),
+        form: new URLSearchParams(init?.body ? String(init.body) : ''),
+      });
+      const reply = replies[calls.length - 1];
+      if (!reply) throw new Error('chamada a mais');
+      return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 });
+    }),
+  );
+  return calls;
+};
+
+const ok = (name: string): Reply => ({ body: fixture(name) });
+const status = (name: keyof typeof statuses & string): Reply => ({ body: statuses[name] });
+const created = (id: string): Reply => ({ body: { id } });
+const fail = (name: string, httpStatus = 400): Reply => ({ status: httpStatus, body: errors[name] });
+
+const sleep = vi.fn(async () => undefined);
+const publisher = new InstagramPublisher(
+  { appId: '111', appSecret: SECRET, configId: '' },
+  { pollMs: 1_000, maxPollMs: 4_000, waitTimeoutMs: 10_000, sleep, now: () => NOW },
+);
+
+const image = (id: string): PublishMedia => ({
+  assetId: id,
+  kind: 'IMAGE',
+  mime: 'image/jpeg',
+  sizeBytes: 1000,
+  width: 1080,
+  height: 1080,
+  durationMs: null,
+  signedUrl: async () => `https://storage.exemplo.test/${id}?assinado`,
+  readRange: async () => new Uint8Array(),
+  openRead: async () => {
+    throw new Error('não usado');
+  },
+});
+const video = (id: string): PublishMedia => ({ ...image(id), kind: 'VIDEO', mime: 'video/mp4' });
+
+const context = (format: PostFormat, media: PublishMedia[], state: PublishState | null = null) => {
+  const saved: PublishState[] = [];
+  const order: string[] = [];
+  const ctx: PublishContext = {
+    credentials: { accountId: 'acc-1', externalId: IG_USER, accessToken: TOKEN },
+    target: {
+      id: 't-1',
+      postId: 'p-1',
+      platform: 'INSTAGRAM',
+      format,
+      caption: 'Legenda do post',
+      options: {},
+      media,
+    },
+    state,
+    markSendStarted: vi.fn(async () => {
+      order.push('send');
+    }),
+    saveState: vi.fn(async (next: PublishState) => {
+      order.push('save');
+      saved.push(next);
+    }),
+  };
+  return { ctx, saved, order };
+};
+
+const path = (call: Call) => call.url.pathname.replace(/^\/v\d+\.\d+\//, '');
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  sleep.mockClear();
+});
+
+describe('InstagramPublisher.publish', () => {
+  it('[AGE-07.1][AGE-07.5][AGE-07.6] foto: container com link assinado, FINISHED, media_publish, id e link', async () => {
+    const calls = graph(
+      ok('publish-container'),
+      status('finished'),
+      ok('publish-media'),
+      ok('publish-permalink'),
+    );
+    const { ctx, saved, order } = context('PHOTO', [image('a1')]);
+
+    const result = await publisher.publish(ctx);
+
+    expect(result).toEqual({ externalId: MEDIA_ID, permalink: 'https://www.instagram.com/p/C0exemplo1/' });
+    expect(calls.map((c) => `${c.method} ${path(c)}`)).toEqual([
+      `POST ${IG_USER}/media`,
+      `GET ${CONTAINER}`,
+      `POST ${IG_USER}/media_publish`,
+      `GET ${MEDIA_ID}`,
+    ]);
+    const create = calls[0]!;
+    expect(create.form.get('image_url')).toBe('https://storage.exemplo.test/a1?assinado');
+    expect(create.form.get('caption')).toBe('Legenda do post');
+    expect(create.form.get('appsecret_proof')).toBe(appSecretProof(TOKEN, SECRET));
+    // O token vai no corpo do POST, nunca na URL.
+    expect(create.url.search).toBe('');
+    expect(calls[2]!.form.get('creation_id')).toBe(CONTAINER);
+    // O container é gravado antes do ponto sem volta; o id da mídia logo depois.
+    expect(order).toEqual(['save', 'send', 'save']);
+    expect(saved[1]).toMatchObject({ containerId: CONTAINER, mediaId: MEDIA_ID });
+  });
+
+  it('[AGE-07.1] carrossel: filhos (imagem e vídeo) e pai com a legenda', async () => {
+    const calls = graph(
+      created('child-1'),
+      created('child-2'),
+      status('finished'),
+      status('inProgress'),
+      status('finished'),
+      created(CONTAINER),
+      status('finished'),
+      ok('publish-media'),
+      ok('publish-permalink'),
+    );
+    const { ctx, saved } = context('CAROUSEL', [image('a1'), video('v1')]);
+
+    await expect(publisher.publish(ctx)).resolves.toMatchObject({ externalId: MEDIA_ID });
+
+    expect(calls[0]!.form.get('is_carousel_item')).toBe('true');
+    expect(calls[0]!.form.get('image_url')).toContain('/a1');
+    expect(calls[0]!.form.has('caption')).toBe(false);
+    expect(calls[1]!.form.get('media_type')).toBe('VIDEO');
+    expect(calls[1]!.form.get('video_url')).toContain('/v1');
+    const parent = calls[5]!.form;
+    expect(parent.get('media_type')).toBe('CAROUSEL');
+    expect(parent.get('children')).toBe('child-1,child-2');
+    expect(parent.get('caption')).toBe('Legenda do post');
+    expect(saved[0]).toMatchObject({ containerId: CONTAINER, childIds: ['child-1', 'child-2'] });
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
+
+  it('[AGE-07.1] reel: media_type REELS com video_url; espera o processamento', async () => {
+    const calls = graph(
+      created(CONTAINER),
+      status('inProgress'),
+      status('inProgress'),
+      status('finished'),
+      ok('publish-media'),
+      ok('publish-permalink'),
+    );
+    const { ctx } = context('REEL', [video('v1')]);
+
+    await expect(publisher.publish(ctx)).resolves.toMatchObject({ externalId: MEDIA_ID });
+    expect(calls[0]!.form.get('media_type')).toBe('REELS');
+    expect(calls[0]!.form.get('video_url')).toContain('/v1');
+    // Espera que dobra: 1 s, 2 s.
+    expect(sleep.mock.calls).toEqual([[1_000], [2_000]]);
+  });
+
+  it('[AGE-06.1] reaproveita o container preparado em FINISHED, sem criar outro', async () => {
+    const prepared: InstagramState = { containerId: CONTAINER, createdAt: NOW - 60_000 };
+    const calls = graph(status('finished'), ok('publish-media'), ok('publish-permalink'));
+    const { ctx } = context('PHOTO', [image('a1')], prepared);
+
+    await expect(publisher.publish(ctx)).resolves.toMatchObject({ externalId: MEDIA_ID });
+    expect(calls.map((c) => `${c.method} ${path(c)}`)).toEqual([
+      `GET ${CONTAINER}`,
+      `POST ${IG_USER}/media_publish`,
+      `GET ${MEDIA_ID}`,
+    ]);
+  });
+
+  it('[AGE-06.2] container preparado vencido ou perto de vencer → cria outro', async () => {
+    const old: InstagramState = { containerId: 'velho', createdAt: NOW - 23.5 * 3_600_000 };
+    const calls = graph(
+      ok('publish-container'),
+      status('finished'),
+      ok('publish-media'),
+      ok('publish-permalink'),
+    );
+    const { ctx } = context('PHOTO', [image('a1')], old);
+
+    await publisher.publish(ctx);
+    expect(path(calls[0]!)).toBe(`${IG_USER}/media`);
+  });
+
+  it('[AGE-08.3] container em ERROR → MEDIA_REJECTED (MEDIA_PROCESSING_FAILED), antes do ponto sem volta', async () => {
+    graph(ok('publish-container'), status('error'));
+    const { ctx } = context('PHOTO', [image('a1')]);
+
+    const error = await publisher.publish(ctx).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderRejectedError);
+    expect(error).toMatchObject({ kind: 'MEDIA', messageKey: 'MEDIA_PROCESSING_FAILED' });
+    expect(ctx.markSendStarted).not.toHaveBeenCalled();
+  });
+
+  it('[AGE-08.1] processamento que não termina → temporário, sem enviar', async () => {
+    graph(ok('publish-container'), ...Array.from({ length: 10 }, () => status('inProgress')));
+    const { ctx } = context('REEL', [video('v1')]);
+    const now = vi.fn(() => NOW);
+    const slow = new InstagramPublisher(
+      { appId: '111', appSecret: SECRET, configId: '' },
+      {
+        pollMs: 1_000,
+        waitTimeoutMs: 5_000,
+        now,
+        sleep: async (ms) => {
+          now.mockReturnValue(now() + ms);
+        },
+      },
+    );
+
+    await expect(slow.publish(ctx)).rejects.toMatchObject({
+      name: 'ProviderTemporaryError',
+      kind: 'TIMEOUT',
+    });
+    expect(ctx.markSendStarted).not.toHaveBeenCalled();
+    // O container fica gravado: a próxima tentativa o reaproveita.
+    expect(ctx.saveState).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['downloadFailed', 'MEDIA', 'MEDIA_DOWNLOAD_FAILED'],
+    ['aspectRatio', 'MEDIA', 'MEDIA_FORMAT_UNSUPPORTED'],
+    ['captionTooLong', 'CONTENT', 'CAPTION_REJECTED'],
+    ['spam', 'CONTENT', 'SPAM_SUSPECTED'],
+  ])('[AGE-08.3] recusa %s → %s/%s', async (name, kind, messageKey) => {
+    graph(fail(name));
+    const { ctx } = context('PHOTO', [image('a1')]);
+    await expect(publisher.publish(ctx)).rejects.toMatchObject({
+      name: 'ProviderRejectedError',
+      kind,
+      messageKey,
+    });
+  });
+
+  it('[AGE-08.1][AGE-NF5] cota de 24 h esgotada no media_publish → temporário (RATE_LIMITED)', async () => {
+    graph(ok('publish-container'), status('finished'), fail('publishLimit'));
+    const { ctx } = context('PHOTO', [image('a1')]);
+
+    const error = await publisher.publish(ctx).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderTemporaryError);
+    expect(error).toMatchObject({ kind: 'RATE_LIMITED' });
+  });
+
+  it('[AGE-08.1] erro interno do Instagram → temporário', async () => {
+    graph(fail('serverError'));
+    const { ctx } = context('PHOTO', [image('a1')]);
+    await expect(publisher.publish(ctx)).rejects.toBeInstanceOf(ProviderTemporaryError);
+  });
+
+  it.each([
+    ['passwordChanged', 'PASSWORD_CHANGED'],
+    ['permission', 'PERMISSION_REMOVED'],
+    ['accountUnavailable', 'ACCOUNT_UNAVAILABLE'],
+    ['restricted', 'ACCOUNT_UNAVAILABLE'],
+  ])('[AGE-08.4] erro de acesso %s → ProviderAuthError(%s)', async (name, reason) => {
+    graph(fail(name));
+    const { ctx } = context('PHOTO', [image('a1')]);
+    const error = await publisher.publish(ctx).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderAuthError);
+    expect(error).toMatchObject({ reason });
+  });
+
+  it('[AGE-07.5] link indisponível depois de publicar → publicado sem link', async () => {
+    graph(ok('publish-container'), status('finished'), ok('publish-media'), { status: 500, body: {} });
+    const { ctx } = context('PHOTO', [image('a1')]);
+    await expect(publisher.publish(ctx)).resolves.toEqual({ externalId: MEDIA_ID, permalink: null });
+  });
+});
+
+describe('InstagramPublisher.prepare', () => {
+  it('[AGE-06.1][AGE-NF5] confere a cota e cria o container até FINISHED, sem passar do ponto sem volta', async () => {
+    const calls = graph(
+      { body: fixture('publish-limit').available },
+      ok('publish-container'),
+      status('finished'),
+    );
+    const { ctx } = context('PHOTO', [image('a1')]);
+
+    const state = await publisher.prepare(ctx);
+    expect(state).toEqual({ containerId: CONTAINER, createdAt: NOW });
+    expect(calls.map((c) => `${c.method} ${path(c)}`)).toEqual([
+      `GET ${IG_USER}/content_publishing_limit`,
+      `POST ${IG_USER}/media`,
+      `GET ${CONTAINER}`,
+    ]);
+    expect(ctx.markSendStarted).not.toHaveBeenCalled();
+  });
+
+  it('[AGE-NF5][AGE-06.2] cota esgotada (content_publishing_limit) → temporário, sem criar container', async () => {
+    const calls = graph({ body: fixture('publish-limit').exhausted });
+    const { ctx } = context('PHOTO', [image('a1')]);
+
+    await expect(publisher.prepare(ctx)).rejects.toMatchObject({
+      name: 'ProviderTemporaryError',
+      kind: 'RATE_LIMITED',
+    });
+    expect(calls).toHaveLength(1);
+    expect(path(calls[0]!)).toBe(`${IG_USER}/content_publishing_limit`);
+  });
+});
+
+describe('InstagramPublisher.verify', () => {
+  const verify = (state: PublishState | null) => {
+    const { ctx } = context('PHOTO', [image('a1')], state);
+    return publisher.verify({
+      credentials: ctx.credentials,
+      target: ctx.target,
+      state,
+      sendStartedAt: new Date('2026-12-11T12:00:00Z'),
+    });
+  };
+
+  it('[AGE-10.2] container PUBLISHED → acha a mídia pela legenda e pelo horário', async () => {
+    const calls = graph(status('published'), ok('publish-media-list'));
+    await expect(verify({ containerId: CONTAINER, createdAt: NOW })).resolves.toEqual({
+      status: 'PUBLISHED',
+      result: { externalId: MEDIA_ID, permalink: 'https://www.instagram.com/p/C0exemplo1/' },
+    });
+    expect(calls[1]!.url.searchParams.get('limit')).toBe('25');
+  });
+
+  it('[AGE-10.3] container PUBLISHED sem mídia correspondente → UNKNOWN', async () => {
+    graph(status('published'), { body: { data: [] } });
+    await expect(verify({ containerId: CONTAINER, createdAt: NOW })).resolves.toEqual({ status: 'UNKNOWN' });
+  });
+
+  it('[AGE-10.2] container FINISHED → NOT_PUBLISHED (é seguro repetir)', async () => {
+    graph(status('finished'));
+    await expect(verify({ containerId: CONTAINER, createdAt: NOW })).resolves.toEqual({
+      status: 'NOT_PUBLISHED',
+    });
+  });
+
+  it('[AGE-10.2] sem container → NOT_PUBLISHED, sem chamar a rede', async () => {
+    const calls = graph();
+    await expect(verify(null)).resolves.toEqual({ status: 'NOT_PUBLISHED' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('[AGE-10.2] id da mídia já gravado → PUBLISHED direto', async () => {
+    graph(ok('publish-permalink'));
+    await expect(
+      verify({ containerId: CONTAINER, createdAt: NOW, mediaId: MEDIA_ID }),
+    ).resolves.toMatchObject({
+      status: 'PUBLISHED',
+      result: { externalId: MEDIA_ID },
+    });
+  });
+});

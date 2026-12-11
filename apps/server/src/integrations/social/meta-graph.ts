@@ -59,6 +59,14 @@ const isRateLimitCode = (code: number) => [4, 17, 32, 613].includes(code) || (co
 
 const metaError = (body: unknown) => errorSchema.safeParse(body).data?.error;
 
+export type MetaError = z.output<typeof errorSchema>['error'];
+
+/**
+ * Classificação própria de uma chamada (ex.: os subcódigos 2207xxx da publicação no Instagram),
+ * consultada antes da regra geral. `undefined` → regra geral.
+ */
+export type MetaErrorMap = (error: MetaError) => Error | undefined;
+
 const isRateLimit = ({ body }: SocialResponse) => {
   const error = metaError(body);
   return error !== undefined && isRateLimitCode(error.code);
@@ -80,9 +88,11 @@ export const reasonFor = (code: number, subcode?: number): SocialReauthReason | 
  * Só vira `NEEDS_REAUTH` o que a rede diz ser do acesso. O resto (parâmetro recusado, falha
  * interna) é temporário, para um erro nosso não derrubar contas (CON-05.2).
  */
-const classify = ({ status, body }: SocialResponse) => {
+const classify = ({ status, body }: SocialResponse, map?: MetaErrorMap) => {
   const error = metaError(body);
   if (error) {
+    const mapped = map?.(error);
+    if (mapped) return mapped;
     if (error.is_transient || error.code === 1 || error.code === 2) {
       return new ProviderTemporaryError('SERVER_ERROR');
     }
@@ -160,23 +170,52 @@ export class MetaGraph {
   }
 
   /** Chamada em nome de um token de usuário, Página ou usuário de sistema, com `appsecret_proof`. */
-  getAs(token: string, operation: string, path: string, query: Record<string, string>) {
-    return this.get(operation, path, {
-      ...query,
-      access_token: token,
-      appsecret_proof: appSecretProof(token, this.config.appSecret),
-    });
+  getAs(token: string, operation: string, path: string, query: Record<string, string>, map?: MetaErrorMap) {
+    return this.get(operation, path, { ...query, ...this.auth(token) }, map);
   }
 
-  async get(operation: string, path: string, query: Record<string, string>): Promise<unknown> {
-    const response = await this.request(operation, path, query);
-    if (!response.ok) throw classify(response);
+  /** `POST` em nome de um token, com os parâmetros no corpo (o token não vai na URL). */
+  async postAs(
+    token: string,
+    operation: string,
+    path: string,
+    form: Record<string, string>,
+    map?: MetaErrorMap,
+  ): Promise<unknown> {
+    const response = await this.request(operation, path, {}, { ...form, ...this.auth(token) });
+    if (!response.ok) throw classify(response, map);
     return response.body;
   }
 
-  private request(operation: string, path: string, query: Record<string, string>) {
+  async get(
+    operation: string,
+    path: string,
+    query: Record<string, string>,
+    map?: MetaErrorMap,
+  ): Promise<unknown> {
+    const response = await this.request(operation, path, query);
+    if (!response.ok) throw classify(response, map);
+    return response.body;
+  }
+
+  private auth(token: string) {
+    return { access_token: token, appsecret_proof: appSecretProof(token, this.config.appSecret) };
+  }
+
+  private request(
+    operation: string,
+    path: string,
+    query: Record<string, string>,
+    form?: Record<string, string>,
+  ) {
     const url = new URL(`https://graph.facebook.com/${this.version}/${path}`);
     url.search = new URLSearchParams(query).toString();
-    return socialRequest({ provider: this.provider, operation, url, isRateLimit });
+    return socialRequest({
+      provider: this.provider,
+      operation,
+      url,
+      isRateLimit,
+      ...(form ? { method: 'POST' as const, form } : {}),
+    });
   }
 }

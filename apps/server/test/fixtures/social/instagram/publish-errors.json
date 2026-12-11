@@ -1,0 +1,74 @@
+{
+  "publishLimit": {
+    "error": {
+      "message": "Application request limit reached",
+      "type": "OAuthException",
+      "code": 9,
+      "error_subcode": 2207042,
+      "is_transient": false
+    }
+  },
+  "downloadFailed": {
+    "error": {
+      "message": "Media download has failed.",
+      "type": "OAuthException",
+      "code": 9004,
+      "error_subcode": 2207052
+    }
+  },
+  "aspectRatio": {
+    "error": {
+      "message": "The aspect ratio is not supported.",
+      "type": "OAuthException",
+      "code": 36003,
+      "error_subcode": 2207009
+    }
+  },
+  "spam": {
+    "error": { "message": "Action is blocked", "type": "OAuthException", "code": 9, "error_subcode": 2207051 }
+  },
+  "captionTooLong": {
+    "error": {
+      "message": "The caption is too long.",
+      "type": "OAuthException",
+      "code": 100,
+      "error_subcode": 2207010
+    }
+  },
+  "serverError": {
+    "error": {
+      "message": "Unexpected error",
+      "type": "OAuthException",
+      "code": -2,
+      "error_subcode": 2207001,
+      "is_transient": true
+    }
+  },
+  "restricted": {
+    "error": {
+      "message": "The user is restricted",
+      "type": "OAuthException",
+      "code": 25,
+      "error_subcode": 2207050
+    }
+  },
+  "passwordChanged": {
+    "error": {
+      "message": "Error validating access token",
+      "type": "OAuthException",
+      "code": 190,
+      "error_subcode": 460
+    }
+  },
+  "permission": {
+    "error": { "message": "Permissions error", "type": "OAuthException", "code": 10 }
+  },
+  "accountUnavailable": {
+    "error": {
+      "message": "Unsupported request",
+      "type": "GraphMethodException",
+      "code": 100,
+      "error_subcode": 33
+    }
+  }
+}

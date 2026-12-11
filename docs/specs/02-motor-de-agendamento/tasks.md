@@ -64,7 +64,7 @@
 
 ## Integração com as redes
 
-- [ ] 12. Implementar o publisher do Instagram — conferência manual em sandbox ao final
+- [x] 12. Implementar o publisher do Instagram — conferência manual pendente até o app da Meta existir (`docs/testes/publicacao-sandbox.md`)
   - `instagram.publisher.ts` para os dois caminhos de login: containers de foto, carrossel (filhos + pai) e reel com links assinados; espera de `FINISHED`; `media_publish`; id e link; `content_publishing_limit` na preparação; `verify` pelo estado do container e pela lista de mídias; mapa de erro → recusa de conteúdo, de mídia, acesso ou temporário. Reconferir a tabela de regras na documentação vigente (atualizar `post-rules.ts` e o Changelog do design se mudou).
   - Testes de contrato com respostas em `test/fixtures/social/instagram/publish-*`: cada formato no caminho feliz; container em `ERROR` → `MEDIA_REJECTED`; cota esgotada → temporário; erro de acesso com subcódigos; `verify` em `PUBLISHED`, `FINISHED` e sem container. Manual: publicar foto, carrossel e reel nas contas de teste pelos dois caminhos e conferir link e id.
   - _Requisitos: AGE-07.1, AGE-07.5, AGE-07.6, AGE-08.3, AGE-10.2, AGE-NF5, AGE-NF8_

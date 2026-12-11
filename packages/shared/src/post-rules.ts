@@ -9,7 +9,7 @@ import { POST_OPTIONS_SCHEMAS } from './schemas/posts.js';
 import { PLATFORM_LABELS, type SocialPlatform } from './social.js';
 
 /** Data da última conferência das regras na documentação oficial de cada rede. */
-export const POST_RULES_VERSION = '2026-12-09';
+export const POST_RULES_VERSION = '2026-12-11';
 
 /** Como cada rede conta o texto. */
 export type TextCount = 'codepoints' | 'utf16' | 'utf8bytes';
@@ -57,7 +57,8 @@ const IG_CAPTION = {
   maxHashtags: 30,
   maxMentions: 20,
 } as const;
-const IG_DAILY_LIMIT = 100;
+/** `content_publishing_limit` informa 50 (o guia ainda diz 100): vale o menor (conferido em 11/12/2026). */
+const IG_DAILY_LIMIT = 50;
 const FB_CAPTION_MAX = 63_206;
 
 export const POST_RULES: PostRules = deepFreeze({

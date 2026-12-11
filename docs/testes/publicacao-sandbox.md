@@ -1,0 +1,22 @@
+# Publicação — conferências manuais com as redes (spec 02)
+
+Feitas só com apps de teste e contas da própria agência, nunca com contas de clientes (AGE-NF8).
+
+## Tarefa 12 — Instagram (Content Publishing API)
+
+**Estado: pendente.** O app da Meta ainda não existe (`docs/integrations/revisoes-plataformas.md`).
+
+Pré-requisitos: as conferências da tarefa 5 da spec 01 (`conexoes-sandbox.md`); `STORAGE_PUBLIC_ENDPOINT` acessível pela internet (a Meta baixa a mídia pelo link assinado, AGE-07.6); uma conta profissional conectada por cada caminho (Login do Facebook e Unified Login).
+
+| # | Conferência | Esperado | Resultado | Data |
+| --- | --- | --- | --- | --- |
+| 1 | Foto JPEG pelos dois caminhos | `PUBLISHED`, `external_id` igual ao id da mídia no app, `permalink` abre o post | | |
+| 2 | Carrossel com 2 imagens e 1 vídeo | Um post com os 3 itens, legenda no pai | | |
+| 3 | Reel de 10 s | Publicado como reel; espera de `IN_PROGRESS` → `FINISHED` dentro de 5 min | | |
+| 4 | Preparação antecipada (agendar para daqui a 5 min) | Container criado antes do horário e reaproveitado (um só `POST /media`) | | |
+| 5 | `content_publishing_limit` | `quota_usage` e `config.quota_total` (anotar o total: a regra usa 50) | | |
+| 6 | Imagem PNG renomeada para `.jpg` ou proporção 3:1 | `FAILED` com `MEDIA_REJECTED`; anotar o código e o subcódigo | | |
+| 7 | Legenda com 31 hashtags (forçando pela API, sem a validação) | Anotar o código e o subcódigo | | |
+| 8 | `verify` depois de derrubar o worker logo após o `media_publish` | `PUBLISHED` com o id e o link achados na lista de mídias | | |
+
+Se algum resultado divergir, parar e atualizar o design (tabela de regras ou Regra 7b) e o mapa de subcódigos de `instagram.publisher.ts`. Trocar as fixtures de `apps/server/test/fixtures/social/instagram/` pelas respostas reais, sem tokens nem ids de clientes.
