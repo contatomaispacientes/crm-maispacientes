@@ -1,6 +1,6 @@
 # 04 — Métricas e dashboard (modo entrega) · Spec
 
-> Status: **Em revisão** · Prefixo: `MET` · Depende de: 01 (Conexões), 02 (Motor), 03 (Composer, só a miniatura do post) · Marcos: M5 + M6 (primeira entrega)
+> Status: **Aprovado** (14/12/2026, modo entrega) · Prefixo: `MET` · Depende de: 01 (Conexões), 02 (Motor), 03 (Composer, só a miniatura do post) · Marcos: M5 + M6 (primeira entrega)
 > Modo entrega (14/12/2026): um documento só (requisitos + design + tarefas), aprovado uma vez. Junta as specs 04 (coleta) e 05 (dashboard) do roadmap numa versão enxuta, para 1–2 dias de trabalho com agentes. O que ficou de fora está listado abaixo e volta numa spec própria.
 
 ## 1. Contexto e escopo

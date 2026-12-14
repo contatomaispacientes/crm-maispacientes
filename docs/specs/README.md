@@ -32,8 +32,7 @@ Os cenários Gherkin de `docs/reference/spec-gestao-marketing-crm.md` (seções 
 | 01 | [Conexões com redes sociais](01-conexoes/) | CON | Aprovado | Aprovado | Aprovado · 19/20 | M2 |
 | 02 | [Motor de agendamento](02-motor-de-agendamento/) | AGE | Implementado | Aprovado | Aprovado · 18/18 | M3 |
 | 03 | [Composer e calendário](03-composer-e-calendario/) | CMP | Aprovado | Aprovado | Aprovado · 15/19 | M4 |
-| 04 | Coleta de métricas | MET | — | — | — | M5 |
-| 05 | Dashboard de estatísticas | EST | — | — | — | M6 |
+| 04+05 | [Métricas e dashboard](04-metricas-e-dashboard/) (spec enxuta, modo entrega) | MET | Aprovado (spec.md única) | Aprovado | Aprovado · 0/9 | M5 + M6 |
 | 06 | Loop inteligente (melhor horário, RRULE, fila evergreen, CSV) | LOP | — | — | — | M7 |
 | 07 | Relatórios e visão da agência | REL | — | — | — | M8 |
 | 08 | Aprovação e notificações | APR | — | — | — | M9 |
