@@ -12,6 +12,7 @@ import {
 import { SelectAccountsPage } from '@/features/connections/select-accounts-page';
 import { DataDeletionPage, PrivacyPage, TermsPage } from '@/features/legal/legal-pages';
 import { LocationRoute } from '@/features/location/location-context';
+import { StatisticsPage } from '@/features/metrics/statistics-page';
 import { EditPostPage, NewPostPage } from '@/features/posts/composer/composer-page';
 import { AppLayout } from '@/layouts/AppLayout';
 import { DEFAULT_LOCATION_SECTION } from '@/layouts/navigation';
@@ -84,6 +85,14 @@ export const routes: RouteObject[] = [
                 element: (
                   <RequirePermission permission="POSTS_VIEW">
                     <CalendarPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'estatisticas',
+                element: (
+                  <RequirePermission permission="METRICS_VIEW">
+                    <StatisticsPage />
                   </RequirePermission>
                 ),
               },

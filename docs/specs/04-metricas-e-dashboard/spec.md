@@ -244,7 +244,7 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
 - Item "Estatísticas" no menu da sub-conta (visível com `METRICS_VIEW`). Recharts (já no `stack.md`; versão fixada no `package.json`, sem ADR).
 - **Cabeçalho:** presets 7/14/30/90 dias + personalizado; contas (multisseleção com avatar); rede; "Atualizado há X min" (`date.ts`, fuso da sub-conta, revalida a cada minuto); alertas de MET-03.2 acima dos KPIs. Filtros na URL (`?de=&ate=&contas=&redes=`).
 - **KPIs:** 10 cartões com valor (algarismos tabulares), delta % colorido (verde/vermelho, "—" sem base) e tooltip com a fórmula. Seguidores mostra o valor e o crescimento.
-- **Série diária:** `ComposedChart` com barras (publicações ou engajamento, alternável) e linha (seguidores ou alcance da conta); lacunas sem interpolar (`connectNulls={false}`).
+- **Série diária:** dois gráficos lado a lado (um em telas estreitas), cada um com uma escala só: barras (publicações ou engajamento, alternável) e linha (seguidores ou alcance da conta, alternável); lacunas sem interpolar (`connectNulls={false}`). Os mesmos números numa tabela recolhível ("Ver dados por dia em tabela").
 - **Top 5 por engajamento** (miniatura, legenda, rede, engajamento, taxa) e **tabela** paginada com ordenação, "—" para nulos, marco e horário da coleta, link "Ver na rede", e linha de total fixa.
 - Estados vazios: sem contas IG/FB ("Conecte Instagram ou Facebook para ver estatísticas", link para Contas); sem posts no período; carregando (esqueleto).
 - `api-client`: chaves `['metrics', locationId, 'overview'|'daily'|'posts', filtros]`.
@@ -290,7 +290,7 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
   - `modules/metrics` (controller, `MetricsQueryService` com a CTE única), as três rotas, suíte de isolamento, teste de propriedade de consistência, comparação, fuso e volume.
   - _Requisitos: MET-03.1, MET-03.2, MET-04.2–04.4, MET-05.1, MET-05.2, MET-06.1–06.3, MET-07.1, MET-07.2, MET-08.1–08.3, MET-NF1_
 
-- [ ] 7. **Página Estatísticas no web** (precisa só da tarefa 1; pode começar assim que ela fechar)
+- [x] 7. **Página Estatísticas no web** (precisa só da tarefa 1; pode começar assim que ela fechar)
   - Rota, menu, `api-client`, cabeçalho e filtros na URL, KPIs, gráfico Recharts, Top 5, tabela com total, alertas de frescor e estados vazios, com `fetch-mock`.
   - _Requisitos: MET-03.1–03.3, MET-04.1–04.3, MET-05.1, MET-05.2, MET-06.1–06.3, MET-07.1_
 
@@ -320,3 +320,4 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
 | --- | --- |
 | 14/12/2026 | Versão inicial em modo entrega (junta as specs 04 e 05 do roadmap). `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
 | 14/12/2026 | Tarefa 3: respostas de teste em `test/fixtures/social/{instagram,facebook}/insights-*.json` (junto das demais da rede, em vez de `meta-insights/`); `accountMetrics` espera fronteiras de dia da Meta (`lastCompleteMetaDays`); métrica diária da conta recusada devolve `days: []` e mantém os seguidores. |
+| 14/12/2026 | Tarefa 7: a série diária vira dois gráficos de uma escala cada, em vez de um `ComposedChart` de dois eixos (barras e linha têm escalas sem relação; dois eixos confundem a leitura), mais a tabela recolhível dos dias. Filtros na URL também levam `ordem`, `dir` e `pagina` da tabela. |
