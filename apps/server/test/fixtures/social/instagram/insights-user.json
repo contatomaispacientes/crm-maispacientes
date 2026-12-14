@@ -1,0 +1,39 @@
+{
+  "followers": { "followers_count": 3412, "id": "17841400000000001" },
+  "day1": {
+    "data": [
+      {
+        "name": "reach",
+        "period": "day",
+        "title": "Accounts reached",
+        "total_value": { "value": 2310 },
+        "id": "17841400000000001/insights/reach/day"
+      },
+      {
+        "name": "views",
+        "period": "day",
+        "title": "Views",
+        "total_value": { "value": 5120 },
+        "id": "17841400000000001/insights/views/day"
+      }
+    ]
+  },
+  "day2": {
+    "data": [
+      {
+        "name": "reach",
+        "period": "day",
+        "title": "Accounts reached",
+        "total_value": { "value": 1980 },
+        "id": "17841400000000001/insights/reach/day"
+      },
+      {
+        "name": "views",
+        "period": "day",
+        "title": "Views",
+        "total_value": { "value": 4470 },
+        "id": "17841400000000001/insights/views/day"
+      }
+    ]
+  }
+}

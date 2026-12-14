@@ -1,0 +1,46 @@
+{
+  "data": [
+    {
+      "name": "views",
+      "period": "lifetime",
+      "values": [{ "value": 1520 }],
+      "title": "Views",
+      "id": "17920238422030506/insights/views/lifetime"
+    },
+    {
+      "name": "reach",
+      "period": "lifetime",
+      "values": [{ "value": 1204 }],
+      "title": "Accounts reached",
+      "id": "17920238422030506/insights/reach/lifetime"
+    },
+    {
+      "name": "likes",
+      "period": "lifetime",
+      "values": [{ "value": 87 }],
+      "title": "Likes",
+      "id": "17920238422030506/insights/likes/lifetime"
+    },
+    {
+      "name": "comments",
+      "period": "lifetime",
+      "values": [{ "value": 9 }],
+      "title": "Comments",
+      "id": "17920238422030506/insights/comments/lifetime"
+    },
+    {
+      "name": "shares",
+      "period": "lifetime",
+      "values": [{ "value": 4 }],
+      "title": "Shares",
+      "id": "17920238422030506/insights/shares/lifetime"
+    },
+    {
+      "name": "saved",
+      "period": "lifetime",
+      "values": [{ "value": 12 }],
+      "title": "Saved",
+      "id": "17920238422030506/insights/saved/lifetime"
+    }
+  ]
+}
