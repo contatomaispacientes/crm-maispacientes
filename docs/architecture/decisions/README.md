@@ -12,7 +12,7 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [006](ADR-006-storage-r2.md) | Mídia no Cloudflare R2 com upload direto; MinIO em dev | Aceito (dev alterado pelo 013; produção provisoriamente pelo 016) |
 | [007](ADR-007-deploy-vps.md) | Produção em VPS única com Docker Compose e Caddy | Aceito (VPS alterada pelo 010) |
 | [008](ADR-008-frontend-react.md) | Frontend em React + Vite + shadcn/ui | Aceito |
-| [009](ADR-009-timescale-adiado.md) | TimescaleDB adiado até a spec de métricas | Aceito |
+| [009](ADR-009-timescale-adiado.md) | TimescaleDB adiado até a spec de métricas | Aceito (fechado pelo 023) |
 | [010](ADR-010-vps-compartilhada.md) | VPS compartilhada com o SisteminhaFinanceiro e proxy de borda único | Aceito |
 | [011](ADR-011-dependencias-da-fundacao.md) | Dependências da fundação além da base do Financeiro | Aceito |
 | [012](ADR-012-versoes-fixadas.md) | Versões fixadas e exceções à "última estável" (TypeScript 6) | Aceito |
@@ -26,3 +26,4 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [020](ADR-020-motor-banco-como-fonte.md) | Motor de agendamento: banco como fonte, reserva condicional e verificação antes de repetir | Aceito (spec 02) |
 | [021](ADR-021-medicao-de-midia-sem-ffprobe.md) | Medir largura, altura e duração da mídia sem ffprobe | Aceito (spec 02) |
 | [022](ADR-022-calendario-proprio-com-dnd-kit.md) | Calendário próprio com `@dnd-kit/core` para arrastar | Aceito (spec 03) |
+| [023](ADR-023-metricas-em-tabelas-comuns.md) | Métricas em tabelas comuns do Postgres, sem TimescaleDB nem partição | Aceito (spec 04) |

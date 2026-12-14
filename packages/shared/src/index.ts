@@ -9,6 +9,7 @@ export * from './rate-limits.js';
 export * from './media-limits.js';
 export * from './posts.js';
 export * from './post-rules.js';
+export * from './metrics.js';
 export * from './password.js';
 export * from './date.js';
 export * from './search.js';

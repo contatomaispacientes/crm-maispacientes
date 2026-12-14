@@ -20,6 +20,8 @@ const MATRIX: Record<Permission, [boolean, boolean, boolean, boolean, boolean]> 
   POSTS_VIEW: [true, true, true, true, true],
   POSTS_EDIT: [true, true, true, true, false],
   POSTS_PUBLISH: [true, true, true, false, false],
+  // Spec 04 (MET-08.1).
+  METRICS_VIEW: [true, true, true, true, true],
 };
 
 describe('[AGE-03.5] permissões de posts', () => {

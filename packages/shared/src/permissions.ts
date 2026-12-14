@@ -21,6 +21,8 @@ export const PERMISSIONS = Object.freeze({
   POSTS_VIEW: { scope: 'location', roles: ['MANAGER', 'EDITOR', 'VIEWER'] },
   POSTS_EDIT: { scope: 'location', roles: ['MANAGER', 'EDITOR'] },
   POSTS_PUBLISH: { scope: 'location', roles: ['MANAGER'] },
+  // Spec 04 (MET-08.1): mesmos papéis de POSTS_VIEW, separada para a spec 07.
+  METRICS_VIEW: { scope: 'location', roles: ['MANAGER', 'EDITOR', 'VIEWER'] },
 } as const satisfies Record<
   string,
   { scope: 'agency'; roles: readonly AgencyRole[] } | { scope: 'location'; roles: readonly LocationRole[] }

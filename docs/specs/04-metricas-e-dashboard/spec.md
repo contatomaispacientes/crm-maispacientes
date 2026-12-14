@@ -264,7 +264,7 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
 
 ### Onda 1 (em paralelo)
 
-- [ ] 1. **Contratos no shared + ADR-023**
+- [x] 1. **Contratos no shared + ADR-023**
   - `schemas/metrics.ts` (`MetricsFilter`, `MetricsPostsQuery`, respostas de 4.6, `Kpi`, `MetricStage`, `MetricSyncError`), `metrics.ts` (fórmulas `engagementOf`, `engagementRateOf`, `deltaPct`, `METRIC_STAGE_OFFSETS`, `METRIC_RETRY_DELAYS_MIN`, `METRIC_SYNC_MESSAGES` e rótulos/tooltips pt-BR), `METRICS_VIEW`, `metrics_read` ligado ao throttler. ADR-023 (tabelas comuns, fecha o ADR-009).
   - _Requisitos: MET-03.2, MET-04.1, MET-04.3, MET-06.2, MET-08.1, MET-08.3_
 

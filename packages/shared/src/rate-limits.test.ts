@@ -15,6 +15,8 @@ describe('[FND-07.1] limites de entrada', () => {
       // Spec 02 (AGE-NF7).
       posts_write: { limit: 120, ttlMs: 60_000, key: 'user+location' },
       posts_bulk: { limit: 10, ttlMs: 60_000, key: 'user+location' },
+      // Spec 04 (MET-08.3).
+      metrics_read: { limit: 120, ttlMs: 60_000, key: 'user+location' },
     });
   });
 

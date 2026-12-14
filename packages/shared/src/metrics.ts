@@ -1,0 +1,184 @@
+/** Contratos de métricas e dashboard (spec 04, modo entrega): dicionário, fórmulas e textos pt-BR. */
+
+/** Redes cobertas nesta entrega (decisão 2 da spec 04). */
+export const METRIC_PLATFORMS = ['INSTAGRAM', 'FACEBOOK'] as const;
+export type MetricPlatform = (typeof METRIC_PLATFORMS)[number];
+
+/** Marcos de coleta do post (MET-01.1), contados de `published_at`. */
+export const METRIC_STAGES = ['T1H', 'T24H', 'T7D'] as const;
+export type MetricStage = (typeof METRIC_STAGES)[number];
+
+const HOUR_MS = 3_600_000;
+export const METRIC_STAGE_OFFSETS: Readonly<Record<MetricStage, number>> = Object.freeze({
+  T1H: HOUR_MS,
+  T24H: 24 * HOUR_MS,
+  T7D: 7 * 24 * HOUR_MS,
+});
+export const METRIC_STAGE_LABELS: Readonly<Record<MetricStage, string>> = Object.freeze({
+  T1H: '1h',
+  T24H: '24h',
+  T7D: '7d',
+});
+
+/** Coleta atrasada só acontece com `published_at` de até 8 dias (MET-01.3). */
+export const METRIC_COLLECT_MAX_AGE_DAYS = 8;
+
+/**
+ * Marco devido (MET-01.1, MET-01.3): o maior marco já alcançado e ainda não coletado,
+ * ou `null`. Atraso coleta só o mais recente; nada depois de 8 dias.
+ */
+export function dueMetricStage(
+  publishedAt: Date,
+  now: Date,
+  collected: MetricStage | null,
+): MetricStage | null {
+  const age = now.getTime() - publishedAt.getTime();
+  if (age > METRIC_COLLECT_MAX_AGE_DAYS * 24 * HOUR_MS) return null;
+  const done = collected === null ? -1 : METRIC_STAGES.indexOf(collected);
+  for (let i = METRIC_STAGES.length - 1; i > done; i--) {
+    const stage = METRIC_STAGES[i]!;
+    if (age >= METRIC_STAGE_OFFSETS[stage]) return stage;
+  }
+  return null;
+}
+
+/** Escada de espera entre tentativas (MET-01.4): 15 min, 30 min, 1 h, 2 h; 5ª falha encerra o marco. */
+export const METRIC_RETRY_DELAYS_MIN = Object.freeze([15, 30, 60, 120] as const);
+export const METRIC_MAX_FAILURES = 5;
+
+/** Espera, em minutos, depois de `failures` falhas (1 a 4); `null` quando esgotou (≥ 5). */
+export function metricRetryDelayMin(failures: number): number | null {
+  if (failures >= METRIC_MAX_FAILURES) return null;
+  return METRIC_RETRY_DELAYS_MIN[Math.max(failures, 1) - 1] ?? null;
+}
+
+/** Erros registrados na sincronização (enum `metric_sync_error`). */
+export const METRIC_SYNC_ERRORS = ['PERMISSION_MISSING', 'AUTH', 'TEMPORARY', 'RATE_LIMITED'] as const;
+export type MetricSyncError = (typeof METRIC_SYNC_ERRORS)[number];
+
+/** Alertas de frescor por conta (MET-03.2). */
+export const METRIC_ALERTS = [
+  'STALE',
+  'NEEDS_REAUTH',
+  'DISCONNECTED',
+  'PERMISSION_MISSING',
+  'RATE_LIMITED',
+  'TEMPORARY',
+] as const;
+export type MetricAlert = (typeof METRIC_ALERTS)[number];
+
+/** Sem sincronização bem-sucedida há mais disto, a conta fica `STALE` (MET-03.2). */
+export const METRIC_STALE_HOURS = 26;
+
+export const METRIC_SYNC_MESSAGES: Readonly<Record<MetricAlert, string>> = Object.freeze({
+  STALE: 'Sem atualização há mais de 26 h',
+  NEEDS_REAUTH: 'Reconecte a conta para voltar a coletar',
+  DISCONNECTED: 'Reconecte a conta para voltar a coletar',
+  PERMISSION_MISSING: 'A conta não deu permissão de estatísticas. Reconecte e aceite todas as permissões',
+  RATE_LIMITED: 'A rede está limitando as consultas; nova tentativa em breve',
+  TEMPORARY: 'A rede está limitando as consultas; nova tentativa em breve',
+});
+
+/** Alertas cuja ação é reconectar (link para Contas, MET-03.2). */
+export const METRIC_ALERTS_RECONNECT: readonly MetricAlert[] = Object.freeze([
+  'NEEDS_REAUTH',
+  'DISCONNECTED',
+  'PERMISSION_MISSING',
+]);
+
+/** Métricas canônicas por post (dicionário da seção 2). Nulo = a rede não oferece. */
+export const CANONICAL_METRICS = ['views', 'reach', 'likes', 'comments', 'shares', 'saves'] as const;
+export type CanonicalMetric = (typeof CANONICAL_METRICS)[number];
+export type CanonicalMetricValues = Record<CanonicalMetric, number | null>;
+
+/** KPIs do dashboard (MET-04.2). */
+export const KPIS = [
+  'posts',
+  'reach',
+  'views',
+  'likes',
+  'comments',
+  'shares',
+  'saves',
+  'engagement',
+  'engagementRate',
+  'followers',
+  'followerGrowth',
+] as const;
+export type Kpi = (typeof KPIS)[number];
+
+export const KPI_LABELS: Readonly<Record<Kpi, string>> = Object.freeze({
+  posts: 'Publicações',
+  reach: 'Alcance',
+  views: 'Visualizações',
+  likes: 'Curtidas e reações',
+  comments: 'Comentários',
+  shares: 'Compartilhamentos',
+  saves: 'Salvamentos',
+  engagement: 'Engajamento',
+  engagementRate: 'Taxa de engajamento',
+  followers: 'Seguidores',
+  followerGrowth: 'Crescimento de seguidores',
+});
+
+export const KPI_TOOLTIPS: Readonly<Record<Kpi, string>> = Object.freeze({
+  posts: 'Destinos publicados no período',
+  reach: 'Soma do alcance dos posts publicados no período (último valor coletado)',
+  views: 'Soma das visualizações dos posts publicados no período',
+  likes: 'Curtidas no Instagram; todas as reações no Facebook',
+  comments: 'Soma dos comentários dos posts publicados no período',
+  shares: 'Soma dos compartilhamentos dos posts publicados no período',
+  saves: 'Soma dos salvamentos (só Instagram)',
+  engagement: 'Curtidas + comentários + compartilhamentos + salvamentos',
+  engagementRate: 'Engajamento ÷ alcance, só dos posts com alcance maior que zero',
+  followers: 'Soma dos seguidores das contas no fim do período',
+  followerGrowth: 'Seguidores no fim − seguidores no início, só contas com as duas fotos',
+});
+
+/** Ordenação da tabela de posts (MET-06.2): lista fechada. */
+export const METRICS_SORTS = [
+  'publishedAt',
+  'reach',
+  'views',
+  'likes',
+  'comments',
+  'shares',
+  'saves',
+  'engagement',
+  'engagementRate',
+] as const;
+export type MetricsSort = (typeof METRICS_SORTS)[number];
+
+/** Presets de período, em dias (MET-04.1), e o máximo do personalizado. */
+export const METRICS_PRESET_DAYS = Object.freeze([7, 14, 30, 90] as const);
+export const METRICS_MAX_RANGE_DAYS = 93;
+
+/** Erros de domínio das rotas de métricas (seção 4.3): nenhum código novo. */
+export const METRICS_ERROR_CODES = Object.freeze([
+  'LOCATION_NOT_FOUND',
+  'SOCIAL_ACCOUNT_NOT_FOUND',
+  'VALIDATION_ERROR',
+  'RATE_LIMITED',
+] as const);
+export type MetricsErrorCode = (typeof METRICS_ERROR_CODES)[number];
+
+/** `engagement = likes + comments + shares + saves`; nulos contam 0; os quatro nulos → nulo. */
+export function engagementOf(
+  values: Pick<CanonicalMetricValues, 'likes' | 'comments' | 'shares' | 'saves'>,
+): number | null {
+  const parts = [values.likes, values.comments, values.shares, values.saves];
+  if (parts.every((part) => part === null)) return null;
+  return parts.reduce<number>((sum, part) => sum + (part ?? 0), 0);
+}
+
+/** `engagement ÷ reach` (fração, não %); nulo sem alcance positivo ou sem engajamento. */
+export function engagementRateOf(engagement: number | null, reach: number | null): number | null {
+  if (engagement === null || reach === null || reach <= 0) return null;
+  return engagement / reach;
+}
+
+/** Variação % contra o período anterior (MET-04.3); nulo ("—") quando a base é 0 ou nula. */
+export function deltaPct(value: number | null, previous: number | null): number | null {
+  if (value === null || previous === null || previous === 0) return null;
+  return ((value - previous) / Math.abs(previous)) * 100;
+}

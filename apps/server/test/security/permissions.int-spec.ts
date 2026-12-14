@@ -85,6 +85,9 @@ class PermissionTestController {
   @Get('POSTS_PUBLISH') @Requires('POSTS_PUBLISH') n() {
     return { ok: true };
   }
+  @Get('METRICS_VIEW') @Requires('METRICS_VIEW') o() {
+    return { ok: true };
+  }
   @Get('free/:id')
   free(@Param('id') id: string) {
     return { id };
@@ -123,6 +126,8 @@ const EXPECTED: Record<Permission, Subject[]> = {
   POSTS_VIEW: ALL,
   POSTS_EDIT: ['OWNER', 'ADMIN', 'MANAGER', 'EDITOR'],
   POSTS_PUBLISH: ['OWNER', 'ADMIN', 'MANAGER'],
+  // Spec 04 (MET-08.1).
+  METRICS_VIEW: ALL,
 };
 
 const cases = (Object.keys(EXPECTED) as Permission[]).flatMap((permission) =>

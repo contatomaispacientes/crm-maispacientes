@@ -6,3 +6,4 @@ export * from './media.js';
 export * from './audit.js';
 export * from './connections.js';
 export * from './posts.js';
+export * from './metrics.js';
