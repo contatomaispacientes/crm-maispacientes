@@ -77,7 +77,7 @@
   - Testes de componente: EDITOR não vê "Agendar" nem "Publicar agora"; hora aceita 09:07 e sugere 09:05/09:10; sem AM/PM; dia passado e além de 365 dias desabilitados, horário passado de hoje recusado; publicar agora pede confirmação com as contas; `ACCOUNT_NOT_ACTIVE` lista as contas; conflito avisado e agendamento segue; sucesso volta ao calendário com `data` do post; `axe` sem violações.
   - _Requisitos: CMP-02.5, CMP-06.1, CMP-06.2, CMP-06.3, CMP-06.4, CMP-06.5, CMP-06.6, CMP-06.7_
 
-- [ ] 14. Criar o painel dos destinos com as ações e a atualização do status
+- [x] 14. Criar o painel dos destinos com as ações e a atualização do status
   - `targets-panel.tsx`: conta, formato, status (rótulo e texto), horário, tentativas, motivo pt-BR, "Ver na rede"; destino travado em leitura com o porquê; "Tentar de novo", "Reconectar conta", decisão sobre vencidos (publicar agora, reagendar com o diálogo da tarefa 13, cancelar), "Cancelar post" e "Apagar" com confirmação; linha do comentário (status, link, motivo); consulta a cada 15 s com a aba visível e ao voltar o foco; usável a 375 px.
   - Testes de componente: cada ação aparece só no estado e no papel certos (MANAGER, EDITOR só apaga rascunho, VIEWER nenhuma); destino `QUEUED` em leitura com o motivo; `OVERDUE` com as três ações; comentário `FAILED` com o motivo e destino ainda publicado; status novo aparece sem recarregar (relógio falso, 15 s); sem consulta com a aba oculta; layout a 375 px; `axe` sem violações.
   - _Requisitos: CMP-07.1, CMP-07.2, CMP-07.3, CMP-07.4, CMP-07.5, CMP-07.6, CMP-07.7, CMP-11.4, CMP-11.6, CMP-NF3_

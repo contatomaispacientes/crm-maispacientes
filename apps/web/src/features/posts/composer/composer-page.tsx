@@ -46,6 +46,7 @@ import { CharCounter, FieldIssues, TextArea } from './fields';
 import { issueCount, liveIssues, mergeIssues, messagesAt, type TargetIssues } from './issues';
 import { MediaField } from './media-field';
 import { NetworkSettings } from './network-settings';
+import { TargetsPanel } from './targets-panel';
 
 export const assetKey = (locationId: string, assetId: string) => ['asset', locationId, assetId] as const;
 export const calendarPath = (locationId: string) => `/l/${locationId}/calendario`;
@@ -128,15 +129,18 @@ export function EditPostPage() {
   }
   const assets = media.map((query) => query.data as AssetDto);
   return (
-    <Composer
-      // Recarregar ou salvar traz outra versão: o formulário recomeça dela.
-      key={`${post.data.id}:${post.data.version}`}
-      locationId={locationId}
-      timeZone={location.timezone}
-      accounts={accounts.data}
-      post={post.data}
-      initial={postValues(post.data, assets, location.timezone)}
-    />
+    <>
+      <Composer
+        // Recarregar ou salvar traz outra versão: o formulário recomeça dela.
+        key={`${post.data.id}:${post.data.version}`}
+        locationId={locationId}
+        timeZone={location.timezone}
+        accounts={accounts.data}
+        post={post.data}
+        initial={postValues(post.data, assets, location.timezone)}
+      />
+      <TargetsPanel locationId={locationId} postId={postId} timeZone={location.timezone} />
+    </>
   );
 }
 
