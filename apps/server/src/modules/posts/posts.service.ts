@@ -1,9 +1,13 @@
 import {
   type CreatePostInput,
   can,
+  commentPermissionIssue,
   dailyLimitIssue,
+  effectiveComment,
+  hasCommentScopes,
   type ListPostsQueryInput,
   type MediaForValidation,
+  normalizeSearch,
   type Paginated,
   POST_OPTIONS_SCHEMAS,
   POST_RULES,
@@ -15,9 +19,12 @@ import {
   startOfDayInTimeZone,
   type TargetInputData,
   type UpdatePostInput,
+  validateComment,
   validateTarget,
 } from '@crmsociais/shared';
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { Env } from '../../config/env';
+import { ENV } from '../../config/env.module';
 import { tenantContext } from '../../common/tenant/tenant-context';
 import type { Prisma, SocialPlatform } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
@@ -80,7 +87,14 @@ interface LockedRow {
   holdReason: string | null;
   format: string;
   captionOverride: string | null;
+  firstCommentOverride: string | null;
   options: Prisma.JsonValue;
+}
+
+/** Conteúdo-base do post que a validação lê (legenda e primeiro comentário). */
+interface PostBase {
+  caption: string;
+  firstComment: string | null;
 }
 
 /** Destino como a validação o enxerga (Regra 3). */
@@ -90,6 +104,7 @@ interface CheckedTarget {
   platform: SocialPlatform;
   format: string;
   captionOverride: string | null;
+  firstCommentOverride: string | null;
   options: unknown;
   runAt: Date | null;
 }
@@ -138,6 +153,7 @@ export class PostsService {
     private readonly audit: AuditService,
     private readonly dispatcher: PostDispatcher,
     private readonly dispatch: DispatchService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   /**
@@ -154,7 +170,14 @@ export class PostsService {
       await this.assertAssetsReady(tx, locationId, input.mediaAssetIds);
 
       const post = await tx.post.create({
-        data: { locationId, caption: input.caption, createdBy: userId },
+        data: {
+          locationId,
+          caption: input.caption,
+          firstComment: input.firstComment,
+          plannedAt: input.plannedAt ? new Date(input.plannedAt) : null,
+          searchText: searchTextOf(input.caption, targets),
+          createdBy: userId,
+        },
       });
       await this.writeMedia(tx, locationId, post.id, input.mediaAssetIds);
       const rows: LockedRow[] = [];
@@ -219,11 +242,17 @@ export class PostsService {
         select: { assetId: true },
       });
       const captionChanged = input.caption !== undefined && input.caption !== post.caption;
+      // O comentário-base vale para todos os destinos, como a legenda (Regra 1.2 da spec 03).
+      const commentChanged = input.firstComment !== undefined && input.firstComment !== post.firstComment;
+      const plannedChanged =
+        input.plannedAt !== undefined &&
+        (input.plannedAt === null ? null : new Date(input.plannedAt).getTime()) !==
+          (post.plannedAt?.getTime() ?? null);
       const mediaChanged =
         input.mediaAssetIds !== undefined &&
         canonical(input.mediaAssetIds) !== canonical(media.map((m) => m.assetId));
       // Conteúdo-base vale para todos: todos os destinos vivos precisam aceitar mudança.
-      if (captionChanged || mediaChanged) {
+      if (captionChanged || mediaChanged || commentChanged) {
         for (const t of targets)
           if (t.status !== 'CANCELED' && !EDITABLE.has(t.status)) blocked.set(t.id, locked(t));
       }
@@ -266,8 +295,9 @@ export class PostsService {
         );
       }
 
+      const targetsChanged = added.length + changed.length + removed.length > 0;
       const nothingChanged =
-        !captionChanged && !mediaChanged && added.length + changed.length + removed.length === 0;
+        !captionChanged && !mediaChanged && !commentChanged && !plannedChanged && !targetsChanged;
       if (nothingChanged) return;
 
       const now = new Date();
@@ -275,13 +305,29 @@ export class PostsService {
         where: { id: postId },
         data: {
           ...(captionChanged && { caption: input.caption }),
+          ...(commentChanged && { firstComment: input.firstComment }),
+          ...(plannedChanged && { plannedAt: input.plannedAt ? new Date(input.plannedAt) : null }),
           version: { increment: 1 },
           updatedBy: userId,
         },
       });
       // Regra 1.8 (AGE-04.3): a preparação da versão anterior deixa de valer; o dispatcher prepara
-      // de novo e o que já estava na rede é descartado depois do commit.
-      discards = await this.dispatch.takePrepared(tx, postId);
+      // de novo e o que já estava na rede é descartado depois do commit. O dia pretendido e o
+      // comentário não entram no que foi preparado (o comentário é lido no envio): mudar só eles
+      // leva a preparação para a versão nova, sem refazer nada na rede.
+      const preparationChanged =
+        captionChanged ||
+        mediaChanged ||
+        added.length + removed.length > 0 ||
+        changed.some(({ row, next }) => preparedDiffers(row, next));
+      if (preparationChanged) {
+        discards = await this.dispatch.takePrepared(tx, postId);
+      } else {
+        await tx.postTarget.updateMany({
+          where: { postId, locationId, preparedVersion: post.version },
+          data: { preparedVersion: post.version + 1 },
+        });
+      }
       if (mediaChanged) {
         await tx.postMedia.deleteMany({ where: { postId, locationId } });
         await this.writeMedia(tx, locationId, postId, input.mediaAssetIds!);
@@ -292,6 +338,7 @@ export class PostsService {
           data: {
             format: next.format,
             captionOverride: next.captionOverride,
+            firstCommentOverride: next.firstCommentOverride,
             options: next.options as Prisma.InputJsonValue,
           },
         });
@@ -312,8 +359,20 @@ export class PostsService {
         });
         if (scheduledAt) recheck.add(row.id);
       }
+      // Regra 3 da spec 03: busca sobre a legenda e os ajustes que valem depois desta edição.
+      if (captionChanged || targetsChanged) {
+        const overrides = await tx.postTarget.findMany({
+          where: { postId, locationId },
+          select: { captionOverride: true },
+        });
+        await tx.post.update({
+          where: { id: postId },
+          data: { searchText: searchTextOf(input.caption ?? post.caption, overrides) },
+        });
+      }
+
       // Regra 1.7: o que já saiu do rascunho e foi mexido passa de novo pelas regras da rede.
-      const contentChanged = captionChanged || mediaChanged;
+      const contentChanged = captionChanged || mediaChanged || commentChanged;
       const changedIds = new Set(changed.map(({ row }) => row.id));
       for (const t of live) {
         if (t.status !== 'DRAFT' && (contentChanged || changedIds.has(t.id))) recheck.add(t.id);
@@ -323,7 +382,11 @@ export class PostsService {
           where: { id: { in: [...recheck] }, locationId },
           select: CHECKED_SELECT,
         });
-        await this.assertValid(tx, locationId, postId, input.caption ?? post.caption, rows);
+        const base: PostBase = {
+          caption: input.caption ?? post.caption,
+          firstComment: input.firstComment !== undefined ? input.firstComment : post.firstComment,
+        };
+        await this.assertValid(tx, locationId, postId, base, rows);
       }
 
       await this.audit.record(
@@ -335,6 +398,8 @@ export class PostsService {
             version: post.version + 1,
             captionChanged,
             mediaChanged,
+            commentChanged,
+            plannedChanged,
             added: added.map(auditTarget),
             changed: changed.map(({ row }) => row.id),
             removed: removed.map((row) => row.id),
@@ -404,7 +469,7 @@ export class PostsService {
       if (!target) throw postNotFound();
       if (target.status !== 'FAILED') throw notRetryable();
       await this.assertAccountsActive(tx, locationId, [target.accountId]);
-      await this.assertValid(tx, locationId, postId, post.caption, [{ ...target, runAt: now }]);
+      await this.assertValid(tx, locationId, postId, post, [{ ...target, runAt: now }]);
 
       await tx.postTarget.updateMany({
         where: { id: targetId, locationId, status: 'FAILED' },
@@ -490,7 +555,7 @@ export class PostsService {
 
   /** AGE-11.1: o intervalo é de dias no fuso da sub-conta e filtra pelo horário do post. */
   async list(locationId: string, query: ListPostsQueryInput): Promise<Paginated<PostSummary>> {
-    const { from, to, status, accountIds, platform, page, pageSize } = query;
+    const { from, to, status, accountIds, platform, q, page, pageSize } = query;
     let scheduledAt: Prisma.DateTimeNullableFilter | undefined;
     if (from || to) {
       const location = await this.prisma.db.location.findFirstOrThrow({
@@ -507,6 +572,8 @@ export class PostsService {
       deletedAt: null,
       ...(scheduledAt && { scheduledAt }),
       ...(status && { status: { in: status } }),
+      // CMP-03.2: `contains` vira `LIKE '%termo%'` sem escapar curingas; `\` é o escape padrão do Postgres.
+      ...(q && { searchText: { contains: escapeLike(normalizeSearch(q)) } }),
       ...((accountIds || platform) && {
         targets: {
           some: { ...(accountIds && { accountId: { in: accountIds } }), ...(platform && { platform }) },
@@ -523,7 +590,8 @@ export class PostsService {
       }),
       this.prisma.db.post.count({ where }),
     ]);
-    return { items: rows.map(toPostSummary), page, pageSize, total };
+    const mediaUrl = this.env.MEDIA_PUBLIC_URL;
+    return { items: rows.map((row) => toPostSummary(row, mediaUrl)), page, pageSize, total };
   }
 
   /** AGE-11.2, AGE-11.3 */
@@ -533,14 +601,14 @@ export class PostsService {
       include: POST_DETAIL_INCLUDE,
     });
     if (!post) throw postNotFound();
-    return toPostDetail(post);
+    return toPostDetail(post, this.env.MEDIA_PUBLIC_URL);
   }
 
   /** Regra 2, passos 1 a 5 e 7, com o post e os destinos já travados. */
   private async scheduleLocked(
     tx: TenantTx,
     locationId: string,
-    post: { id: string; caption: string; scheduledAt: Date | null },
+    post: { id: string; scheduledAt: Date | null } & PostBase,
     targets: LockedRow[],
     input: ScheduleInputData,
     now: Date,
@@ -562,7 +630,7 @@ export class PostsService {
       tx,
       locationId,
       post.id,
-      post.caption,
+      post,
       affected.map((t) => ({ ...t, runAt: at })),
     );
 
@@ -571,6 +639,8 @@ export class PostsService {
       where: { id: { in: targetIds }, locationId, status: { in: SCHEDULABLE } },
       data: { status: 'SCHEDULED', runAt: at, holdReason: null, autoRetries: 0, statusChangedAt: now },
     });
+    // CMP-08.1: o dia pretendido acompanha o horário agendado.
+    await tx.post.update({ where: { id: post.id }, data: { plannedAt: at } });
     if (audited) {
       await this.audit.record(
         {
@@ -615,7 +685,7 @@ export class PostsService {
     tx: TenantTx,
     locationId: string,
     postId: string,
-    caption: string,
+    base: PostBase,
     targets: CheckedTarget[],
   ): Promise<void> {
     const media: MediaForValidation[] = (
@@ -630,16 +700,38 @@ export class PostsService {
       })
     ).map(({ asset }) => ({ ...asset, sizeBytes: Number(asset.sizeBytes) }));
 
+    const commentOf = (t: CheckedTarget) =>
+      effectiveComment(t.platform, t.firstCommentOverride, base.firstComment);
+    // Permissão de comentar pelos escopos do grant de cada conta (CMP-11.5, decisão do dono).
+    const commenting = targets.filter((t) => commentOf(t) !== '');
+    const grants = new Map(
+      (commenting.length === 0
+        ? []
+        : await tx.socialAccount.findMany({
+            where: { id: { in: commenting.map((t) => t.accountId) }, locationId },
+            select: { id: true, authProvider: true, grant: { select: { scopes: true } } },
+          })
+      ).map((a) => [a.id, a]),
+    );
+
     const problems: TargetIssues[] = [];
     for (const t of targets) {
       const format = t.format as Parameters<typeof validateTarget>[0]['format'];
       const issues = validateTarget({
         platform: t.platform,
         format,
-        caption: t.captionOverride ?? caption,
+        caption: t.captionOverride ?? base.caption,
         media,
         options: t.options,
       });
+      const comment = commentOf(t);
+      if (comment !== '') {
+        issues.push(...validateComment(t.platform, comment));
+        const account = grants.get(t.accountId);
+        if (!account?.grant || !hasCommentScopes(account.authProvider, t.platform, account.grant.scopes)) {
+          issues.push(commentPermissionIssue(t.platform));
+        }
+      }
       const limit = POST_RULES[t.platform][format]?.dailyLimit;
       if (limit !== undefined && t.runAt) {
         const used = await tx.postTarget.count({
@@ -732,6 +824,7 @@ const LOCKED_SELECT = {
   holdReason: true,
   format: true,
   captionOverride: true,
+  firstCommentOverride: true,
   options: true,
 } as const satisfies Prisma.PostTargetSelect;
 
@@ -741,9 +834,22 @@ const CHECKED_SELECT = {
   platform: true,
   format: true,
   captionOverride: true,
+  firstCommentOverride: true,
   options: true,
   runAt: true,
 } as const satisfies Prisma.PostTargetSelect;
+
+/** `%`, `_` e `\` do termo valem como texto no `LIKE` (CMP-03.2). */
+export const escapeLike = (term: string) => term.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/**
+ * Regra 1.3 da spec 03: legenda-base e ajustes de todos os destinos (cancelados também, para o
+ * resultado não depender do histórico), sem acento nem maiúsculas.
+ */
+function searchTextOf(caption: string, targets: { captionOverride: string | null }[]): string {
+  const overrides = targets.map((t) => t.captionOverride).filter((c): c is string => !!c);
+  return normalizeSearch([caption, ...overrides].join('\n'));
+}
 
 /** Regra 2.2: truncado ao minuto; `now: true` é o instante do pedido (AGE-03.4). */
 function resolveAt(input: ScheduleInputData, now: Date): Date {
@@ -767,12 +873,17 @@ function canPublish(): boolean {
   return !!agencyRole && can({ agencyRole, locationRole }, 'POSTS_PUBLISH');
 }
 
-function differs(row: LockedRow, next: ResolvedTarget): boolean {
+/** O que a preparação na rede usa (formato, legenda e opções); o comentário fica de fora. */
+function preparedDiffers(row: LockedRow, next: ResolvedTarget): boolean {
   return (
     row.format !== next.format ||
     row.captionOverride !== next.captionOverride ||
     canonical(row.options) !== canonical(next.options)
   );
+}
+
+function differs(row: LockedRow, next: ResolvedTarget): boolean {
+  return preparedDiffers(row, next) || row.firstCommentOverride !== next.firstCommentOverride;
 }
 
 function targetData(
@@ -789,6 +900,7 @@ function targetData(
     platform: target.platform,
     format: target.format,
     captionOverride: target.captionOverride,
+    firstCommentOverride: target.firstCommentOverride,
     options: target.options as Prisma.InputJsonValue,
     status,
     runAt,

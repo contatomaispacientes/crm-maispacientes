@@ -93,7 +93,7 @@ export interface CommentTarget {
   targetId: string;
   /** Id do post na rede (`post_targets.external_id`). */
   postExternalId: string;
-  /** Texto efetivo: `firstCommentOverride ?? firstComment`. */
+  /** Texto efetivo, de `effectiveComment` do shared (o mesmo que a validação conferiu). */
   text: string;
 }
 

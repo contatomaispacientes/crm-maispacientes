@@ -1,4 +1,4 @@
-import type { PostDetail, PostSummary } from '@crmsociais/shared';
+import type { PostDetail, PostSummary, PostThumbnail } from '@crmsociais/shared';
 import type { Prisma } from '../../generated/prisma/client';
 
 const TARGET_ORDER = [
@@ -6,15 +6,31 @@ const TARGET_ORDER = [
   { id: 'asc' },
 ] satisfies Prisma.PostTargetOrderByWithRelationInput[];
 
+const FIRST_MEDIA = {
+  orderBy: { position: 'asc' },
+  take: 1,
+  select: { assetId: true, asset: { select: { kind: true, storageKey: true } } },
+} satisfies Prisma.Post$mediaArgs;
+
 export const POST_DETAIL_INCLUDE = {
   creator: { select: { id: true, name: true } },
-  media: { orderBy: { position: 'asc' }, select: { assetId: true } },
-  targets: { orderBy: TARGET_ORDER, include: { account: { select: { name: true } } } },
+  media: {
+    orderBy: { position: 'asc' },
+    select: { assetId: true, asset: { select: { kind: true, storageKey: true } } },
+  },
+  targets: {
+    orderBy: TARGET_ORDER,
+    include: {
+      account: { select: { name: true } },
+      comment: { select: { status: true, permalink: true, failureMessage: true } },
+    },
+  },
 } satisfies Prisma.PostInclude;
 
 export const POST_SUMMARY_INCLUDE = {
   creator: { select: { id: true, name: true } },
-  media: { orderBy: { position: 'asc' }, take: 1, select: { assetId: true } },
+  media: FIRST_MEDIA,
+  _count: { select: { media: true } },
   targets: {
     orderBy: TARGET_ORDER,
     select: { id: true, accountId: true, platform: true, status: true },
@@ -23,21 +39,35 @@ export const POST_SUMMARY_INCLUDE = {
 
 type PostWithDetail = Prisma.PostGetPayload<{ include: typeof POST_DETAIL_INCLUDE }>;
 type PostWithSummary = Prisma.PostGetPayload<{ include: typeof POST_SUMMARY_INCLUDE }>;
+type MediaRow = { asset: { kind: string; storageKey: string } };
 
 const CAPTION_PREVIEW = 140;
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 
+/** Prévia da legenda em pontos de código (não corta emoji ao meio). */
+export const captionPreview = (caption: string) => [...caption].slice(0, CAPTION_PREVIEW).join('');
+
+/** Miniatura pela URL pública da mídia (CMP-01.5); documento não tem miniatura. */
+export function thumbnailOf(media: MediaRow | undefined, mediaPublicUrl: string): PostThumbnail | null {
+  if (!media || (media.asset.kind !== 'IMAGE' && media.asset.kind !== 'VIDEO')) return null;
+  return { url: `${mediaPublicUrl.replace(/\/+$/, '')}/${media.asset.storageKey}`, kind: media.asset.kind };
+}
+
 /** AGE-11.2: cada destino com conta, formato, status, horário, motivo, link e tentativas. */
-export function toPostDetail(post: PostWithDetail): PostDetail {
+export function toPostDetail(post: PostWithDetail, mediaPublicUrl: string): PostDetail {
   return {
     id: post.id,
     status: post.status,
     scheduledAt: iso(post.scheduledAt),
+    plannedAt: iso(post.plannedAt),
     thumbnailAssetId: post.media[0]?.assetId ?? null,
+    thumbnail: thumbnailOf(post.media[0], mediaPublicUrl),
+    mediaCount: post.media.length,
     createdBy: post.creator,
     updatedAt: post.updatedAt.toISOString(),
     version: post.version,
     caption: post.caption,
+    firstComment: post.firstComment,
     mediaAssetIds: post.media.map((media) => media.assetId),
     targets: post.targets.map((target) => ({
       id: target.id,
@@ -46,6 +76,7 @@ export function toPostDetail(post: PostWithDetail): PostDetail {
       accountName: target.account.name,
       format: target.format,
       captionOverride: target.captionOverride,
+      firstCommentOverride: target.firstCommentOverride,
       options: target.options as Record<string, unknown>,
       status: target.status,
       runAt: iso(target.runAt),
@@ -55,18 +86,22 @@ export function toPostDetail(post: PostWithDetail): PostDetail {
       attempts: target.attempt,
       publishedAt: iso(target.publishedAt),
       permalink: target.permalink,
+      comment: target.comment,
     })),
   };
 }
 
-/** AGE-11.1 */
-export function toPostSummary(post: PostWithSummary): PostSummary {
+/** AGE-11.1, CMP-01.5 */
+export function toPostSummary(post: PostWithSummary, mediaPublicUrl: string): PostSummary {
   return {
     id: post.id,
     status: post.status,
     scheduledAt: iso(post.scheduledAt),
-    captionPreview: [...post.caption].slice(0, CAPTION_PREVIEW).join(''),
+    plannedAt: iso(post.plannedAt),
+    captionPreview: captionPreview(post.caption),
     thumbnailAssetId: post.media[0]?.assetId ?? null,
+    thumbnail: thumbnailOf(post.media[0], mediaPublicUrl),
+    mediaCount: post._count.media,
     targets: post.targets,
     createdBy: post.creator,
     updatedAt: post.updatedAt.toISOString(),

@@ -33,6 +33,7 @@ const active: SocialAccountDto = {
   connectedBy: { kind: 'user', name: 'Ana Souza' },
   validity: { kind: 'auto' },
   needsAttention: false,
+  canComment: true,
 };
 const disconnected: SocialAccountDto = {
   ...active,

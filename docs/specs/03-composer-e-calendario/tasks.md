@@ -24,7 +24,7 @@
 
 ## Serviço e API
 
-- [ ] 4. Estender criar, editar, listar e detalhar posts com o dia pretendido, a busca e o comentário
+- [x] 4. Estender criar, editar, listar e detalhar posts com o dia pretendido, a busca e o comentário
   - `shared`: `plannedAt`, `firstComment` e `firstCommentOverride` nos corpos; `q` no `ListPostsQuery`; campos novos de `PostSummary`, `PostDetail` e `PostTargetView` (vindos da tarefa 1).
   - `posts.service`: `plannedAt` (sem validação de horário; ao agendar, `planned_at = at`), `firstComment` e `firstCommentOverride` com o bloqueio da Regra 1.6 da spec 02 estendido, `search_text` recalculado na mesma transação, validação do comentário e da permissão (`COMMENT_SCOPES` ⊆ escopos do grant → senão issue `COMMENT_PERMISSION_MISSING` no 422); `GET /posts` com `q` (escapando `%`, `_` e `\`) e `accountIds`; `PostSummary`/`PostDetail` com `plannedAt`, `thumbnail`, `mediaCount`, `firstComment` e `comment` por destino. Spec 01: `HealthService` grava os escopos lidos em `social_grants.scopes`; `SocialAccountDto.canComment`.
   - Testes: rascunho com `plannedAt` no passado aceito; agendar grava `planned_at`; comentário acima do limite → `COMMENT_TOO_LONG` só ao agendar (rascunho aceita); conta sem `instagram_manage_comments` ou `pages_manage_engagement` → `COMMENT_PERMISSION_MISSING` naquele destino e nada agendado; comentário ignorado em TikTok e YouTube; mudar comentário de destino publicado → `POST_LOCKED`; busca sem acento e sem maiúsculas, com `%` e `_` literais; filtro por várias contas; `thumbnail` e `mediaCount`; verificação diária grava escopos e `canComment` muda; casos de isolamento (busca e filtros não trazem posts de B).

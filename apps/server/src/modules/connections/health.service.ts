@@ -99,7 +99,8 @@ export class ConnectionHealthService {
     await this.prisma.tenantTransaction(async (tx) => {
       await tx.socialGrant.updateMany({
         where: { id: grant.id },
-        data: { reauthAt: snapshot.reauthAt },
+        // Os escopos lidos alimentam `canComment` e a validação do comentário (CMP-11.5).
+        data: { reauthAt: snapshot.reauthAt, scopes: snapshot.scopes },
       });
       await tx.socialAccount.updateMany({
         where: { id: account.id, status: 'ACTIVE' },

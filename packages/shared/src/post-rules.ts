@@ -464,6 +464,20 @@ export const COMMENT_RULES: Readonly<Partial<Record<SocialPlatform, CommentRule>
   FACEBOOK: { max: 8000, count: 'codepoints' },
 });
 
+/**
+ * Texto do primeiro comentário que um destino publica: o do destino ou o comentário-base, sem
+ * espaços nas pontas. Vazio quando não há comentário ou a rede não aceita (CMP-11.1). A validação
+ * e o envio usam esta mesma função, para que o validado seja o enviado.
+ */
+export function effectiveComment(
+  platform: SocialPlatform,
+  override: string | null,
+  base: string | null,
+): string {
+  if (!COMMENT_RULES[platform]) return '';
+  return (override ?? base ?? '').trim();
+}
+
 /** Valida o primeiro comentário efetivo de um destino (CMP-11.2). Vazio ou rede sem comentário: nada. */
 export function validateComment(platform: SocialPlatform, text: string): PostIssue[] {
   const rule = COMMENT_RULES[platform];

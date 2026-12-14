@@ -3,6 +3,7 @@ import {
   REAUTH_REASON_LABELS,
   type SocialAccountDto,
   daysLeft,
+  hasCommentScopes,
 } from '@crmsociais/shared';
 import type { Prisma } from '../../generated/prisma/client';
 
@@ -20,7 +21,7 @@ export const ACCOUNT_DTO_SELECT = {
   connectedAt: true,
   connectedViaInviteId: true,
   connectedBy: { select: { name: true } },
-  grant: { select: { reauthAt: true } },
+  grant: { select: { reauthAt: true, scopes: true } },
 } satisfies Prisma.SocialAccountSelect;
 
 type AccountRow = Prisma.SocialAccountGetPayload<{ select: typeof ACCOUNT_DTO_SELECT }>;
@@ -56,5 +57,7 @@ export function toAccountDto(row: AccountRow, mediaPublicUrl: string, now = new 
     needsAttention:
       row.status === 'NEEDS_REAUTH' ||
       (row.status === 'ACTIVE' && validity?.kind === 'days' && validity.days <= EXPIRY_WARNING_DAYS),
+    // Escopos do grant, atualizados pela verificação diária (CMP-11.5).
+    canComment: !!row.grant && hasCommentScopes(row.authProvider, row.platform, row.grant.scopes),
   };
 }

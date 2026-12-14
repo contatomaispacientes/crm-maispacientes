@@ -8,7 +8,13 @@ import {
   weekStart,
   zonedParts,
 } from './date.js';
-import { COMMENT_RULES, POST_RULES_VERSION, suggestFormat, validateComment } from './post-rules.js';
+import {
+  COMMENT_RULES,
+  effectiveComment,
+  POST_RULES_VERSION,
+  suggestFormat,
+  validateComment,
+} from './post-rules.js';
 import {
   BULK_FAILURE_CODES,
   BULK_FAILURE_MESSAGES,
@@ -306,5 +312,22 @@ describe('[CMP-10.2] [CMP-10.5] ações em massa', () => {
 
   it('[CMP-NF4] posts_bulk: 10 ações por minuto por usuário e sub-conta', () => {
     expect(RATE_LIMITS.posts_bulk).toEqual({ limit: 10, ttlMs: 60_000, key: 'user+location' });
+  });
+});
+
+describe('effectiveComment', () => {
+  it('[CMP-11.1] o do destino vence o comentário-base; TikTok e YouTube não comentam', () => {
+    expect(effectiveComment('INSTAGRAM', 'próprio', 'base')).toBe('próprio');
+    expect(effectiveComment('FACEBOOK', null, 'base')).toBe('base');
+    expect(effectiveComment('FACEBOOK', null, null)).toBe('');
+    expect(effectiveComment('TIKTOK', 'próprio', 'base')).toBe('');
+    expect(effectiveComment('YOUTUBE', null, 'base')).toBe('');
+  });
+
+  it('[CMP-11.2] sem espaços nas pontas: o validado é o enviado; só espaços conta como sem comentário', () => {
+    expect(effectiveComment('INSTAGRAM', null, '  #saude \n')).toBe('#saude');
+    expect(effectiveComment('INSTAGRAM', '   ', 'base')).toBe('');
+    const atLimit = `  ${'a'.repeat(2200)}  `;
+    expect(validateComment('INSTAGRAM', effectiveComment('INSTAGRAM', null, atLimit))).toEqual([]);
   });
 });

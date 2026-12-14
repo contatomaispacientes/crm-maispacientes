@@ -69,8 +69,18 @@ describe('[AGE-NF7] schemas de posts são estritos', () => {
     const parsed = CreatePostBody.parse({ targets: [target()] });
     expect(parsed).toEqual({
       caption: '',
+      firstComment: null,
+      plannedAt: null,
       mediaAssetIds: [],
-      targets: [{ accountId: ACCOUNT, format: 'PHOTO', captionOverride: null, options: {} }],
+      targets: [
+        {
+          accountId: ACCOUNT,
+          format: 'PHOTO',
+          captionOverride: null,
+          firstCommentOverride: null,
+          options: {},
+        },
+      ],
     });
   });
 });

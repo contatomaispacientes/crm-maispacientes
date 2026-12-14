@@ -185,6 +185,8 @@ export interface SocialAccountDto {
   connectedBy: { kind: 'user'; name: string } | { kind: 'invite' };
   validity: { kind: 'auto' } | { kind: 'days'; days: number; expiresAt: string } | null;
   needsAttention: boolean;
+  /** O grant tem a permissão de comentar da rede (CMP-11.5); sempre falso no TikTok e no YouTube. */
+  canComment: boolean;
 }
 
 /** Estado das integrações da sub-conta (CON-12.1). */

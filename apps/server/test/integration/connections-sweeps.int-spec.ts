@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { SocialAuthProvider, SocialPlatform } from '@crmsociais/shared';
+import { REQUIRED_SCOPES, type SocialAuthProvider, type SocialPlatform } from '@crmsociais/shared';
 import { getQueueToken } from '@nestjs/bullmq';
 import type { INestApplicationContext } from '@nestjs/common';
 import type { Job, Queue } from 'bullmq';
@@ -19,6 +19,7 @@ import type { FakeSocialProvider } from '../../src/integrations/social/fake.prov
 import { SocialProviderRegistry } from '../../src/integrations/social/provider-registry';
 import { ProviderAuthError, ProviderTemporaryError } from '../../src/integrations/social/social-provider';
 import { StorageAdapter } from '../../src/integrations/storage/storage.adapter';
+import { ACCOUNT_DTO_SELECT, toAccountDto } from '../../src/modules/connections/account-dto';
 import { sealCandidates } from '../../src/modules/connections/pending-candidates';
 import { SOCIAL_AUTH_QUEUE, type SocialAuthJob } from '../../src/modules/connections/social-auth-queue';
 import { SocialAuthProcessor } from '../../src/modules/connections/social-auth.processor';
@@ -377,6 +378,29 @@ describe('jobs no worker', () => {
       );
       const call = fake('META_FACEBOOK').calls.find((c) => c.method === 'checkAccount')!;
       expect(call.input).toMatchObject({ platform: 'FACEBOOK', externalId: 'fake-facebook' });
+    });
+
+    it('[CMP-11.5] grava os escopos lidos: com a permissão de comentar, canComment passa a valer', async () => {
+      const grant = await seedGrant('META_FACEBOOK');
+      const page = await seedAccount(grant, 'FACEBOOK', { externalId: 'fake-facebook' });
+      const dto = async () =>
+        toAccountDto(
+          await db.socialAccount.findUniqueOrThrow({ where: { id: page.id }, select: ACCOUNT_DTO_SELECT }),
+          'https://media.exemplo.test',
+        );
+      expect((await dto()).canComment).toBe(false);
+
+      const granted = [...REQUIRED_SCOPES.META_FACEBOOK, 'pages_manage_engagement'];
+      fake('META_FACEBOOK').grant.scopes = granted;
+      await run('account-health', { accountId: page.id });
+
+      expect((await db.socialGrant.findUniqueOrThrow({ where: { id: grant.id } })).scopes).toEqual(granted);
+      expect(await dto()).toMatchObject({ status: 'ACTIVE', canComment: true });
+
+      // Permissão de comentar retirada: a conta continua ACTIVE (não é obrigatória), só sem comentar.
+      fake('META_FACEBOOK').grant.scopes = [...REQUIRED_SCOPES.META_FACEBOOK];
+      await run('account-health', { accountId: page.id });
+      expect(await dto()).toMatchObject({ status: 'ACTIVE', canComment: false });
     });
 
     it('[CON-05.3] escopo removido → NEEDS_REAUTH com PERMISSION_REMOVED e aviso', async () => {

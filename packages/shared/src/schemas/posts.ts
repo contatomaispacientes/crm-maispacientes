@@ -9,6 +9,7 @@ import {
   type PostFailureReason,
   type PostFormat,
   type PostHoldReason,
+  type PostCommentStatus,
   type PostIssue,
   type PostStatus,
   type PostTargetStatus,
@@ -61,11 +62,27 @@ export const POST_OPTIONS_SCHEMAS = {
   YOUTUBE: YouTubeOptions,
 } as const satisfies Record<SocialPlatform, z.ZodType>;
 
+/** Termo de busca na legenda (CMP-03.2): de 3 a 100 caracteres, sem byte nulo. */
+export const SearchTerm = z
+  .string()
+  .trim()
+  .min(3)
+  .max(100)
+  .refine((value) => !value.includes('\u0000'), { error: 'Contém um caractere inválido' });
+
+/** Primeiro comentário: o teto do banco; o limite de cada rede é da validação (CMP-11.2). */
+export const FirstComment = z
+  .string()
+  .max(8_000)
+  .refine((value) => !value.includes('\u0000'), { error: 'Contém um caractere inválido' });
+
 export const TargetInput = z.strictObject({
   accountId: UuidSchema,
   format: PostFormatEnum,
   captionOverride: Caption.nullable().default(null),
   options: z.union([FacebookOptions, TikTokOptions, YouTubeOptions, InstagramOptions]).default({}),
+  /** Comentário próprio do destino; `null` usa o comentário-base (CMP-11.1). */
+  firstCommentOverride: FirstComment.nullable().default(null),
 });
 export type TargetInputData = z.infer<typeof TargetInput>;
 
@@ -91,8 +108,13 @@ const MediaAssetIds = z.array(UuidSchema).max(10);
 // Conta repetida não é recusada aqui: o service responde `DUPLICATE_TARGET` (AGE-01.2).
 const Targets = z.array(TargetInput).min(1).max(25);
 
+/** Dia e hora pretendidos do rascunho, sem a validação de horário (CMP-08.1, CMP-08.2). */
+const PlannedAt = z.iso.datetime({ offset: true }).nullable();
+
 export const CreatePostBody = z.strictObject({
   caption: Caption.default(''),
+  firstComment: FirstComment.nullable().default(null),
+  plannedAt: PlannedAt.default(null),
   mediaAssetIds: MediaAssetIds.default([]),
   targets: Targets,
   schedule: ScheduleInput.optional(),
@@ -102,6 +124,8 @@ export type CreatePostInput = z.infer<typeof CreatePostBody>;
 export const UpdatePostBody = z.strictObject({
   version: z.number().int().positive(),
   caption: Caption.optional(),
+  firstComment: FirstComment.nullable().optional(),
+  plannedAt: PlannedAt.optional(),
   mediaAssetIds: MediaAssetIds.optional(),
   /** Lista completa: entra, sai, muda. */
   targets: Targets.optional(),
@@ -142,6 +166,8 @@ export const ListPostsQuery = z
     status: statusList.optional(),
     accountIds: accountIdList.optional(),
     platform: SocialPlatformEnum.optional(),
+    /** Busca na legenda e nos ajustes, sem acento nem maiúsculas (CMP-03.2). */
+    q: SearchTerm.optional(),
     ...paginationShape,
     pageSize: z.coerce.number().int().min(1).max(100).default(50),
   })
@@ -172,15 +198,28 @@ export interface PostTargetView {
   attempts: number;
   publishedAt: string | null;
   permalink: string | null;
+  firstCommentOverride: string | null;
+  /** Primeiro comentário depois da publicação (CMP-11.4, CMP-11.6); `null` sem comentário. */
+  comment: { status: PostCommentStatus; permalink: string | null; failureMessage: string | null } | null;
+}
+
+/** Primeira mídia do post, para a miniatura da Lista e do calendário (CMP-01.5). */
+export interface PostThumbnail {
+  url: string;
+  kind: 'IMAGE' | 'VIDEO';
 }
 
 export interface PostSummary {
   id: string;
   status: PostStatus;
   scheduledAt: string | null;
+  /** Dia pretendido do rascunho (CMP-08.1). */
+  plannedAt: string | null;
   /** Primeiros 140 caracteres da legenda. */
   captionPreview: string;
   thumbnailAssetId: string | null;
+  thumbnail: PostThumbnail | null;
+  mediaCount: number;
   targets: Pick<PostTargetView, 'id' | 'accountId' | 'platform' | 'status'>[];
   createdBy: { id: string; name: string };
   updatedAt: string;
@@ -189,6 +228,7 @@ export interface PostSummary {
 export interface PostDetail extends Omit<PostSummary, 'targets' | 'captionPreview'> {
   version: number;
   caption: string;
+  firstComment: string | null;
   mediaAssetIds: string[];
   targets: PostTargetView[];
 }
@@ -203,20 +243,6 @@ export interface PostValidationTargetIssues {
 // ---------------------------------------------------------------------------------------------
 // Composer e calendário (design da spec 03)
 // ---------------------------------------------------------------------------------------------
-
-/** Termo de busca na legenda (CMP-03.2): de 3 a 100 caracteres, sem byte nulo. */
-export const SearchTerm = z
-  .string()
-  .trim()
-  .min(3)
-  .max(100)
-  .refine((value) => !value.includes('\u0000'), { error: 'Contém um caractere inválido' });
-
-/** Primeiro comentário: o teto do banco; o limite de cada rede é da validação (CMP-11.2). */
-export const FirstComment = z
-  .string()
-  .max(8_000)
-  .refine((value) => !value.includes('\u0000'), { error: 'Contém um caractere inválido' });
 
 /** Intervalo máximo do calendário, em dias (6 semanas da visão Mês). */
 export const CALENDAR_MAX_DAYS = 42;
@@ -252,7 +278,7 @@ export interface CalendarItem {
   isPlanned: boolean;
   /** Primeiros 140 caracteres da legenda. */
   captionPreview: string;
-  thumbnail: { url: string; kind: 'IMAGE' | 'VIDEO' } | null;
+  thumbnail: PostThumbnail | null;
   mediaCount: number;
   targets: Array<
     Pick<PostTargetView, 'id' | 'accountId' | 'platform' | 'status' | 'holdReason' | 'failureReason'>
