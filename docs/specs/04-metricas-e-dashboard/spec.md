@@ -213,7 +213,7 @@ export class InsightsTargetGoneError extends Error {}   // 100 com subcódigo 33
 
 | Fila | Job | jobId | Quem enfileira | Retry |
 | --- | --- | --- | --- | --- |
-| `metrics` | `collect-post` `{ agencyId, locationId, targetId, stage }` | `post-metrics-<targetId>-<stage>-<failures>` | `metrics-sweep` | nenhum no BullMQ (no banco, MET-01.4) |
+| `metrics` | `collect-post` `{ agencyId, locationId, targetId, stage }` | `post-metrics-<targetId>-<stage>-<next_attempt_at em ms, ou 0>` | `metrics-sweep` | nenhum no BullMQ (no banco, MET-01.4) |
 | `metrics` | `collect-account` `{ agencyId, locationId, accountId }` | `account-metrics-<accountId>-<YYYYMMDDHH UTC>` | `metrics-sweep` | idem |
 
 - Fila com concorrência `METRICS_CONCURRENCY` (padrão 4) e limitador `METRICS_QUEUE_RATE` (padrão 120 jobs/min); jobs concluídos ficam 24 h para deduplicar.
@@ -282,7 +282,7 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
   - Fila `metrics`, processors `collect-post` e `collect-account`, `MetricsCollectService` (4.5), usando o adapter falso nos testes.
   - _Requisitos: MET-01.1–01.8, MET-02.1–02.3, MET-NF3_
 
-- [ ] 5. **Sweep no scheduler**
+- [x] 5. **Sweep no scheduler**
   - `modules/scheduling/metrics-sweep.ts` com `crm_system`, marco devido, lotes, jobIds de 4.5, desligamento limpo.
   - _Requisitos: MET-01.1, MET-01.3, MET-01.5, MET-02.1_
 
@@ -320,3 +320,4 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
 | --- | --- |
 | 14/12/2026 | Versão inicial em modo entrega (junta as specs 04 e 05 do roadmap). `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
 | 14/12/2026 | Tarefa 3: respostas de teste em `test/fixtures/social/{instagram,facebook}/insights-*.json` (junto das demais da rede, em vez de `meta-insights/`); `accountMetrics` espera fronteiras de dia da Meta (`lastCompleteMetaDays`); métrica diária da conta recusada devolve `days: []` e mantém os seguidores. |
+| 14/12/2026 | Tarefa 5: o `jobId` de `collect-post` usa `next_attempt_at` (em ms, `0` sem espera) no lugar de `failures`, que o `crm_system` não lê; cada falha muda o horário e libera um novo job. A varredura roda no ciclo do scheduler com marca de 5 min no Redis (`scheduler:metrics-sweep:<bucket>`); constantes, payloads e `jobId`s em `modules/metrics/metrics-queue.ts`. |
