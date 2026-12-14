@@ -296,7 +296,7 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
 
 ### Onda 3
 
-- [ ] 8. **Ponta a ponta e fechamento**
+- [x] 8. **Ponta a ponta e fechamento** (enxuta: Playwright e seed depois)
   - Teste de integração: publicar com o publisher falso → sweep → coleta com o insights falso → dashboard com os valores (e MET-NF2 com 1.000 destinos); seed com métricas de exemplo; Playwright abrindo Estatísticas; revisão `/spec-revisar` (rastreabilidade MET → teste); status desta spec e do README.
   - _Requisitos: MET-NF2, MET-07.1, MET-01.1, MET-03.1_
 
@@ -322,3 +322,4 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
 | 14/12/2026 | Tarefa 3: respostas de teste em `test/fixtures/social/{instagram,facebook}/insights-*.json` (junto das demais da rede, em vez de `meta-insights/`); `accountMetrics` espera fronteiras de dia da Meta (`lastCompleteMetaDays`); métrica diária da conta recusada devolve `days: []` e mantém os seguidores. |
 | 14/12/2026 | Tarefa 7: a série diária vira dois gráficos de uma escala cada, em vez de um `ComposedChart` de dois eixos (barras e linha têm escalas sem relação; dois eixos confundem a leitura), mais a tabela recolhível dos dias. Filtros na URL também levam `ordem`, `dir` e `pagina` da tabela. |
 | 14/12/2026 | Tarefa 5: o `jobId` de `collect-post` usa `next_attempt_at` (em ms, `0` sem espera) no lugar de `failures`, que o `crm_system` não lê; cada falha muda o horário e libera um novo job. A varredura roda no ciclo do scheduler com marca de 5 min no Redis (`scheduler:metrics-sweep:<bucket>`); constantes, payloads e `jobId`s em `modules/metrics/metrics-queue.ts`. |
+| 14/12/2026 | Tarefa 8 (enxuta): `test/integration/metrics-e2e.int-spec.ts` com api, worker e scheduler juntos: publicação de IG e FB pelo motor (publisher falso), sweep nos marcos 1h/24h/7d, coleta com o insights falso, coleta diária da conta na série e no KPI de seguidores, falha temporária seguida de sucesso, KPI = soma da tabela = total, e uma segunda sub-conta que não aparece. Ficam para depois: Playwright abrindo Estatísticas, seed de demonstração com métricas, a medição de MET-NF2 com 1.000 destinos e a revisão `/spec-revisar`. Nenhum bug encontrado entre coleta, sweep e API. |
