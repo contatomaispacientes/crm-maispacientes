@@ -13,6 +13,7 @@ import { useSession } from '@/lib/auth';
 import { useCan } from '@/lib/permissions';
 import { postsApi, postsKeys, type PostsFilters } from '../posts-api';
 import { periodTitle, timezoneLabel } from './calendar-format';
+import { BulkListView } from './bulk-list';
 import { CalendarToolbar } from './calendar-toolbar';
 import {
   calendarPeriod,
@@ -127,7 +128,18 @@ export function CalendarPage() {
         >
           {(data) => (
             <>
-              <ListView posts={data.items} timeZone={timeZone} accounts={accountsById} />
+              {state.view === 'lista' && can('POSTS_PUBLISH') ? (
+                <BulkListView
+                  locationId={locationId}
+                  posts={data.items}
+                  total={data.total}
+                  filters={filters}
+                  timeZone={timeZone}
+                  accounts={accountsById}
+                />
+              ) : (
+                <ListView posts={data.items} timeZone={timeZone} accounts={accountsById} />
+              )}
               <Pagination
                 page={data.page}
                 pageSize={data.pageSize}

@@ -92,7 +92,7 @@
   - Testes de componente: soltar em outro dia do Mês mantém 09:30 local; soltar na grade às 16:45; soltar no passado volta sem chamar a API; `POST_LOCKED` e `POST_VALIDATION_FAILED` voltam o card e mostram o motivo; "Desfazer" chama `schedule` com o horário anterior; EDITOR, VIEWER, rascunho e publicado não arrastam; arrastar pelo teclado (espaço, setas, espaço) com anúncio; "Mover para…" reagenda sem mouse.
   - _Requisitos: CMP-09.1, CMP-09.2, CMP-09.3, CMP-09.4, CMP-09.5, CMP-09.6, CMP-09.7, CMP-NF2_
 
-- [ ] 17. Implementar a seleção e as ações em massa na Lista
+- [x] 17. Implementar a seleção e as ações em massa na Lista
   - Caixa por linha, "Selecionar página", "Selecionar todos os N" (`ids`; com `total > 500`, desabilitado com a explicação); barra com "Adiar" (quantidade, unidade e direção), "Cancelar" e "Apagar", com confirmação da quantidade; progresso indeterminado; diálogo "X de Y atualizados" com a tabela dos que falharam e o motivo; só MANAGER.
   - Testes de componente: seleção por linha, por página e por filtro com a contagem; mais de 500 desabilita com a mensagem de `BULK_TOO_LARGE`; adiar monta o corpo certo (para trás vira `amount` negativo); confirmação mostra a quantidade; resultado parcial lista código e mensagem; EDITOR e VIEWER sem caixas nem barra; `axe` sem violações.
   - _Requisitos: CMP-10.1, CMP-10.2, CMP-10.3, CMP-10.4, CMP-10.5, CMP-10.7_

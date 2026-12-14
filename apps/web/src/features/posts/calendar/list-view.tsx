@@ -17,6 +17,13 @@ export const LIST_TABLE_QUERY = '(min-width: 768px)';
 
 type AccountNames = ReadonlyMap<string, Pick<SocialAccountDto, 'name'>>;
 
+/** Seleção por linha das ações em massa (CMP-10.1); sem ela, a Lista não mostra caixas. */
+export interface ListSelection {
+  has: (id: string) => boolean;
+  toggle: (id: string, selected: boolean) => void;
+  disabled?: boolean;
+}
+
 /**
  * Visão Lista (CMP-01.5): trecho da legenda, miniatura com "+N", status, horário no fuso da
  * sub-conta e contas de destino, na ordem que a API devolve (por horário). Tabela no desktop e
@@ -26,10 +33,12 @@ export function ListView({
   posts,
   timeZone,
   accounts,
+  selection,
 }: {
   posts: PostSummary[];
   timeZone: string;
   accounts: AccountNames;
+  selection?: ListSelection;
 }) {
   const wide = useMediaQuery(LIST_TABLE_QUERY);
 
@@ -38,6 +47,7 @@ export function ListView({
       <ul aria-label="Posts" className="divide-y">
         {posts.map((post) => (
           <li key={post.id} className="flex gap-3 px-3 py-3">
+            {selection && <SelectBox post={post} selection={selection} className="mt-4" />}
             <Thumbnail post={post} />
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -57,6 +67,11 @@ export function ListView({
     <Table aria-label="Posts">
       <THead>
         <tr>
+          {selection && (
+            <Th className="w-10">
+              <span className="sr-only">Seleção</span>
+            </Th>
+          )}
           <Th>Horário</Th>
           <Th>Post</Th>
           <Th>Status</Th>
@@ -66,6 +81,11 @@ export function ListView({
       <TBody>
         {posts.map((post) => (
           <tr key={post.id}>
+            {selection && (
+              <Td className="w-10">
+                <SelectBox post={post} selection={selection} />
+              </Td>
+            )}
             <Td className="whitespace-nowrap">
               <When post={post} timeZone={timeZone} />
             </Td>
@@ -85,6 +105,31 @@ export function ListView({
         ))}
       </TBody>
     </Table>
+  );
+}
+
+function SelectBox({
+  post,
+  selection,
+  className,
+}: {
+  post: PostSummary;
+  selection: ListSelection;
+  className?: string;
+}) {
+  const caption = post.captionPreview.trim();
+  const label = caption
+    ? `Selecionar o post “${caption.length > 60 ? `${caption.slice(0, 60)}…` : caption}”`
+    : 'Selecionar o post sem legenda';
+  return (
+    <input
+      type="checkbox"
+      aria-label={label}
+      className={cn('size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed', className)}
+      checked={selection.has(post.id)}
+      disabled={selection.disabled}
+      onChange={(event) => selection.toggle(post.id, event.target.checked)}
+    />
   );
 }
 
