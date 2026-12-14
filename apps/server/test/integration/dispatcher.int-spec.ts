@@ -118,18 +118,36 @@ beforeAll(async () => {
   queue = worker.get<Queue<PublishJob>>(getQueueToken(publishQueueName('FACEBOOK')));
 });
 
+/** Repete uma escrita que esbarrou em deadlock com o worker (P2034). */
+async function retryOnConflict<T>(write: () => Promise<T>, attempts = 5): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await write();
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'P2034' || i >= attempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100 * i));
+    }
+  }
+}
+
 beforeEach(async () => {
   vi.restoreAllMocks();
   // O dispatcher varre todas as sub-contas: o que sobrou pendente dos testes anteriores voltaria à
   // fila no meio deste (no CI, mais lento, isso aparecia como job ou publicação a mais).
-  await db.postTarget.updateMany({
-    where: { status: { in: ['SCHEDULED', 'QUEUED', 'PUBLISHING', 'RETRYING', 'ON_HOLD'] } },
-    data: { status: 'CANCELED' },
-  });
-  await db.postComment.updateMany({
-    where: { status: { in: ['PENDING', 'SENDING', 'RETRYING'] } },
-    data: { status: 'FAILED' },
-  });
+  // O worker pode estar terminando um job do teste anterior e travar o mesmo post: o conflito
+  // (P2034, deadlock/serialização) se resolve tentando de novo.
+  await retryOnConflict(() =>
+    db.postTarget.updateMany({
+      where: { status: { in: ['SCHEDULED', 'QUEUED', 'PUBLISHING', 'RETRYING', 'ON_HOLD'] } },
+      data: { status: 'CANCELED' },
+    }),
+  );
+  await retryOnConflict(() =>
+    db.postComment.updateMany({
+      where: { status: { in: ['PENDING', 'SENDING', 'RETRYING'] } },
+      data: { status: 'FAILED' },
+    }),
+  );
   await queue.obliterate({ force: true });
   ids = await seedTenants(db);
   userId = (await db.locationUser.findFirstOrThrow({ where: { locationId: ids.locationA1 } })).userId;
