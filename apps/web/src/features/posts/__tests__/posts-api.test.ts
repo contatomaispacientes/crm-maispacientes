@@ -201,3 +201,55 @@ describe('[AGE-08.3] motivos em pt-BR no front', () => {
     expect(holdMessage('OVERDUE')).toBe(POST_HOLD_MESSAGES.OVERDUE);
   });
 });
+
+describe('[CMP-03.1] calendário, ids, conflitos e massa', () => {
+  it('[CMP-03.1] calendário e ids mandam intervalo e filtros, com listas separadas por vírgula', async () => {
+    const calendar = { timezone: 'America/Sao_Paulo', items: [], truncated: false, days: [] };
+    const { calls } = mockApi({
+      [`GET ${base}/calendar`]: () => json(calendar),
+      [`GET ${base}/ids`]: () => json({ ids: [POST], total: 1 }),
+    });
+    const filters = {
+      from: '2026-11-29',
+      to: '2027-01-09',
+      status: ['SCHEDULED' as const, 'FAILED' as const],
+      accountIds: [ACCOUNT, OTHER_ACCOUNT],
+      platform: 'INSTAGRAM' as const,
+      q: 'dica',
+    };
+    await expect(postsApi.calendar(LOC, filters)).resolves.toEqual(calendar);
+    await expect(postsApi.ids(LOC, { status: ['SCHEDULED'] })).resolves.toEqual({ ids: [POST], total: 1 });
+    expect(Object.fromEntries(calls[0]!.query)).toEqual({
+      from: '2026-11-29',
+      to: '2027-01-09',
+      status: 'SCHEDULED,FAILED',
+      accountIds: `${ACCOUNT},${OTHER_ACCOUNT}`,
+      platform: 'INSTAGRAM',
+      q: 'dica',
+    });
+    expect(Object.fromEntries(calls[1]!.query)).toEqual({ status: 'SCHEDULED' });
+    expect(postsKeys.calendar(LOC, filters)).toEqual(['posts', LOC, 'calendar', filters]);
+  });
+
+  it('[CMP-02.5] conflitos mandam o horário, as contas e o post a ignorar', async () => {
+    const { calls } = mockApi({ [`GET ${base}/conflicts`]: () => json([]) });
+    await postsApi.conflicts(LOC, {
+      at: '2026-12-20T10:00:00-03:00',
+      accountIds: [ACCOUNT, OTHER_ACCOUNT],
+      excludePostId: POST,
+    });
+    expect(Object.fromEntries(calls[0]!.query)).toEqual({
+      at: '2026-12-20T10:00:00-03:00',
+      accountIds: `${ACCOUNT},${OTHER_ACCOUNT}`,
+      excludePostId: POST,
+    });
+  });
+
+  it('[CMP-10.2] ações em massa vão no corpo do POST /posts/bulk', async () => {
+    const result = { total: 1, succeeded: 1, failed: [] };
+    const { calls } = mockApi({ [`POST ${base}/bulk`]: () => json(result) });
+    const body = { action: 'SHIFT' as const, postIds: [POST], amount: 2, unit: 'DAYS' as const };
+    await expect(postsApi.bulk(LOC, body)).resolves.toEqual(result);
+    expect(calls[0]!.body).toEqual(body);
+  });
+});

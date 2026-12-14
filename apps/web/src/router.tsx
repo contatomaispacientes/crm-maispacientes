@@ -2,6 +2,7 @@ import { Navigate, type RouteObject } from 'react-router';
 import { RequireAuth, RequirePermission, TOTP_SETUP_PATH } from '@/components/guards';
 import { NotFound } from '@/components/not-found';
 import { AccountsPage } from '@/features/connections/accounts-page';
+import { CalendarPage } from '@/features/posts/calendar/calendar-page';
 import { OAuthReturnPage } from '@/features/connections/oauth-return-page';
 import {
   PublicDonePage,
@@ -72,6 +73,14 @@ export const routes: RouteObject[] = [
             element: <LocationRoute />,
             children: [
               { index: true, element: <Navigate to={DEFAULT_LOCATION_SECTION} replace /> },
+              {
+                path: 'calendario',
+                element: (
+                  <RequirePermission permission="POSTS_VIEW">
+                    <CalendarPage />
+                  </RequirePermission>
+                ),
+              },
               {
                 path: 'midia',
                 element: (
