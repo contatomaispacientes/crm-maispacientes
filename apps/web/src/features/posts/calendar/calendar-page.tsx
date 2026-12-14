@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, Info, X } from 'lucide-react';
 import { CALENDAR_MAX_ITEMS, DEFAULT_TIMEZONE, localDate } from '@crmsociais/shared';
@@ -14,6 +14,7 @@ import { useCan } from '@/lib/permissions';
 import { postsApi, postsKeys, type CalendarFilters, type PostsFilters } from '../posts-api';
 import { periodTitle, timezoneLabel } from './calendar-format';
 import { BulkListView } from './bulk-list';
+import { composerHref, slotToComposer } from './create-slot';
 import { CalendarToolbar } from './calendar-toolbar';
 import {
   calendarDates,
@@ -28,7 +29,7 @@ import {
   type CalendarState,
 } from './calendar-url';
 import { ListView } from './list-view';
-import { MonthView } from './month-view';
+import { MonthView, type CalendarSlot } from './month-view';
 import { TimeGridView } from './time-grid-view';
 
 export const LIST_PAGE_SIZE = 50;
@@ -46,6 +47,7 @@ export function CalendarPage() {
   const can = useCan();
   const [params, setParams] = useSearchParams();
   const [searchKey, setSearchKey] = useState(0);
+  const navigate = useNavigate();
 
   const locationId = location?.id ?? '';
   const timeZone = location?.timezone ?? DEFAULT_TIMEZONE;
@@ -108,6 +110,20 @@ export function CalendarPage() {
   });
   const postHref = (postId: string) => `/l/${locationId}/posts/${postId}`;
 
+  /**
+   * Clique ou Enter num espaço vazio abre o composer naquele dia e hora (CMP-08.1, CMP-08.2), com a
+   * conta do filtro quando há só uma (CMP-08.4). Espaço no passado não reage (CMP-08.3); sem
+   * `POSTS_EDIT` (VIEWER) não há a ação (CMP-08.5).
+   */
+  const onActivateEmpty = can('POSTS_EDIT')
+    ? (slot: CalendarSlot) => {
+        const target = slotToComposer(slot, timeZone);
+        if (!target) return;
+        const accountId = state.accountIds.length === 1 ? state.accountIds[0] : undefined;
+        void navigate(composerHref(locationId, target, accountId));
+      }
+    : undefined;
+
   const filtered = hasFilters(state);
   const onClear = () => {
     setSearchKey((key) => key + 1);
@@ -169,6 +185,7 @@ export function CalendarPage() {
                   accounts={accountsById}
                   today={today}
                   postHref={postHref}
+                  onActivateEmpty={onActivateEmpty}
                 />
               ) : (
                 <TimeGridView
@@ -180,6 +197,7 @@ export function CalendarPage() {
                   accounts={accountsById}
                   today={today}
                   postHref={postHref}
+                  onActivateEmpty={onActivateEmpty}
                 />
               )}
             </>

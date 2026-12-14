@@ -82,7 +82,7 @@
   - Testes de componente: cada ação aparece só no estado e no papel certos (MANAGER, EDITOR só apaga rascunho, VIEWER nenhuma); destino `QUEUED` em leitura com o motivo; `OVERDUE` com as três ações; comentário `FAILED` com o motivo e destino ainda publicado; status novo aparece sem recarregar (relógio falso, 15 s); sem consulta com a aba oculta; layout a 375 px; `axe` sem violações.
   - _Requisitos: CMP-07.1, CMP-07.2, CMP-07.3, CMP-07.4, CMP-07.5, CMP-07.6, CMP-07.7, CMP-11.4, CMP-11.6, CMP-NF3_
 
-- [ ] 15. Criar posts a partir do calendário
+- [x] 15. Criar posts a partir do calendário
   - Clique ou Enter em espaço vazio: na grade, `posts/novo` com dia e hora do horário; no Mês, com o dia e 09:00 (hoje depois das 09:00: próxima hora cheia); passado sem reação; conta do filtro quando há exatamente uma; nada para VIEWER.
   - Testes de componente: clique às 14:15 de amanhã abre com `data` e `hora=14:15`; dia do Mês abre com 09:00; hoje às 10:20 abre com 11:00; horário passado e dia passado não reagem; filtro com uma conta leva `conta`, com duas não; VIEWER sem a opção; Enter no espaço vazio faz o mesmo.
   - _Requisitos: CMP-08.1, CMP-08.2, CMP-08.3, CMP-08.4, CMP-08.5_

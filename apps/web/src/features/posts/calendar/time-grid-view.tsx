@@ -193,7 +193,7 @@ export function TimeGridView({
                   aria-label={`${dayLabel(date)}, ${label}`}
                   style={{ height: SLOT_PX }}
                   className={cn(
-                    'relative border-l outline-none focus-visible:z-20 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset',
+                    'relative border-l outline-none data-creatable:cursor-pointer focus-visible:z-20 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset',
                     hourStart ? 'border-t border-t-border' : 'border-t border-dashed border-t-border/40',
                   )}
                   {...grid.cellProps(row, col)}

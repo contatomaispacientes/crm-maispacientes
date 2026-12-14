@@ -27,8 +27,8 @@ export interface CalendarViewProps {
   today: string;
   postHref: (postId: string) => string;
   /**
-   * Enter (ou clique, tarefa 15) num espaço vazio. Sem a prop, o espaço vazio não reage; a tarefa 15
-   * passa a criar o post ali.
+   * Enter ou clique num espaço vazio (criar o post ali, CMP-08). Sem a prop, o espaço vazio não
+   * reage.
    */
   onActivateEmpty?: (slot: CalendarSlot) => void;
 }
@@ -110,7 +110,7 @@ export function MonthView({
                 aria-label={count > 0 ? `${dayLabel(date)}, ${postCount(count)}` : dayLabel(date)}
                 aria-current={isToday ? 'date' : undefined}
                 className={cn(
-                  'flex min-h-32 min-w-0 flex-col gap-1 border-r p-1 outline-none last:border-r-0 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset',
+                  'flex min-h-32 min-w-0 flex-col gap-1 border-r p-1 outline-none data-creatable:cursor-pointer last:border-r-0 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset',
                   outside && 'bg-secondary/30',
                 )}
                 {...grid.cellProps(row, col)}

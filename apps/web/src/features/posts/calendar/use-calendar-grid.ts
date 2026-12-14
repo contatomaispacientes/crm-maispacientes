@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { useCallback, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react';
 
 export interface GridCell {
   row: number;
@@ -22,7 +22,8 @@ function parseCell(element: Element | null): GridCell | null {
  * Grade ARIA com tabindex móvel (CMP-NF2): só uma célula fica no Tab; as setas mudam de célula
  * (dia na visão Mês; horário e dia na Semana e no Dia), Home e End vão ao começo e ao fim da linha,
  * Page Up e Page Down saltam `pageRows`. Enter numa célula com posts entra no primeiro card; numa
- * célula vazia chama `onActivateEmpty` (criar a partir do espaço vazio, tarefa 15). Dentro da
+ * célula vazia, ou o clique fora dos itens, chama `onActivateEmpty` (criar a partir do espaço vazio,
+ * CMP-08). Dentro da
  * célula, as setas para cima e para baixo passam pelos cards e Esc volta para a célula (com a prévia
  * aberta, o primeiro Esc só a fecha).
  */
@@ -110,6 +111,17 @@ export function useCalendarGrid({
 
   const isActive = (row: number, col: number) => active.row === row && active.col === col;
 
+  /**
+   * Clique no espaço vazio da célula (CMP-08): fora dos cards, do "+N" e do que vem por portal
+   * (o popover do "+N" fica fora da célula no DOM, mas o evento sobe pela árvore do React).
+   */
+  const onCellClick = (row: number, col: number) => (event: MouseEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    if (!event.currentTarget.contains(target)) return;
+    if (target.closest(`[${CELL_ITEM_ATTR}], a, button`)) return;
+    onActivateEmpty?.({ row, col });
+  };
+
   return {
     gridRef,
     gridProps: { ref: gridRef, onKeyDown, onFocus },
@@ -117,6 +129,7 @@ export function useCalendarGrid({
     cellProps: (row: number, col: number) => ({
       [CELL_ATTR]: `${row}:${col}`,
       tabIndex: isActive(row, col) ? 0 : -1,
+      ...(onActivateEmpty && { onClick: onCellClick(row, col), 'data-creatable': '' }),
     }),
     /** Tabindex dos itens: só os da célula ativa ficam no Tab, logo depois dela. */
     itemTabIndex: (row: number, col: number) => (isActive(row, col) ? 0 : -1),
