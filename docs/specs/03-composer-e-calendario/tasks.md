@@ -45,7 +45,7 @@
   - Testes: destino publicado com comentário cria `PENDING` e envia uma vez; sem comentário ou em TikTok não cria; job repetido ou com `attempt` antigo não faz nada; temporário antes do envio → `RETRYING` com a sequência (relógio falso) e `FAILED` depois da 5ª; queda depois do envio → verificação acha e marca `PUBLISHED` sem repetir, ou não acha e repete; verificação sem resposta por 30 min → `FAILED` com "confira na rede"; recusa e falta de permissão → `FAILED` sem novas tentativas; token inválido → conta `NEEDS_REAUTH`; o destino continua `PUBLISHED` em todos os casos; dispatcher recupera job perdido (Redis limpo); `PostDetail` mostra status, link e motivo; texto fora de logs, auditoria e payloads.
   - _Requisitos: CMP-11.3, CMP-11.4, CMP-11.6, CMP-11.7, CMP-NF6_
 
-- [ ] 8. Ampliar o teste de caos com o primeiro comentário
+- [x] 8. Ampliar o teste de caos com o primeiro comentário
   - `test/chaos`: metade dos 1.000 destinos (Instagram e Facebook) com comentário; a "rede" de caos registra os comentários; mesmas quedas da spec 02 (worker no meio do envio do post e do comentário, scheduler, Redis sem persistência).
   - Testes: ao final, cada post publicado exatamente uma vez ou `PUBLISH_UNCONFIRMED`, e cada comentário publicado no máximo uma vez, com os não publicados em `FAILED` com motivo; varredura de segredos sem o texto dos comentários nos logs. Resultado registrado em `docs/testes/agendamento-carga.md`.
   - _Requisitos: CMP-NF6_

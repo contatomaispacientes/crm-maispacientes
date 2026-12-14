@@ -27,6 +27,7 @@ const network = new PrismaClient({
 });
 
 const latencyMs = Number(process.env.CHAOS_LATENCY_MS ?? '200');
+const commentMarker = process.env.CHAOS_COMMENT_MARKER ?? '';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class ChaosNetworkPublisher {
@@ -56,6 +57,37 @@ class ChaosNetworkPublisher {
     if (rows.length === 0) return { status: 'NOT_PUBLISHED' };
     const externalId = rows[0].external_id;
     return { status: 'PUBLISHED', result: { externalId, permalink: `https://social.invalid/${externalId}` } };
+  }
+
+  /**
+   * Primeiro comentário (spec 03, tarefa 8): cada comentário que sai fica em `chaos.network_comments`,
+   * com o post a que respondeu. O texto não é guardado, só se trazia o marcador esperado.
+   */
+  async publishComment({ comment, markSendStarted }) {
+    await sleep(latencyMs);
+    await markSendStarted();
+    const externalId = `chaos-comment-${randomUUID()}`;
+    await sleep(50);
+    await network.$executeRaw`
+      INSERT INTO chaos.network_comments (target_id, post_external_id, external_id, platform, text_ok)
+      VALUES (${comment.targetId}::uuid, ${comment.postExternalId}, ${externalId}, ${this.platform},
+              ${commentMarker !== '' && comment.text.includes(commentMarker)})`;
+    await sleep(50);
+    return { externalId, permalink: `https://social.invalid/comment/${externalId}` };
+  }
+
+  /** Como o Instagram e o Facebook: lista os comentários do post e procura o da conta. */
+  async verifyComment({ comment }) {
+    const rows = await network.$queryRaw`
+      SELECT external_id FROM chaos.network_comments
+       WHERE target_id = ${comment.targetId}::uuid AND post_external_id = ${comment.postExternalId}
+       ORDER BY at LIMIT 1`;
+    if (rows.length === 0) return { status: 'NOT_PUBLISHED' };
+    const externalId = rows[0].external_id;
+    return {
+      status: 'PUBLISHED',
+      result: { externalId, permalink: `https://social.invalid/comment/${externalId}` },
+    };
   }
 }
 

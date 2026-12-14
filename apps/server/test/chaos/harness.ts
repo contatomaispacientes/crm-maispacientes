@@ -150,7 +150,10 @@ export class ProcessFleet {
   }
 }
 
-/** A "rede" falsa dos processos filhos (`child.cjs`): cada post que sai vira uma linha, vazia no início. */
+/**
+ * A "rede" falsa dos processos filhos (`child.cjs`): cada post e cada comentário (spec 03) que sai
+ * vira uma linha, vazia no início.
+ */
 export async function resetChaosNetwork(db: PrismaClient): Promise<void> {
   await db.$executeRaw`CREATE SCHEMA IF NOT EXISTS chaos`;
   await db.$executeRaw`
@@ -160,7 +163,16 @@ export async function resetChaosNetwork(db: PrismaClient): Promise<void> {
       platform text NOT NULL,
       at timestamptz NOT NULL DEFAULT clock_timestamp()
     )`;
-  await db.$executeRaw`TRUNCATE chaos.network_posts`;
+  await db.$executeRaw`
+    CREATE TABLE IF NOT EXISTS chaos.network_comments (
+      target_id uuid NOT NULL,
+      post_external_id text NOT NULL,
+      external_id text NOT NULL,
+      platform text NOT NULL,
+      text_ok boolean NOT NULL,
+      at timestamptz NOT NULL DEFAULT clock_timestamp()
+    )`;
+  await db.$executeRaw`TRUNCATE chaos.network_posts, chaos.network_comments`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -169,6 +181,10 @@ export async function resetChaosNetwork(db: PrismaClient): Promise<void> {
 export interface ChaosSeed {
   agencyId: string;
   targetIds: string[];
+  /** Destinos com primeiro comentário (spec 03): metade, Instagram e Facebook. */
+  commentTargetIds: string[];
+  /** Texto de comentário que a "rede" de caos espera receber (confere o texto efetivo). */
+  commentMarker: string;
   /** Textos que não podem aparecer em log, auditoria nem job. */
   secrets: string[];
 }
@@ -177,15 +193,18 @@ export interface ChaosSeed {
  * `targets` destinos no mesmo minuto (`runAt`), metade texto no Facebook e metade foto no
  * Instagram, espalhados por `locations` sub-contas com 5 contas de cada rede. Já preparados
  * (`prepared_version = 1`): a preparação não é o assunto aqui e dobraria os jobs na fila.
+ * Com `comments` (spec 03, tarefa 8), metade dos destinos de cada rede tem primeiro comentário:
+ * metade deles pelo comentário-base do post e metade pelo ajuste do destino.
  */
 export async function seedChaos(
   db: PrismaClient,
-  options: { targets: number; locations: number; runAt: Date },
+  options: { targets: number; locations: number; runAt: Date; comments?: boolean },
 ): Promise<ChaosSeed> {
   const cipher = new SecretCipher({ TOKEN_ENCRYPTION_KEY: TEST_TOKEN_ENCRYPTION_KEY });
   const runId = randomUUID().slice(0, 8);
   const captionMarker = `LEGENDA-SIGILOSA-${runId}`;
-  const secrets = [captionMarker];
+  const commentMarker = `COMENTARIO-SIGILOSO-${runId}`;
+  const secrets = [captionMarker, commentMarker];
   const agencyId = randomUUID();
   await db.agency.create({ data: { id: agencyId, name: `Agência caos ${runId}` } });
   const user = await db.user.create({
@@ -257,25 +276,34 @@ export async function seedChaos(
   const posts = [];
   const media = [];
   const targets = [];
+  const commentTargetIds: string[] = [];
   for (let i = 0; i < options.targets; i += 1) {
     const account = accounts[i % accounts.length]!;
     const postId = randomUUID();
+    const targetId = randomUUID();
+    // A rede alterna com `i` (contas em pares Facebook/Instagram): `i / 2` dá metade de cada rede.
+    const withComment = options.comments === true && Math.floor(i / 2) % 2 === 0;
+    const viaOverride = Math.floor(i / 4) % 2 === 0;
+    const commentText = `Comente sua dúvida ${i} ${commentMarker}`;
+    if (withComment) commentTargetIds.push(targetId);
     posts.push({
       id: postId,
       locationId: account.locationId,
       caption: `Dica de saúde ${i} ${captionMarker}`,
+      firstComment: withComment && !viaOverride ? commentText : null,
       createdBy: user.id,
     });
     if (account.platform === 'INSTAGRAM') {
       media.push({ postId, locationId: account.locationId, assetId: account.assetId, position: 0 });
     }
     targets.push({
-      id: randomUUID(),
+      id: targetId,
       postId,
       locationId: account.locationId,
       accountId: account.accountId,
       platform: account.platform,
       format: account.platform === 'FACEBOOK' ? ('TEXT' as const) : ('PHOTO' as const),
+      firstCommentOverride: withComment && viaOverride ? commentText : null,
       options: {},
       status: 'SCHEDULED' as const,
       runAt: options.runAt,
@@ -285,7 +313,7 @@ export async function seedChaos(
   await db.post.createMany({ data: posts });
   if (media.length > 0) await db.postMedia.createMany({ data: media });
   await db.postTarget.createMany({ data: targets });
-  return { agencyId, targetIds: targets.map((t) => t.id), secrets };
+  return { agencyId, targetIds: targets.map((t) => t.id), commentTargetIds, commentMarker, secrets };
 }
 
 export type LoadPlatform = 'INSTAGRAM' | 'FACEBOOK' | 'TIKTOK' | 'YOUTUBE';
