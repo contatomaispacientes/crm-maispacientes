@@ -21,6 +21,8 @@ export const locationApi = {
     get<Paginated<AssetDto>>(`${base(locationId)}/assets`, query, signal),
   requestUpload: (locationId: string, input: AssetUploadInput) =>
     post<AssetUploadDto>(`${base(locationId)}/assets/uploads`, input),
+  getAsset: (locationId: string, assetId: string, signal?: AbortSignal) =>
+    get<AssetDto>(`${base(locationId)}/assets/${enc(assetId)}`, undefined, signal),
   completeUpload: (locationId: string, assetId: string) =>
     post<AssetDto>(`${base(locationId)}/assets/${enc(assetId)}/complete`),
   deleteAsset: (locationId: string, assetId: string) => del(`${base(locationId)}/assets/${enc(assetId)}`),

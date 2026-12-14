@@ -10,6 +10,7 @@ import {
 } from '@/features/connections/public-invite-pages';
 import { SelectAccountsPage } from '@/features/connections/select-accounts-page';
 import { LocationRoute } from '@/features/location/location-context';
+import { EditPostPage, NewPostPage } from '@/features/posts/composer/composer-page';
 import { AppLayout } from '@/layouts/AppLayout';
 import { DEFAULT_LOCATION_SECTION } from '@/layouts/navigation';
 import { AuditPage } from '@/pages/agency/audit-page';
@@ -93,6 +94,22 @@ export const routes: RouteObject[] = [
                 element: (
                   <RequirePermission permission="SOCIAL_ACCOUNTS_MANAGE">
                     <SelectAccountsPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'posts/novo',
+                element: (
+                  <RequirePermission permission="POSTS_EDIT">
+                    <NewPostPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'posts/:postId',
+                element: (
+                  <RequirePermission permission="POSTS_VIEW">
+                    <EditPostPage />
                   </RequirePermission>
                 ),
               },
