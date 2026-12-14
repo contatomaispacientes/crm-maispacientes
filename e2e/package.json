@@ -1,0 +1,16 @@
+{
+  "name": "@crmsociais/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@crmsociais/shared": "workspace:*",
+    "@playwright/test": "1.66.0",
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3"
+  }
+}

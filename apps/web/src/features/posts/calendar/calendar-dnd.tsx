@@ -151,6 +151,21 @@ interface DropData {
   slot: CalendarSlot;
 }
 
+/**
+ * Engole o clique que o navegador dispara ao soltar o card com o mouse (o card anda com o ponteiro,
+ * então o `mouseup` cai no próprio link). O sensor do dnd-kit para a propagação desse clique no
+ * `document`, antes do React: o `onClickCapture` do card não chega a rodar e o link seguia a
+ * navegação nativa, recarregando a página no post. Aqui o clique é cancelado na `window`, antes.
+ */
+export function swallowClickAfterDrop(ms = 400): void {
+  const swallow = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener('click', swallow, { capture: true, once: true });
+  window.setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), ms);
+}
+
 const dragItem = (data: unknown) => (data as DragData | undefined)?.item;
 const dropSlot = (data: unknown) => (data as DropData | undefined)?.slot;
 
@@ -276,6 +291,7 @@ export function CalendarDnd({ children }: { children: ReactNode }) {
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     droppedAt.current = Date.now();
+    swallowClickAfterDrop();
     const item = dragItem(active.data.current);
     const slot = dropSlot(over?.data.current);
     if (!item || !slot) return;
@@ -320,6 +336,7 @@ export function CalendarDnd({ children }: { children: ReactNode }) {
         onDragEnd={onDragEnd}
         onDragCancel={() => {
           droppedAt.current = Date.now();
+          swallowClickAfterDrop();
         }}
         accessibility={{
           announcements,

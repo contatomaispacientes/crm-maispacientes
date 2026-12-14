@@ -1,0 +1,210 @@
+/**
+ * Dados do E2E (spec 03, tarefa 18), gravados no Postgres de dev como `crm_app`, com o RLS valendo.
+ * Roda pelo `tsx` do apps/server (chamado pelo global-setup do Playwright):
+ *   tsx ../../e2e/fixtures/db-setup.ts <arquivo-de-saída.json>
+ *   tsx ../../e2e/fixtures/db-setup.ts --clean   (global-teardown: apaga os posts do E2E)
+ *
+ * Agência própria ("Agência E2E"), isolada da agência do seed: duas sub-contas, dois MANAGER
+ * (um por spec, para não esbarrar no limite de login nem na rotação do refresh), contas falsas
+ * ACTIVE nas quatro redes (sem grant nem token: o publisher é o falso, com `NODE_ENV=test`).
+ * A cada execução apaga os posts das sub-contas E2E e recria os posts de base.
+ * Nunca escreve senha nem e-mail na saída.
+ */
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { fromZonedParts, localDate, normalizeSearch } from '@crmsociais/shared';
+import { hashPassword } from '../../apps/server/src/common/security/password-hasher';
+import { runInTenant } from '../../apps/server/src/common/tenant/tenant-context';
+import type { SocialPlatform } from '../../apps/server/src/generated/prisma/client';
+import { AppPrismaService } from '../../apps/server/src/prisma/app-prisma.service';
+import { E2E } from './constants';
+
+const TZ = 'America/Sao_Paulo';
+const ACCOUNTS: { platform: SocialPlatform; type: string; authProvider: string; name: string }[] = [
+  { platform: 'FACEBOOK', type: 'FACEBOOK_PAGE', authProvider: 'META_FACEBOOK', name: 'Página E2E' },
+  { platform: 'INSTAGRAM', type: 'INSTAGRAM_BUSINESS', authProvider: 'META_FACEBOOK', name: 'Instagram E2E' },
+  { platform: 'TIKTOK', type: 'TIKTOK_PROFILE', authProvider: 'TIKTOK', name: 'TikTok E2E' },
+  { platform: 'YOUTUBE', type: 'YOUTUBE_CHANNEL', authProvider: 'GOOGLE', name: 'YouTube E2E' },
+];
+
+/** Primeiro dia (`AAAA-MM-01`) do mês `offset` meses depois do atual, no fuso da sub-conta. */
+function monthStart(offset: number): string {
+  const [year, month] = localDate(Date.now(), TZ).split('-').map(Number) as [number, number];
+  const index = year * 12 + (month - 1) + offset;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}-01`;
+}
+
+const at = (month: string, day: number, hour: number, minute = 0) => {
+  const [year, m] = month.split('-').map(Number) as [number, number];
+  return fromZonedParts({ year, month: m, day, hour, minute }, TZ);
+};
+
+async function main() {
+  const out = process.argv[2];
+  const databaseUrl = process.env['DATABASE_URL'];
+  if (!out || !databaseUrl) throw new Error('Uso: db-setup.ts <saída.json> (com DATABASE_URL no ambiente).');
+  if (process.env['NODE_ENV'] === 'production') throw new Error('O E2E não roda em produção.');
+
+  const prisma = new AppPrismaService({ DATABASE_URL: databaseUrl });
+  if (out === '--clean') {
+    // Sem posts agendados do E2E no banco de dev: um scheduler de dev não tenta publicá-los.
+    try {
+      for (const locationId of [E2E.locationId, E2E.volumeLocationId]) {
+        await runInTenant({ agencyId: E2E.agencyId, locationId }, () =>
+          prisma.db.post.deleteMany({ where: { locationId } }),
+        );
+      }
+      process.stdout.write('Posts do E2E apagados.\n');
+    } finally {
+      await prisma.onModuleDestroy();
+    }
+    return;
+  }
+  const passwordHash = await hashPassword(E2E.password);
+  // Mês A: criar e arrastar; mês B: adiar em massa. Ambos no futuro inteiro.
+  const monthA = monthStart(1);
+  const monthB = monthStart(2);
+
+  try {
+    const data = await runInTenant({ agencyId: E2E.agencyId }, () =>
+      prisma.tenantTransaction(async (tx) => {
+        await tx.agency.upsert({
+          where: { id: E2E.agencyId },
+          create: { id: E2E.agencyId, name: 'Agência E2E' },
+          update: {},
+        });
+        for (const [id, name] of [
+          [E2E.locationId, 'E2E Calendário'],
+          [E2E.volumeLocationId, 'E2E Volume'],
+        ] as const) {
+          await tx.location.upsert({
+            where: { id },
+            create: { id, agencyId: E2E.agencyId, name, timezone: TZ },
+            update: { status: 'ACTIVE', timezone: TZ },
+          });
+        }
+        const users: Record<string, string> = {};
+        for (const [key, email, locationId] of [
+          ['manager', E2E.managerEmail, E2E.locationId],
+          ['perf', E2E.perfEmail, E2E.volumeLocationId],
+        ] as const) {
+          const found = await tx.user.findUnique({ where: { email } });
+          if (found && found.agencyId !== E2E.agencyId)
+            throw new Error('E-mail do E2E já usado em outra agência.');
+          const user = found
+            ? await tx.user.update({ where: { id: found.id }, data: { passwordHash, active: true } })
+            : await tx.user.create({
+                data: {
+                  agencyId: E2E.agencyId,
+                  name: `E2E ${key}`,
+                  email,
+                  agencyRole: 'MEMBER',
+                  passwordHash,
+                },
+              });
+          await tx.locationUser.upsert({
+            where: { locationId_userId: { locationId, userId: user.id } },
+            create: { locationId, userId: user.id, agencyId: E2E.agencyId, role: 'MANAGER' },
+            update: { role: 'MANAGER' },
+          });
+          users[key] = user.id;
+        }
+        return { users };
+      }),
+    );
+
+    const accountIds: Record<string, Record<string, string>> = {};
+    for (const locationId of [E2E.locationId, E2E.volumeLocationId]) {
+      accountIds[locationId] = await runInTenant({ agencyId: E2E.agencyId, locationId }, () =>
+        prisma.tenantTransaction(async (tx) => {
+          await tx.post.deleteMany({ where: { locationId } });
+          const ids: Record<string, string> = {};
+          const wanted = locationId === E2E.locationId ? ACCOUNTS : ACCOUNTS.slice(0, 1);
+          for (const account of wanted) {
+            const externalId = `e2e-${locationId.slice(-2)}-${account.platform.toLowerCase()}`;
+            const row = await tx.socialAccount.upsert({
+              where: {
+                locationId_platform_externalId: { locationId, platform: account.platform, externalId },
+              },
+              create: {
+                locationId,
+                platform: account.platform,
+                authProvider: account.authProvider as never,
+                type: account.type as never,
+                externalId,
+                name: account.name,
+                status: 'ACTIVE',
+                statusChangedAt: new Date(),
+                connectedAt: new Date(),
+              },
+              update: { status: 'ACTIVE', statusReason: null, name: account.name },
+            });
+            ids[account.platform] = row.id;
+          }
+          return ids;
+        }),
+      );
+    }
+
+    const seedPosts = async (
+      locationId: string,
+      userId: string,
+      accountId: string,
+      posts: { caption: string; runAt: Date }[],
+    ) =>
+      runInTenant({ agencyId: E2E.agencyId, locationId }, () =>
+        prisma.tenantTransaction(async (tx) => {
+          const ids = posts.map(() => randomUUID());
+          await tx.post.createMany({
+            data: posts.map((post, i) => ({
+              id: ids[i]!,
+              locationId,
+              caption: post.caption,
+              searchText: normalizeSearch(post.caption),
+              createdBy: userId,
+            })),
+          });
+          // O gatilho `post_targets_refresh_post` deriva status e scheduled_at dos posts.
+          await tx.postTarget.createMany({
+            data: posts.map((post, i) => ({
+              postId: ids[i]!,
+              locationId,
+              accountId,
+              platform: 'FACEBOOK' as const,
+              format: 'TEXT' as const,
+              status: 'SCHEDULED' as const,
+              runAt: post.runAt,
+            })),
+          });
+        }),
+      );
+
+    // Lista (CMP-10.2): 5 posts agendados no mês B, dias 5 a 9, às 10:00.
+    await seedPosts(
+      E2E.locationId,
+      data.users['manager']!,
+      accountIds[E2E.locationId]!['FACEBOOK']!,
+      Array.from({ length: 5 }, (_, i) => ({ caption: `E2E lote ${i + 1}`, runAt: at(monthB, 5 + i, 10) })),
+    );
+    // Volume (CMP-NF1): 500 posts no mês A da sub-conta de volume, espalhados por dia e hora.
+    await seedPosts(
+      E2E.volumeLocationId,
+      data.users['perf']!,
+      accountIds[E2E.volumeLocationId]!['FACEBOOK']!,
+      Array.from({ length: E2E.volumePosts }, (_, i) => ({
+        caption: `E2E volume ${i + 1}`,
+        runAt: at(monthA, 1 + (i % 28), 8 + (i % 12), (i * 5) % 60),
+      })),
+    );
+
+    writeFileSync(out, JSON.stringify({ monthA, monthB, accounts: accountIds[E2E.locationId] }, null, 2));
+    process.stdout.write('Dados do E2E prontos.\n');
+  } finally {
+    await prisma.onModuleDestroy();
+  }
+}
+
+main().catch((error: unknown) => {
+  process.stderr.write(`${error instanceof Error ? error.message : 'Falha nos dados do E2E.'}\n`);
+  process.exit(1);
+});

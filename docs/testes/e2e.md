@@ -1,0 +1,37 @@
+# Testes E2E (Playwright)
+
+> Spec 03, tarefa 18 (CMP-NF1, CMP-NF2, CMP-NF5). Pacote `e2e/` com `@playwright/test`.
+
+## Como rodar
+
+```bash
+docker compose -f infra/docker-compose.dev.yml up -d   # Postgres, Redis, RustFS, Mailpit
+pnpm install
+pnpm -C e2e exec playwright install chromium           # uma vez por máquina
+pnpm e2e                                                # ou pnpm test:e2e
+```
+
+Relatório HTML em `e2e/playwright-report/` (`pnpm -C e2e exec playwright show-report`); traces das falhas em `e2e/test-results/`.
+
+## O que o `pnpm e2e` faz
+
+1. **global-setup** (`e2e/fixtures/global-setup.ts`): `prisma migrate deploy` no banco de dev e `e2e/fixtures/db-setup.ts` (pelo `tsx` do server, como `crm_app`, com RLS). Cria ou atualiza a **Agência E2E** (separada da agência do seed), as sub-contas "E2E Calendário" e "E2E Volume", dois usuários MEMBER com papel MANAGER (`e2e-manager@e2e.local`, `e2e-perf@e2e.local`; senha em `e2e/fixtures/constants.ts`, só do banco de dev) e contas sociais ACTIVE falsas nas quatro redes (sem token). Apaga os posts das sub-contas E2E e recria a base: 5 posts para o "Adiar" e 500 para medir o Mês.
+2. **webServer**: compila e sobe a api em `:3210` com `NODE_ENV=test`, e o web pelo `vite preview` do build em `:4310`, com o proxy de `/api` para essa api. As portas não disputam com o `pnpm dev`. Com `NODE_ENV=test`, todas as redes usam o publisher, os adapters e as métricas **falsos**: nenhum teste chama a API de uma rede. A configuração vem de `apps/server/.env`; sem ele, valem os padrões do Compose de dev.
+3. **Testes** (um worker, em série):
+   - `calendario.spec.ts`: criar o post clicando num dia do Mês, escolher a conta, escrever a legenda e agendar às 14:30; arrastar o card com o mouse para outro dia (a hora fica) e "Desfazer"; navegar no Mês com as setas e abrir o composer com Enter; abrir o post e ver "Destinos do post"; selecionar 5 posts na Lista e adiar 2 dias; abrir Estatísticas sem erro.
+   - `desempenho.spec.ts` (CMP-NF1): 10 aberturas completas do Mês com 500 posts (mais uma de aquecimento, fora da conta), cada uma num cliente novo; falha se o p95 passar de 1,5 s. O resultado sai no terminal e na anotação do relatório.
+4. **global-teardown**: apaga os posts das sub-contas E2E, para um scheduler de dev não tentar publicá-los.
+
+## Notas
+
+- **Limite do refresh.** Toda abertura do app chama `POST /auth/refresh`, que, sem e-mail no corpo, conta por IP (5/min, limite `auth`). Os testes usam uma aba por login e navegam dentro do SPA; cada contexto do Playwright manda um `X-Forwarded-For` próprio (faixa de documentação 203.0.113.0/24), que a api aceita porque vem do proxy local, como o Caddy em produção.
+- **Fora do CI.** O E2E não roda no `ci.yml` nem bloqueia o deploy: precisa do Compose de dev e de um navegador.
+- **Dados de dev.** Só a Agência E2E é tocada. Rodar de novo recria os dados; nada do seed (`pnpm db:seed`) muda.
+- **Falta cobrir** (tasks.md, tarefa 18): publicar um mês inteiro com worker e scheduler, "Publicar agora", EDITOR e VIEWER, e o composer só pelo teclado.
+
+## Resultado de referência (14/12/2026, máquina de dev)
+
+| Medida | Valor |
+| --- | --- |
+| Mês com 500 posts, p95 de 10 aberturas (CMP-NF1, meta ≤ 1,5 s) | 419 a 446 ms (mediana ≈ 0,43 s); na primeira execução, com o banco frio, 1.012 ms |
+| Suíte inteira (com build da api e do web) | ≈ 45 s depois do build |
