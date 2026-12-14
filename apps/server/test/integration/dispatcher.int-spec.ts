@@ -120,6 +120,16 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   vi.restoreAllMocks();
+  // O dispatcher varre todas as sub-contas: o que sobrou pendente dos testes anteriores voltaria à
+  // fila no meio deste (no CI, mais lento, isso aparecia como job ou publicação a mais).
+  await db.postTarget.updateMany({
+    where: { status: { in: ['SCHEDULED', 'QUEUED', 'PUBLISHING', 'RETRYING', 'ON_HOLD'] } },
+    data: { status: 'CANCELED' },
+  });
+  await db.postComment.updateMany({
+    where: { status: { in: ['PENDING', 'SENDING', 'RETRYING'] } },
+    data: { status: 'FAILED' },
+  });
   await queue.obliterate({ force: true });
   ids = await seedTenants(db);
   userId = (await db.locationUser.findFirstOrThrow({ where: { locationId: ids.locationA1 } })).userId;
