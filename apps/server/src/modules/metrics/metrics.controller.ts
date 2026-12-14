@@ -1,0 +1,60 @@
+import {
+  type MetricsDailyResponse,
+  MetricsFilter,
+  type MetricsFilterInput,
+  type MetricsOverviewResponse,
+  MetricsPostsQuery,
+  type MetricsPostsQueryInput,
+  type MetricsPostsResponse,
+  UuidSchema,
+} from '@crmsociais/shared';
+import { Controller, Get, Param, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Requires } from '../../common/auth/requires.decorator';
+import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { RateLimit } from '../../common/throttling/rate-limit.decorator';
+import { MetricsService } from './metrics.service';
+
+const uuid = new ZodValidationPipe(UuidSchema);
+const filter = new ZodValidationPipe(MetricsFilter);
+
+/** Estatísticas da sub-conta (spec 04, seção 4.6): só leitura do que já foi coletado (MET-07.2). */
+@ApiTags('metrics')
+@ApiBearerAuth()
+@Controller('locations/:locationId/metrics')
+export class MetricsController {
+  constructor(private readonly metrics: MetricsService) {}
+
+  @Requires('METRICS_VIEW')
+  @RateLimit('metrics_read')
+  @Get('overview')
+  @ApiOperation({ summary: 'KPIs do período com comparação ao anterior e frescor das contas' })
+  overview(
+    @Param('locationId', uuid) locationId: string,
+    @Query(filter) query: MetricsFilterInput,
+  ): Promise<MetricsOverviewResponse> {
+    return this.metrics.overview(locationId, query);
+  }
+
+  @Requires('METRICS_VIEW')
+  @RateLimit('metrics_read')
+  @Get('daily')
+  @ApiOperation({ summary: 'Série diária: publicações, engajamento, seguidores e alcance da conta' })
+  daily(
+    @Param('locationId', uuid) locationId: string,
+    @Query(filter) query: MetricsFilterInput,
+  ): Promise<MetricsDailyResponse> {
+    return this.metrics.daily(locationId, query);
+  }
+
+  @Requires('METRICS_VIEW')
+  @RateLimit('metrics_read')
+  @Get('posts')
+  @ApiOperation({ summary: 'Tabela de posts publicados com métricas, total e ranking' })
+  posts(
+    @Param('locationId', uuid) locationId: string,
+    @Query(new ZodValidationPipe(MetricsPostsQuery)) query: MetricsPostsQueryInput,
+  ): Promise<MetricsPostsResponse> {
+    return this.metrics.posts(locationId, query);
+  }
+}

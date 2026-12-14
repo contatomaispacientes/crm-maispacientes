@@ -56,6 +56,9 @@ export const ISOLATION_CASES: IsolationCase[] = [
   { method: 'GET', path: '/locations/:locationId/posts/calendar' },
   { method: 'GET', path: '/locations/:locationId/posts/conflicts' },
   { method: 'GET', path: '/locations/:locationId/posts/ids' },
+  { method: 'GET', path: '/locations/:locationId/metrics/overview' },
+  { method: 'GET', path: '/locations/:locationId/metrics/daily' },
+  { method: 'GET', path: '/locations/:locationId/metrics/posts' },
   {
     method: 'POST',
     path: '/locations/:locationId/posts/bulk',
