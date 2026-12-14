@@ -37,3 +37,4 @@ infra/app.env
 infra/.current-version
 infra/edge/.env
 !**/.env.production.example
+.claude/worktrees/
