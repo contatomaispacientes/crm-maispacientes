@@ -13,6 +13,24 @@ TIMEOUT="${HEALTH_TIMEOUT:-120}"
 
 SERVICES=(api worker scheduler)
 
+# Imagens do crmsociais de versões antigas (tag = sha do commit) não são "dangling", então o
+# `image prune` semanal não as tira e o disco da VPS enche com deploys seguidos. Mantém só a versão
+# nova e a anterior (a do rollback). Não falha o deploy se a limpeza falhar.
+prune_old_images() {
+  local keep_new="$1" keep_prev="$2" ref tag
+  docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '/crmsociais-[a-z]+:' | while read -r ref; do
+    tag="${ref##*:}"
+    case "$tag" in
+      "$keep_new" | "$keep_prev") continue ;;
+    esac
+    docker image rm "$ref" >/dev/null 2>&1 || true
+  done
+  docker image prune -f >/dev/null 2>&1 || true
+}
+
+# Antes de baixar: sem espaço, o pull falha no meio (14/12/2026). Tira o que não é nova nem atual.
+prune_old_images "$NEW" "$PREV"
+
 wait_healthy() {
   local svc id status end=$((SECONDS + TIMEOUT))
   for svc in "${SERVICES[@]}"; do

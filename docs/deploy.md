@@ -113,7 +113,7 @@ A VPS já é do Financeiro: conferir o que existe e ajustar só o que faltar. Co
 - [x] SSH só por chave (`PasswordAuthentication no`). Usuário `ubuntu` com sudo existe, mas o root continua entrando **só com chave** (`PermitRootLogin prohibit-password`): os deploys do Financeiro e do crmsociais entram como root.
 - [x] Firewall: UFW só 22, 80 e 443 (o firewall do painel da Hostinger não está em uso).
 - [x] `fail2ban` com a jail do `sshd`.
-- [x] Rotação de logs nos Compose do crmsociais e do edge; `/etc/cron.weekly/docker-prune` (só `image prune` e `builder prune`: `system prune` apagaria a rede `edge` quando vazia, e `image prune -a` as imagens do rollback). Os contêineres do Financeiro ainda sem limite de log.
+- [x] Rotação de logs nos Compose do crmsociais e do edge; `/etc/cron.weekly/docker-prune` e, desde 14/12/2026, o `deploy.sh` apagando antes de cada pull as imagens do crmsociais que não são a nova nem a atual (o disco encheu com deploys seguidos: as tags por sha não são "dangling") (o cron faz só `image prune` e `builder prune`: `system prune` apagaria a rede `edge` quando vazia, e `image prune -a` as imagens do rollback). Os contêineres do Financeiro ainda sem limite de log.
 - [x] Swap de 2 GB (`vm.swappiness=10`).
 - [x] Monitores do Kuma e alerta por e-mail conferidos (tabela acima).
 - [ ] Sentry no front e no back (`VITE_SENTRY_DSN` e `SENTRY_DSN`): pendente, sem projeto no Sentry ainda.
