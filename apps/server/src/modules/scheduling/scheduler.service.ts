@@ -7,6 +7,7 @@ import {
   type OnModuleDestroy,
 } from '@nestjs/common';
 import type Redis from 'ioredis';
+import { touchLiveness } from '../../common/observability/liveness';
 import { REDIS, whenRedisReady } from '../../infra/redis/redis.module';
 import { AssetCleanupService } from './asset-cleanup.service';
 import { ConnectionsSweepsService } from './connections-sweeps';
@@ -138,6 +139,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         ),
       );
       this.leader = result === 1;
+      // Vivo e falando com o Redis (dona da trava ou em espera): healthcheck do Compose.
+      await touchLiveness('scheduler');
     } catch (error) {
       // Sem confirmar a trava, não age como dona.
       this.leader = false;

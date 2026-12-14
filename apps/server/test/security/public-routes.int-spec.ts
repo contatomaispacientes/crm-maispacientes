@@ -18,6 +18,7 @@ const DESIGN_PUBLIC_ROUTES = [
   'POST /invites/accept',
   'GET /health',
   'GET /health/scheduler',
+  'GET /health/worker',
   // Spec 01 (design, API).
   'GET /oauth/:provider/callback',
   'POST /connect-invites/inspect',
@@ -30,6 +31,7 @@ const DESIGN_PUBLIC_ROUTES = [
 const IMPLEMENTED_PUBLIC_ROUTES = [
   'GET /health',
   'GET /health/scheduler',
+  'GET /health/worker',
   'POST /auth/login',
   'POST /auth/login/totp',
   'POST /auth/refresh',

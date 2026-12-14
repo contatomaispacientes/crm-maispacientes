@@ -27,4 +27,14 @@ export class HealthController {
     res.status(report.status === 'ok' ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
     return report;
   }
+
+  /** Heartbeat do worker (processo sem porta): 503 sem batimento nos últimos 2 min. */
+  @Public()
+  @Get('worker')
+  @ApiOperation({ summary: 'Último batimento do worker' })
+  async worker(@Res({ passthrough: true }) res: Response) {
+    const report = await this.health.checkWorker();
+    res.status(report.status === 'ok' ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
+    return report;
+  }
 }

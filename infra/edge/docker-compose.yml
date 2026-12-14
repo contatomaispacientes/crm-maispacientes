@@ -32,7 +32,8 @@ services:
       driver: json-file
       options: { max-size: '20m', max-file: '5' }
 
-  # Monitores (FND-14.4): http://crm-api:3000/api/v1/health e .../health/scheduler pela rede edge.
+  # Monitores (FND-14.4): http://crm-api:3000/api/v1/health, .../health/scheduler e .../health/worker
+  # pela rede edge.
   kuma:
     image: louislam/uptime-kuma:1.23.16
     restart: unless-stopped

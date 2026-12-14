@@ -3,6 +3,7 @@ import type Redis from 'ioredis';
 import { REDIS, whenRedisReady } from '../../infra/redis/redis.module';
 import { SystemPrismaService } from '../../prisma/system-prisma.service';
 import { HEARTBEAT_KEY, HEARTBEAT_MAX_AGE_MS } from '../scheduling/scheduler-keys';
+import { WORKER_HEARTBEAT_KEY, WORKER_HEARTBEAT_MAX_AGE_MS } from './heartbeat-keys';
 
 export type CheckResult = 'ok' | 'error';
 
@@ -40,16 +41,25 @@ export class HealthService {
   ) {}
 
   /** FND-12.2: sem heartbeat, ilegível ou com mais de 2 min (ou Redis fora) é falha. */
-  async checkScheduler(): Promise<SchedulerReport> {
+  checkScheduler(): Promise<SchedulerReport> {
+    return this.readHeartbeat(HEARTBEAT_KEY, HEARTBEAT_MAX_AGE_MS);
+  }
+
+  /** Mesma regra para o worker, que grava `worker:heartbeat` a cada 15 s. */
+  checkWorker(): Promise<SchedulerReport> {
+    return this.readHeartbeat(WORKER_HEARTBEAT_KEY, WORKER_HEARTBEAT_MAX_AGE_MS);
+  }
+
+  private async readHeartbeat(key: string, maxAgeMs: number): Promise<SchedulerReport> {
     let heartbeat: string | null = null;
     await probe(async () => {
       await whenRedisReady(this.redis);
-      heartbeat = await this.redis.get(HEARTBEAT_KEY);
+      heartbeat = await this.redis.get(key);
     });
     const at = Date.parse(heartbeat ?? '');
     if (Number.isNaN(at)) return { status: 'degraded', lastHeartbeatAt: null };
     return {
-      status: Date.now() - at <= HEARTBEAT_MAX_AGE_MS ? 'ok' : 'degraded',
+      status: Date.now() - at <= maxAgeMs ? 'ok' : 'degraded',
       lastHeartbeatAt: new Date(at).toISOString(),
     };
   }
