@@ -1,24 +1,33 @@
 #!/usr/bin/env bash
 # Deploy na VPS (FND-14.2): chamado pelo deploy.yml por SSH, também serve para rollback manual.
 #   infra/scripts/deploy.sh <versão>     # versão = tag da imagem (sha do commit)
-# pull -> migrations (crm_owner) -> up -> espera a api ficar saudável. Se não ficar, volta para a versão
-# anterior (guardada em infra/.current-version). Migrations só andam para a frente: a versão anterior
-# precisa continuar funcionando com o schema novo (mudanças aditivas; ver docs/deploy.md).
+# pull -> migrations (crm_owner) -> up -> espera api, worker e scheduler saudáveis (healthcheck do Compose).
+# Se algum não ficar, volta para a versão anterior (guardada em infra/.current-version). Migrations só
+# andam para a frente: a versão anterior precisa continuar funcionando com o schema novo (mudanças
+# aditivas; ver docs/deploy.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 NEW="${1:?uso: deploy.sh <versão>}"
 PREV="$(cat .current-version 2>/dev/null || true)"
 TIMEOUT="${HEALTH_TIMEOUT:-120}"
 
+SERVICES=(api worker scheduler)
+
 wait_healthy() {
-  local id status end=$((SECONDS + TIMEOUT))
-  while [ "$SECONDS" -lt "$end" ]; do
-    id="$(docker compose ps -q api)"
-    status="$([ -n "$id" ] && docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id" || echo none)"
-    [ "$status" = healthy ] && return 0
-    sleep 3
+  local svc id status end=$((SECONDS + TIMEOUT))
+  for svc in "${SERVICES[@]}"; do
+    while :; do
+      id="$(docker compose ps -q "$svc")"
+      status="$([ -n "$id" ] && docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id" || echo none)"
+      [ "$status" = healthy ] && break
+      if [ "$SECONDS" -ge "$end" ]; then
+        echo "[deploy] $svc: $status" >&2
+        return 1
+      fi
+      sleep 3
+    done
   done
-  return 1
+  return 0
 }
 
 echo "[deploy] versão $NEW (anterior: ${PREV:-nenhuma})"
@@ -32,12 +41,12 @@ docker compose up -d --build --remove-orphans
 
 if wait_healthy; then
   echo "$NEW" > .current-version
-  echo "[deploy] OK: api saudável em $NEW"
+  echo "[deploy] OK: api, worker e scheduler saudáveis em $NEW"
   exit 0
 fi
 
-echo "[deploy] api não ficou saudável em ${TIMEOUT}s" >&2
-docker compose logs --tail 40 api >&2 || true
+echo "[deploy] serviços não ficaram saudáveis em ${TIMEOUT}s" >&2
+docker compose logs --tail 40 "${SERVICES[@]}" >&2 || true
 if [ -n "$PREV" ] && [ "$PREV" != "$NEW" ]; then
   echo "[deploy] rollback para $PREV" >&2
   export APP_VERSION="$PREV"

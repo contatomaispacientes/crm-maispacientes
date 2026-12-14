@@ -63,10 +63,12 @@ O certificado do Financeiro é reemitido pelo novo Caddy; os dados antigos do Ca
 `deploy.yml`: imagens `ghcr.io/<dono>/crmsociais-{server,tools,web}:<sha>` → SSH → `infra/scripts/deploy.sh <sha>`:
 
 1. `pull` das imagens, `migrate` (`prisma migrate deploy` como `crm_owner`), `up -d`.
-2. Espera o healthcheck da `api` (`/api/v1/health`) por até 120 s.
-3. Se não ficar saudável, o script volta sozinho para a versão anterior (guardada em `infra/.current-version`) e termina com erro, o que falha o job.
+2. Espera, por até 120 s no total, o healthcheck do Compose de `api` (`/api/v1/health`), `worker` e `scheduler`. Os dois últimos não têm porta: a cada ciclo que fala com o Redis, o processo regrava `/tmp/crm-worker-alive` ou `/tmp/crm-scheduler-alive` (tmpfs do contêiner), e o healthcheck exige o arquivo com menos de 60 s. O worker grava também `worker:heartbeat` no Redis, lido por `GET /api/v1/health/worker`.
+3. Se algum não ficar saudável, o script volta sozinho para a versão anterior (guardada em `infra/.current-version`) e termina com erro, o que falha o job.
 
 Rollback manual: `infra/scripts/deploy.sh <sha anterior>` (roda a migration, que é no-op, e sobe a versão antiga).
+
+**Conferir o worker e o scheduler** em `/opt/crmsociais/infra`: `docker compose ps` (coluna STATUS com `healthy` nos três) e `docker inspect --format '{{json .State.Health}}' $(docker compose ps -q worker)` para ver as últimas checagens. De fora da VPS, `https://app.<dominio>/api/v1/health/worker` responde 200 com `lastHeartbeatAt` recente. Imagens anteriores ao healthcheck do worker (antes de `feat(infra): healthcheck do worker…`) não gravam o arquivo: num rollback para elas, `worker` e `scheduler` ficam `unhealthy` (continuam rodando; o Compose não reinicia por isso) e o script avisa que o rollback não ficou saudável.
 
 **Comandos manuais do Compose** (`exec`, `run`, `logs`) em `/opt/crmsociais/infra`: antes, `export APP_VERSION=$(cat .current-version)`. As imagens só existem com a tag do commit; sem isso o Compose procura `:latest`, que não existe, e um `up` manual derrubaria os serviços.
 
@@ -89,6 +91,7 @@ Cadastrar no primeiro acesso:
 | --------------- | ----------------------------------------- | -------------------------------------------------------------------- |
 | API             | HTTP, 60 s                                | `http://crm-api:3000/api/v1/health`                                  |
 | Scheduler       | HTTP, 60 s, 2 falhas seguidas             | `http://crm-api:3000/api/v1/health/scheduler` (ciclo recente < 2 min) |
+| Worker          | HTTP, 60 s, 2 falhas seguidas             | `http://crm-api:3000/api/v1/health/worker` (batimento recente < 2 min) |
 | Site            | HTTP, 60 s                                | `https://app.<dominio>/`                                             |
 | Mídia           | HTTP, 60 s                                | `https://media.<dominio>/health` (RustFS pelo Caddy)                 |
 | Disco           | Push, intervalo 10 min                    | Token vai em `KUMA_DISK_PUSH_URL`; cron abaixo                       |

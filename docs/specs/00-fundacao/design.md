@@ -28,7 +28,7 @@ apps/server/
 │   │   ├── locations/ sub-contas e membros
 │   │   ├── media/     uploads, biblioteca
 │   │   ├── audit/     registro e consulta                             [porte + location_id]
-│   │   ├── health/    /health e /health/scheduler
+│   │   ├── health/    /health, /health/scheduler e /health/worker
 │   │   └── scheduling/ heartbeat e trava de instância única (Fase 1)
 │   └── cli/reset-totp.ts                                         (FND-03.6, último OWNER sem celular) [porte]
 └── test/{integration/, isolation/, security/, setup-containers.ts}
@@ -176,6 +176,7 @@ Base `/api/v1`. Paginação: `?page` (≥1) e `?pageSize` (1–100, padrão 20) 
 | DELETE | `/locations/:locationId/assets/:assetId` | `MEDIA_DELETE` | — | 204 | FND-09.4 |
 | GET | `/health` | público · `anonymous` | — | `{ db, redis }` (503 se algum falhar) | FND-12.2 |
 | GET | `/health/scheduler` | público · `anonymous` | — | `{ lastBeatAt }` (503 se > 120 s) | FND-12.2 |
+| GET | `/health/worker` | público · `anonymous` | — | `{ lastHeartbeatAt }` (503 se > 120 s) | FND-12.2 |
 
 `Asset` inclui `publicUrl = MEDIA_PUBLIC_URL + '/' + storage_key` (FND-09.6).
 
@@ -285,7 +286,7 @@ export const AuditQuerySchema = PaginationSchema.extend({
 **11. Auditoria** (FND-10): `AuditService.record({ action, entity, entityId, data })` lê agência, sub-conta e usuário do contexto. `data` passa por `redactForAudit()` (remove `password`, `token`, `secret`, `code`; e-mail mascarado `g***@d***.com`). IP gravado como HMAC. Ações: `auth.login`, `auth.login_failed`, `auth.logout`, `auth.refresh_reuse`, `auth.totp_enabled`, `auth.totp_disabled`, `auth.totp_reset`, `location.created`, `location.updated`, `location.archived`, `location.unarchived`, `user.invited`, `user.invite_resent`, `user.invite_accepted`, `user.updated`, `user.deactivated`, `user.activated`, `member.upserted`, `member.removed`, `asset.uploaded`, `asset.deleted`. Falha de login de e-mail sem conta não vira linha (sem agência): só log. A consulta devolve `userName` junto de `userId`; o `ipHash` não sai na resposta.
 
 **12. Base de segurança** (FND-02.6, FND-NF2, FND-NF3, FND-NF4)
-- `JwtAuthGuard` global; só `@Public()` libera, e apenas em: `auth/login`, `auth/login/totp`, `auth/refresh`, `invites/inspect`, `invites/accept`, `health`, `health/scheduler`. Um teste lista as rotas públicas registradas e compara com essa lista fechada (FND-02.6).
+- `JwtAuthGuard` global; só `@Public()` libera, e apenas em: `auth/login`, `auth/login/totp`, `auth/refresh`, `invites/inspect`, `invites/accept`, `health`, `health/scheduler`, `health/worker`. Um teste lista as rotas públicas registradas e compara com essa lista fechada (FND-02.6).
 - Senhas com argon2id (parâmetros padrão da lib, ≥ 19 MiB de memória). `.env` no `.gitignore`; `.env.example` versionado sem valores reais (FND-NF2).
 - `TOKEN_ENCRYPTION_KEY` (64 hex) só em variável de ambiente, nunca no banco; cifra AES-256-GCM com IV aleatório por valor e `keyVersion` no texto cifrado, para permitir rotação futura (FND-NF3, FND-03.5).
 - helmet, CORS só para `APP_URL` com `credentials`, HSTS no Caddy, cookies `Secure` (FND-NF4).
@@ -381,7 +382,7 @@ Formato: `{ error: { code, message, details? } }` [porte].
 - **Deploy** (FND-14.2): `deploy.yml` (main após CI verde): build e push das imagens no GHCR com tag do commit → SSH na VPS → `docker compose pull` → `docker compose run --rm migrate` (imagem `tools`, `prisma migrate deploy` com `DATABASE_MIGRATE_URL`) → `up -d` → espera `/health` saudável. Rollback: `APP_VERSION=<sha anterior> docker compose up -d`. Build fora da VPS para não disputar CPU com o Financeiro.
 - **Mídia provisória** (ADR-016): serviço `rustfs` (volume próprio, console desligado, sem porta) na rede `edge` com o alias `crm-media`; serviço `s3-init` (mesmo `init-bucket.sh` do dev) cria o bucket com leitura pública por chave e o CORS de `APP_URL`. O Caddy de borda serve `media.<dominio>` → `crm-media:9000`, sem o limite de corpo do app, e tem o domínio de mídia como alias na rede `edge`: api e worker (que também entra na `edge`) chegam ao RustFS pelo mesmo endereço público assinado na URL, sem sair da VPS. `S3_ENDPOINT=https://media.<dominio>`, `MEDIA_PUBLIC_URL=https://media.<dominio>/<bucket>`. Nenhuma linha de código muda; voltar ao R2 é trocar variáveis.
 - **Backup** (FND-14.3): contêiner `backup` com `pg_dump -Fc` diário às 03:30 e `rclone` para o R2 (retenção de 30 dias). Até a conta Cloudflare existir: cópia local em volume (30 dias) + snapshot semanal da Hostinger. `restore-test.sh` restaura num contêiner descartável e compara contagens; procedimento em `docs/deploy.md`.
-- **Monitoramento** (FND-14.4): Uptime Kuma (no Compose do edge, rota `status.<dominio>` com basic auth) checando `/api/v1/health` e `/api/v1/health/scheduler`; `disk-check.sh` (cron) envia push ao Kuma só com disco < 80% (sem push = alerta). Alertas por e-mail/Telegram.
+- **Monitoramento** (FND-14.4): Uptime Kuma (no Compose do edge, rota `status.<dominio>` com basic auth) checando `/api/v1/health`, `/api/v1/health/scheduler` e `/api/v1/health/worker`; `disk-check.sh` (cron) envia push ao Kuma só com disco < 80% (sem push = alerta). Alertas por e-mail/Telegram.
 - **Hardening** (FND-14.5): checklist da seção 11.10 da referência em `docs/deploy.md`, conferido na tarefa de produção (a VPS já é do Financeiro; só se ajusta o que faltar).
 - Sentry (FND-13.4): `SENTRY_DSN` opcional no server e `VITE_SENTRY_DSN` no web; sem DSN, desligado.
 - OpenAPI em `/api/docs` só com `NODE_ENV !== 'production'` (FND-13.2).
@@ -441,3 +442,4 @@ Cada teste cita o ID: `it('[FND-06.7] toda rota de sub-conta tem caso de isolame
 | 07/12/2026 | ADR-016 (tarefa 24): mídia de produção no RustFS da VPS até a volta ao R2. Detalhe não previsto no ADR: o domínio de mídia é alias do Caddy na rede `edge` e o `worker` entra nessa rede, para api e worker alcançarem o storage pelo host assinado sem depender de hairpin NAT. |
 | 02/12/2026 | Tarefa 23 (produção): (a) migrations e seed rodam num alvo `tools` do Dockerfile (Prisma CLI e tsx), nos serviços `migrate` e `seed` do Compose (perfil `tools`), em vez de `dist/db/migrate.js` na imagem da api, que fica só com dependências de produção; o `deploy.yml` publica três imagens (`server`, `tools`, `web`). (b) Variáveis da aplicação em `infra/app.env`, separadas do `infra/.env` do Compose, para a api não receber as senhas do Postgres e do R2. (c) O `backup` faz `pg_dump` como superusuário: as tabelas têm `FORCE RLS` e o `crm_owner` não enxergaria as linhas. (d) O rollback é automático: `infra/scripts/deploy.sh` volta para a versão anterior se a api não ficar saudável em 120 s; migrations só andam para a frente (mudança destrutiva em duas versões). (e) Com o R2, o volume de backup guarda 7 dias; sem R2, 30. (f) O Caddy de borda lê `ACME_EMAIL` (obrigatório) e importa `sites/*.caddy` para outros sites da VPS. |
 | 07/12/2026 | Tarefa 25 (primeiro deploy): (a) no `status.`, `/api/push/*` fica fora do basic auth (o token na URL é o segredo); com o basic auth, o cron do disco e o backup recebiam 401 e os monitores Push cairiam. (b) O serviço `seed` do Compose não exige mais `SEED_OWNER_*` com `:?`: depois do seed a senha sai do `.env`, e a variável obrigatória quebrava todo `docker compose`, inclusive o `deploy.sh`; o seed continua validando e-mail e política de senha. (c) Comandos manuais do Compose exportam `APP_VERSION` de `.current-version` (as imagens só têm a tag do commit). |
+| 14/12/2026 | Diagnóstico de deploy: o `worker` não tinha nenhum sinal de vida. Ganha `worker:heartbeat` no Redis a cada 15 s e a rota pública `GET /health/worker` (mesma regra do scheduler: 503 sem batimento em 120 s). `worker` e `scheduler` regravam um arquivo de vida em `/tmp` a cada ciclo com o Redis, lido pelo healthcheck do Compose; o `deploy.sh` espera api, worker e scheduler saudáveis antes de dar o deploy por bom. |
