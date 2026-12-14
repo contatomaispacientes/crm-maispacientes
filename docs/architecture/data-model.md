@@ -294,11 +294,11 @@ Extensão `pg_trgm` (índice da busca). Enum novo: `post_comment_status` (`PENDI
 ### post_comments — classe Tenant · PK `target_id`
 | Coluna | Tipo | Regra |
 | --- | --- | --- |
-| target_id | uuid | FK composta (`target_id`, `location_id`) → post_targets (`id`, `location_id`), `ON DELETE CASCADE` |
+| target_id | uuid | FK composta (`target_id`, `location_id`) → post_targets (`id`, `location_id`), `ON DELETE CASCADE`; único (`target_id`, `location_id`), exigido pelo Prisma na relação 1:1 |
 | location_id | uuid FK → locations | |
 | platform | `social_platform` | CHECK `INSTAGRAM` ou `FACEBOOK` |
 | status | `post_comment_status` | |
-| attempt | int | Padrão 0; +1 a cada reserva; chave `comment-<targetId>-<attempt>` |
+| attempt | int | Padrão 0 (CHECK ≥ 0); +1 a cada reserva; chave `comment-<targetId>-<attempt>` |
 | auto_retries | int | 0 a 5 (CHECK) |
 | next_attempt_at | timestamptz nulo | Em `PENDING` e `RETRYING` |
 | lease_until | timestamptz nulo | Em `SENDING` |
@@ -322,3 +322,4 @@ Roles: `crm_app` com DML em `post_comments`; `crm_system` lê só `post_comments
 | 09/12/2026 | Spec 02 (design em revisão): `posts`, `post_media`, `post_targets`, cinco enums e o gatilho `post_targets_refresh_post`; único (`id`, `location_id`) em `assets`; medidas de `assets` preenchidas pela medição (ADR-021). A migration entra na tarefa de schema da spec 02, depois da aprovação. |
 | 10/12/2026 | Spec 02, tarefa 2 (migration `20261210000000_motor`): índice em `post_media.asset_id`; CHECKs de legenda, versão, tentativas e posição; o gatilho trava a linha do post antes de agregar (destinos do mesmo post em transações concorrentes). |
 | 14/12/2026 | Spec 03 (design em revisão): `posts.first_comment`, `planned_at`, `search_text` (extensão `pg_trgm`), `post_targets.first_comment_override`, único (`id`, `location_id`) em `post_targets`, tabela `post_comments` e enum `post_comment_status`. A migration entra na tarefa de schema da spec 03, depois da aprovação. |
+| 14/12/2026 | Spec 03, tarefa 2 (migration `20261214000000_composer`): extensão `pg_trgm`; único (`target_id`, `location_id`) em `post_comments` (o Prisma exige na relação 1:1 com FK composta); CHECK `attempt >= 0` em `post_comments`; `search_text` dos posts existentes preenchido na migration com `translate` das letras acentuadas e `lower` (sem `unaccent`), e pelo service dali em diante. |

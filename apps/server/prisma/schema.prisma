@@ -52,8 +52,9 @@ model Location {
   socialClaims   SocialAccountClaim[]
   connectInvites SocialConnectInvite[]
 
-  posts       Post[]
-  postTargets PostTarget[]
+  posts        Post[]
+  postTargets  PostTarget[]
+  postComments PostComment[]
 
   // Alvo da FK composta de location_users: garante que o vínculo é da mesma agência.
   @@unique([id, agencyId])
@@ -486,19 +487,35 @@ enum PostHoldReason {
   @@map("post_hold_reason")
 }
 
+enum PostCommentStatus {
+  PENDING
+  SENDING
+  RETRYING
+  PUBLISHED
+  FAILED
+
+  @@map("post_comment_status")
+}
+
 /// Classe Tenant. Apagar é lógico (deleted_at).
 model Post {
-  id          String     @id @default(uuid()) @db.Uuid
-  locationId  String     @map("location_id") @db.Uuid
-  caption     String
-  version     Int        @default(1)
-  status      PostStatus @default(DRAFT)
-  scheduledAt DateTime?  @map("scheduled_at") @db.Timestamptz
-  createdBy   String     @map("created_by") @db.Uuid
-  updatedBy   String?    @map("updated_by") @db.Uuid
-  deletedAt   DateTime?  @map("deleted_at") @db.Timestamptz
-  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  id           String     @id @default(uuid()) @db.Uuid
+  locationId   String     @map("location_id") @db.Uuid
+  caption      String
+  version      Int        @default(1)
+  status       PostStatus @default(DRAFT)
+  scheduledAt  DateTime?  @map("scheduled_at") @db.Timestamptz
+  /// Primeiro comentário-base (Instagram e Facebook, spec 03).
+  firstComment String?    @map("first_comment")
+  /// Dia e hora pretendidos do rascunho; o calendário usa coalesce(scheduled_at, planned_at).
+  plannedAt    DateTime?  @map("planned_at") @db.Timestamptz
+  /// Legenda e ajustes normalizados (normalizeSearch), gravados pelo service; índice trigram.
+  searchText   String     @default("") @map("search_text")
+  createdBy    String     @map("created_by") @db.Uuid
+  updatedBy    String?    @map("updated_by") @db.Uuid
+  deletedAt    DateTime?  @map("deleted_at") @db.Timestamptz
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
   location Location     @relation(fields: [locationId], references: [id])
   creator  User         @relation("PostCreatedBy", fields: [createdBy], references: [id])
@@ -528,40 +545,69 @@ model PostMedia {
 
 /// Classe Tenant. Um destino por conta: formato, ajustes, estado do envio e resultado.
 model PostTarget {
-  id              String             @id @default(uuid()) @db.Uuid
-  postId          String             @map("post_id") @db.Uuid
-  locationId      String             @map("location_id") @db.Uuid
-  accountId       String             @map("account_id") @db.Uuid
-  platform        SocialPlatform
-  format          PostFormat
-  captionOverride String?            @map("caption_override")
-  options         Json               @default("{}")
-  status          PostTargetStatus   @default(DRAFT)
-  statusChangedAt DateTime           @default(now()) @map("status_changed_at") @db.Timestamptz
-  runAt           DateTime?          @map("run_at") @db.Timestamptz
-  nextAttemptAt   DateTime?          @map("next_attempt_at") @db.Timestamptz
-  attempt         Int                @default(0)
-  autoRetries     Int                @default(0) @map("auto_retries")
-  queuedAt        DateTime?          @map("queued_at") @db.Timestamptz
-  startedAt       DateTime?          @map("started_at") @db.Timestamptz
-  sendStartedAt   DateTime?          @map("send_started_at") @db.Timestamptz
-  publishedAt     DateTime?          @map("published_at") @db.Timestamptz
-  leaseUntil      DateTime?          @map("lease_until") @db.Timestamptz
-  preparedVersion Int?               @map("prepared_version")
-  publishStateEnc String?            @map("publish_state_enc")
-  externalId      String?            @map("external_id")
-  permalink       String?
-  failureReason   PostFailureReason? @map("failure_reason")
-  failureMessage  String?            @map("failure_message")
-  holdReason      PostHoldReason?    @map("hold_reason")
-  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  id                   String             @id @default(uuid()) @db.Uuid
+  postId               String             @map("post_id") @db.Uuid
+  locationId           String             @map("location_id") @db.Uuid
+  accountId            String             @map("account_id") @db.Uuid
+  platform             SocialPlatform
+  format               PostFormat
+  captionOverride      String?            @map("caption_override")
+  firstCommentOverride String?            @map("first_comment_override")
+  options              Json               @default("{}")
+  status               PostTargetStatus   @default(DRAFT)
+  statusChangedAt      DateTime           @default(now()) @map("status_changed_at") @db.Timestamptz
+  runAt                DateTime?          @map("run_at") @db.Timestamptz
+  nextAttemptAt        DateTime?          @map("next_attempt_at") @db.Timestamptz
+  attempt              Int                @default(0)
+  autoRetries          Int                @default(0) @map("auto_retries")
+  queuedAt             DateTime?          @map("queued_at") @db.Timestamptz
+  startedAt            DateTime?          @map("started_at") @db.Timestamptz
+  sendStartedAt        DateTime?          @map("send_started_at") @db.Timestamptz
+  publishedAt          DateTime?          @map("published_at") @db.Timestamptz
+  leaseUntil           DateTime?          @map("lease_until") @db.Timestamptz
+  preparedVersion      Int?               @map("prepared_version")
+  publishStateEnc      String?            @map("publish_state_enc")
+  externalId           String?            @map("external_id")
+  permalink            String?
+  failureReason        PostFailureReason? @map("failure_reason")
+  failureMessage       String?            @map("failure_message")
+  holdReason           PostHoldReason?    @map("hold_reason")
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
   location Location      @relation(fields: [locationId], references: [id])
   post     Post          @relation(fields: [postId, locationId], references: [id, locationId], onDelete: Cascade)
   account  SocialAccount @relation(fields: [accountId, locationId], references: [id, locationId], onDelete: Restrict)
+  comment  PostComment?
 
   @@unique([postId, accountId])
+  @@unique([id, locationId])
   @@index([accountId, status])
   @@map("post_targets")
+}
+
+/// Classe Tenant. Ciclo do primeiro comentário de um destino publicado (spec 03); não muda o
+/// status do destino. O texto vem de first_comment_override ?? posts.first_comment no envio.
+model PostComment {
+  targetId       String            @id @map("target_id") @db.Uuid
+  locationId     String            @map("location_id") @db.Uuid
+  platform       SocialPlatform
+  status         PostCommentStatus @default(PENDING)
+  attempt        Int               @default(0)
+  autoRetries    Int               @default(0) @map("auto_retries")
+  nextAttemptAt  DateTime?         @map("next_attempt_at") @db.Timestamptz
+  leaseUntil     DateTime?         @map("lease_until") @db.Timestamptz
+  sendStartedAt  DateTime?         @map("send_started_at") @db.Timestamptz
+  externalId     String?           @map("external_id")
+  permalink      String?
+  failureMessage String?           @map("failure_message")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  location Location   @relation(fields: [locationId], references: [id])
+  target   PostTarget @relation(fields: [targetId, locationId], references: [id, locationId], onDelete: Cascade)
+
+  /// Exigido pelo Prisma na relação 1:1 com FK composta (target_id já é a PK).
+  @@unique([targetId, locationId])
+  @@map("post_comments")
 }
