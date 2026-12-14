@@ -18,6 +18,8 @@ import {
   type PostTargetStatus,
   type ResolveOverdueInput,
   type ScheduleInputData,
+  type ShiftUnit,
+  shiftInstant,
   startOfDayInTimeZone,
   type TargetInputData,
   type UpdatePostInput,
@@ -47,6 +49,7 @@ import {
   postLocked,
   postNotDeletable,
   postNotFound,
+  postNotScheduled,
   postValidationFailed,
   postVersionConflict,
   scheduleInPast,
@@ -92,7 +95,11 @@ interface LockedRow {
   captionOverride: string | null;
   firstCommentOverride: string | null;
   options: Prisma.JsonValue;
+  runAt: Date | null;
 }
+
+/** Auditoria de quem chama: `false` quando ele registra a própria ação; `bulkId` na ação em massa. */
+type AuditOption = false | { bulkId?: string };
 
 /** Conteúdo-base do post que a validação lê (legenda e primeiro comentário). */
 interface PostBase {
@@ -417,6 +424,12 @@ export class PostsService {
 
   /** Regra 4 (AGE-04.2, AGE-04.4): ou cancela todos os que faltam sair, ou nenhum. */
   async cancel(locationId: string, postId: string): Promise<PostDetail> {
+    await this.applyCancel(locationId, postId);
+    return this.get(locationId, postId);
+  }
+
+  /** O mesmo que `cancel`, sem devolver o post: a ação em massa reutiliza (CMP-10.3). */
+  async applyCancel(locationId: string, postId: string, bulkId?: string): Promise<void> {
     const discards = await this.prisma.tenantTransaction(async (tx) => {
       const { targets } = await this.lockPost(tx, locationId, postId);
       const inFlight = targets.filter((t) => IN_FLIGHT.has(t.status));
@@ -429,18 +442,22 @@ export class PostsService {
           data: { status: 'CANCELED', statusChangedAt: new Date() },
         });
         await this.audit.record(
-          { action: 'post.canceled', entity: 'post', entityId: postId, data: { targets: toCancel } },
+          {
+            action: 'post.canceled',
+            entity: 'post',
+            entityId: postId,
+            data: { targets: toCancel, ...(bulkId && { bulkId }) },
+          },
           tx,
         );
       }
       return this.dispatch.takePrepared(tx, postId, toCancel);
     });
     await this.dispatch.discard(discards);
-    return this.get(locationId, postId);
   }
 
   /** Regra 4 (AGE-04.5): apagar é lógico e não tira o post da rede. */
-  async remove(locationId: string, postId: string): Promise<void> {
+  async remove(locationId: string, postId: string, bulkId?: string): Promise<void> {
     const discards = await this.prisma.tenantTransaction(async (tx) => {
       const { targets } = await this.lockPost(tx, locationId, postId);
       if (!targets.every((t) => t.status === 'DRAFT') && !canPublish()) throw forbidden();
@@ -451,13 +468,46 @@ export class PostsService {
           action: 'post.deleted',
           entity: 'post',
           entityId: postId,
-          data: { targets: targets.map((t) => ({ id: t.id, status: t.status })) },
+          data: {
+            targets: targets.map((t) => ({ id: t.id, status: t.status })),
+            ...(bulkId && { bulkId }),
+          },
         },
         tx,
       );
       return this.dispatch.takePrepared(tx, postId);
     });
     await this.dispatch.discard(discards);
+  }
+
+  /**
+   * Regra 3.3 da spec 03 (CMP-10.2): "Adiar" um post da ação em massa. O horário-base é o menor
+   * `run_at` dos destinos que agendar alcança; o novo segue a Regra 2 como um agendamento comum.
+   */
+  async shift(
+    locationId: string,
+    postId: string,
+    shift: { amount: number; unit: ShiftUnit; timeZone: string },
+    bulkId?: string,
+  ): Promise<void> {
+    const now = new Date();
+    const scheduled = await this.prisma.tenantTransaction(async (tx) => {
+      const { post, targets } = await this.lockPost(tx, locationId, postId);
+      const inFlight = targets.filter((t) => IN_FLIGHT.has(t.status));
+      if (inFlight.length > 0) throw postLocked(inFlight.map(locked));
+      const affected = targets.filter((t) => SCHEDULABLE.includes(t.status));
+      if (affected.length === 0) throw postLocked(targets.map(locked));
+      const runAts = affected.flatMap((t) => (t.runAt ? [t.runAt.getTime()] : []));
+      if (runAts.length === 0) throw postNotScheduled();
+
+      const at = shiftInstant(Math.min(...runAts), shift.amount, shift.unit, shift.timeZone);
+      at.setUTCSeconds(0, 0);
+      return this.scheduleLocked(tx, locationId, post, targets, { at: at.toISOString() }, now, {
+        bulkId,
+      });
+    });
+    await this.dispatch.discard(scheduled.discards);
+    await this.kickIfSoon(locationId, scheduled, now);
   }
 
   /**
@@ -640,7 +690,7 @@ export class PostsService {
     input: ScheduleInputData,
     now: Date,
     /** Falso quando quem chama registra a própria ação (decisão sobre vencido, AGE-09.4). */
-    audited = true,
+    audit: AuditOption = {},
   ): Promise<Scheduled> {
     const inFlight = targets.filter((t) => IN_FLIGHT.has(t.status));
     if (inFlight.length > 0) throw postLocked(inFlight.map(locked));
@@ -668,13 +718,13 @@ export class PostsService {
     });
     // CMP-08.1: o dia pretendido acompanha o horário agendado.
     await tx.post.update({ where: { id: post.id }, data: { plannedAt: at } });
-    if (audited) {
+    if (audit) {
       await this.audit.record(
         {
           action: post.scheduledAt ? 'post.rescheduled' : 'post.scheduled',
           entity: 'post',
           entityId: post.id,
-          data: { at: at.toISOString(), targetIds },
+          data: { at: at.toISOString(), targetIds, ...(audit.bulkId && { bulkId: audit.bulkId }) },
         },
         tx,
       );
@@ -853,6 +903,7 @@ const LOCKED_SELECT = {
   captionOverride: true,
   firstCommentOverride: true,
   options: true,
+  runAt: true,
 } as const satisfies Prisma.PostTargetSelect;
 
 const LIST_ORDER = [

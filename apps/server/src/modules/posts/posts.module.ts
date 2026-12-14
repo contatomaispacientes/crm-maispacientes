@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BulkService } from './bulk.service';
 import { CalendarService } from './calendar.service';
 import { ApiPostDispatcher, PostDispatcher } from './post-dispatcher';
 import { PostsController } from './posts.controller';
@@ -9,6 +10,11 @@ import { PostsService } from './posts.service';
 @Module({
   imports: [PostsDispatchModule],
   controllers: [PostsController],
-  providers: [PostsService, CalendarService, { provide: PostDispatcher, useClass: ApiPostDispatcher }],
+  providers: [
+    PostsService,
+    CalendarService,
+    BulkService,
+    { provide: PostDispatcher, useClass: ApiPostDispatcher },
+  ],
 })
 export class PostsModule {}

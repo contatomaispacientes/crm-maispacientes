@@ -37,6 +37,7 @@ export const AUDIT_ACTIONS = [
   'post.rescheduled',
   'post.canceled',
   'post.deleted',
+  'post.bulk_action',
   'post_target.published',
   'post_target.failed',
   'post_target.retrying',

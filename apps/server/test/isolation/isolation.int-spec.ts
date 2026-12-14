@@ -252,6 +252,32 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
       },
     );
 
+    it.each(['SHIFT', 'CANCEL', 'DELETE'] as const)(
+      '[CMP-10.4][CMP-NF4] ação em massa %s pela A1 com posts de outra sub-conta → POST_NOT_FOUND na linha',
+      async (action) => {
+        const others = [posts[ids.locationA2]!, posts[ids.locationB1]!];
+        const before = [await snapshot(ids.locationA2), await snapshot(ids.locationB1)];
+        const body = {
+          action,
+          postIds: others,
+          ...(action === 'SHIFT' && { amount: 1, unit: 'DAYS' }),
+        };
+        const res = await send(
+          { method: 'POST', path: '', body },
+          `/locations/${ids.locationA1}/posts/bulk`,
+          actors['OWNER da agência A']!,
+        );
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ total: 2, succeeded: 0 });
+        expect(res.body.failed).toEqual(
+          others.map((postId) =>
+            expect.objectContaining({ postId, code: 'POST_NOT_FOUND', captionPreview: '' }),
+          ),
+        );
+        expect([await snapshot(ids.locationA2), await snapshot(ids.locationB1)]).toEqual(before);
+      },
+    );
+
     it('[AGE-11.1] a lista de posts da A1 não traz post de outra sub-conta', async () => {
       const res = await send(
         { method: 'GET', path: '' },

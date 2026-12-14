@@ -1,4 +1,7 @@
 import {
+  BulkBody,
+  type BulkBodyInput,
+  type BulkResult,
   CalendarQuery,
   type CalendarQueryInput,
   type CalendarResponse,
@@ -39,13 +42,14 @@ import { CurrentAuth } from '../../common/auth/current-auth.decorator';
 import { Requires } from '../../common/auth/requires.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { RateLimit } from '../../common/throttling/rate-limit.decorator';
+import { BulkService } from './bulk.service';
 import { CalendarService } from './calendar.service';
 import { PostsService } from './posts.service';
 
 const uuid = new ZodValidationPipe(UuidSchema);
 
 /**
- * Posts da sub-conta (AGE-01, AGE-03, AGE-04, AGE-08.5, AGE-09.4, AGE-11). As rotas de escrita exigem o mínimo do papel; o
+ * Posts da sub-conta (AGE-01, AGE-03, AGE-04, AGE-08.5, AGE-09.4, AGE-11, CMP-10). As rotas de escrita exigem o mínimo do papel; o
  * service sobe para POSTS_PUBLISH quando o post já não é rascunho.
  */
 @ApiTags('posts')
@@ -55,6 +59,7 @@ export class PostsController {
   constructor(
     private readonly posts: PostsService,
     private readonly calendar: CalendarService,
+    private readonly bulkActions: BulkService,
   ) {}
 
   @Requires('POSTS_VIEW')
@@ -96,6 +101,18 @@ export class PostsController {
     @Query(new ZodValidationPipe(ListPostsQuery)) query: ListPostsQueryInput,
   ): Promise<PostIdsResponse> {
     return this.posts.ids(locationId, query);
+  }
+
+  @Requires('POSTS_PUBLISH')
+  @RateLimit('posts_bulk')
+  @Post('bulk')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Adiar, cancelar ou apagar vários posts, cada um de forma independente' })
+  bulk(
+    @Param('locationId', uuid) locationId: string,
+    @Body(new ZodValidationPipe(BulkBody)) body: BulkBodyInput,
+  ): Promise<BulkResult> {
+    return this.bulkActions.apply(locationId, body);
   }
 
   @Requires('POSTS_VIEW')
