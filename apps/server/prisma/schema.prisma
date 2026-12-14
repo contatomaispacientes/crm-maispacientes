@@ -56,6 +56,11 @@ model Location {
   postTargets  PostTarget[]
   postComments PostComment[]
 
+  postMetrics         PostMetric[]
+  postMetricSnapshots PostMetricSnapshot[]
+  accountMetrics      AccountMetricsDaily[]
+  metricSyncs         MetricSync[]
+
   // Alvo da FK composta de location_users: garante que o vínculo é da mesma agência.
   @@unique([id, agencyId])
   @@index([agencyId, status])
@@ -365,6 +370,8 @@ model SocialAccount {
   claims             SocialAccountClaim[]
   notices            SocialAccountNotice[]
   postTargets        PostTarget[]
+  dailyMetrics       AccountMetricsDaily[]
+  metricSync         MetricSync?
 
   @@unique([id, locationId])
   @@unique([locationId, platform, externalId])
@@ -575,10 +582,12 @@ model PostTarget {
   createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  location Location      @relation(fields: [locationId], references: [id])
-  post     Post          @relation(fields: [postId, locationId], references: [id, locationId], onDelete: Cascade)
-  account  SocialAccount @relation(fields: [accountId, locationId], references: [id, locationId], onDelete: Restrict)
-  comment  PostComment?
+  location  Location             @relation(fields: [locationId], references: [id])
+  post      Post                 @relation(fields: [postId, locationId], references: [id, locationId], onDelete: Cascade)
+  account   SocialAccount        @relation(fields: [accountId, locationId], references: [id, locationId], onDelete: Restrict)
+  comment   PostComment?
+  metrics   PostMetric?
+  snapshots PostMetricSnapshot[]
 
   @@unique([postId, accountId])
   @@unique([id, locationId])
@@ -610,4 +619,109 @@ model PostComment {
   /// Exigido pelo Prisma na relação 1:1 com FK composta (target_id já é a PK).
   @@unique([targetId, locationId])
   @@map("post_comments")
+}
+
+// ───────── Spec 04: métricas e dashboard ─────────
+// Índices parciais de post_targets (published_at), CHECKs e RLS na migration (Prisma não expressa).
+
+enum MetricStage {
+  T1H
+  T24H
+  T7D
+
+  @@map("metric_stage")
+}
+
+enum MetricSyncError {
+  PERMISSION_MISSING
+  AUTH
+  TEMPORARY
+  RATE_LIMITED
+
+  @@map("metric_sync_error")
+}
+
+/// Classe Tenant. Último valor coletado de cada destino publicado e o estado da coleta (MET-01).
+model PostMetric {
+  targetId      String           @id @map("target_id") @db.Uuid
+  locationId    String           @map("location_id") @db.Uuid
+  stage         MetricStage?
+  views         Int?
+  reach         Int?
+  likes         Int?
+  comments      Int?
+  shares        Int?
+  saves         Int?
+  collectedAt   DateTime?        @map("collected_at") @db.Timestamptz
+  failures      Int              @default(0)
+  nextAttemptAt DateTime?        @map("next_attempt_at") @db.Timestamptz
+  lastError     MetricSyncError? @map("last_error")
+  done          Boolean          @default(false)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  location Location   @relation(fields: [locationId], references: [id])
+  target   PostTarget @relation(fields: [targetId, locationId], references: [id, locationId], onDelete: Cascade)
+
+  /// Exigido pelo Prisma na relação 1:1 com FK composta (target_id já é a PK).
+  @@unique([targetId, locationId])
+  @@map("post_metrics")
+}
+
+/// Classe Tenant. Uma linha por coleta de marco de um destino (curva 1h/24h/7d).
+model PostMetricSnapshot {
+  targetId    String      @map("target_id") @db.Uuid
+  locationId  String      @map("location_id") @db.Uuid
+  stage       MetricStage
+  collectedAt DateTime    @map("collected_at") @db.Timestamptz
+  views       Int?
+  reach       Int?
+  likes       Int?
+  comments    Int?
+  shares      Int?
+  saves       Int?
+
+  location Location   @relation(fields: [locationId], references: [id])
+  target   PostTarget @relation(fields: [targetId, locationId], references: [id, locationId], onDelete: Cascade)
+
+  @@id([targetId, stage])
+  @@map("post_metric_snapshots")
+}
+
+/// Classe Tenant. Uma linha por conta e dia: seguidores (dia local) e alcance/visualizações (dia da Meta).
+model AccountMetricsDaily {
+  accountId   String   @map("account_id") @db.Uuid
+  locationId  String   @map("location_id") @db.Uuid
+  date        DateTime @db.Date
+  followers   Int?
+  reach       Int?
+  views       Int?
+  collectedAt DateTime @map("collected_at") @db.Timestamptz
+
+  location Location      @relation(fields: [locationId], references: [id])
+  account  SocialAccount @relation(fields: [accountId, locationId], references: [id, locationId], onDelete: Cascade)
+
+  @@id([accountId, date])
+  @@index([locationId, date])
+  @@map("account_metrics_daily")
+}
+
+/// Classe Tenant. Frescor e agenda da coleta diária de cada conta (MET-02, MET-03).
+model MetricSync {
+  accountId     String           @id @map("account_id") @db.Uuid
+  locationId    String           @map("location_id") @db.Uuid
+  lastSuccessAt DateTime?        @map("last_success_at") @db.Timestamptz
+  nextRunAt     DateTime         @map("next_run_at") @db.Timestamptz
+  failures      Int              @default(0)
+  lastError     MetricSyncError? @map("last_error")
+  lastErrorAt   DateTime?        @map("last_error_at") @db.Timestamptz
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  location Location      @relation(fields: [locationId], references: [id])
+  account  SocialAccount @relation(fields: [accountId, locationId], references: [id, locationId], onDelete: Cascade)
+
+  /// Exigido pelo Prisma na relação 1:1 com FK composta (account_id já é a PK).
+  @@unique([accountId, locationId])
+  @@index([nextRunAt])
+  @@map("metric_syncs")
 }
