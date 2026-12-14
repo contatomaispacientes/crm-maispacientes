@@ -197,7 +197,15 @@ function CalendarSearch({
   );
 }
 
-function FilterButton({ label, count, children }: { label: string; count: number; children: ReactNode }) {
+export function FilterButton({
+  label,
+  count,
+  children,
+}: {
+  label: string;
+  count: number;
+  children: ReactNode;
+}) {
   const name = count > 0 ? `${label}: ${count} ${count === 1 ? 'selecionado' : 'selecionados'}` : label;
   return (
     <Popover>
@@ -230,7 +238,7 @@ function FilterButton({ label, count, children }: { label: string; count: number
   );
 }
 
-const toggle = <T,>(items: readonly T[], item: T) =>
+export const toggle = <T,>(items: readonly T[], item: T) =>
   items.includes(item) ? items.filter((current) => current !== item) : [...items, item];
 
 function StatusFilter({
@@ -300,7 +308,7 @@ function AccountsFilter({
   );
 }
 
-function AccountAvatar({ account }: { account: SocialAccountDto }) {
+export function AccountAvatar({ account }: { account: SocialAccountDto }) {
   return account.avatarUrl ? (
     <img src={account.avatarUrl} alt="" className="size-6 shrink-0 rounded-full object-cover" />
   ) : (
@@ -310,7 +318,7 @@ function AccountAvatar({ account }: { account: SocialAccountDto }) {
   );
 }
 
-function CheckRow({
+export function CheckRow({
   checked,
   disabled,
   onChange,
