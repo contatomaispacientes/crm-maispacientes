@@ -6,7 +6,11 @@
  */
 import { type PostFailureMessageKey, z } from '@crmsociais/shared';
 import { MetaGraph, type MetaAppConfig, type MetaError, parse } from '../meta-graph';
+import { COMMENT_VERIFY_LIMIT, commentErrorMap, findOwnComment, parseMetaTime } from './meta-comment';
 import {
+  type CommentContext,
+  type CommentVerifyContext,
+  type CommentVerifyResult,
   type PublishContext,
   type PublishResult,
   type PublishState,
@@ -34,6 +38,18 @@ const permalinkSchema = z.object({ permalink_url: z.string().optional() });
 const postsSchema = z.object({
   data: z.array(
     z.object({ id: z.string(), message: z.string().optional(), permalink_url: z.string().optional() }),
+  ),
+});
+
+const commentsSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      message: z.string().optional(),
+      created_time: z.string().optional(),
+      permalink_url: z.string().optional(),
+      from: z.object({ id: z.string() }).optional(),
+    }),
   ),
 });
 
@@ -161,6 +177,71 @@ export class FacebookPublisher implements SocialPublisher {
         permalink: match.permalink_url ? absolute(match.permalink_url) : fallbackLink(match.id),
       },
     };
+  }
+
+  /** Primeiro comentário como a Página (CMP-11.3): `POST /{post-id}/comments` e o link. */
+  async publishComment({ credentials, comment, markSendStarted }: CommentContext): Promise<PublishResult> {
+    const token = credentials.accessToken;
+    await markSendStarted();
+    const created = parse(
+      idSchema,
+      await this.graph.postAs(
+        token,
+        'fb_create_comment',
+        `${comment.postExternalId}/comments`,
+        { message: comment.text },
+        commentErrorMap,
+      ),
+    );
+    return { externalId: created.id, permalink: await this.commentLink(token, created.id) };
+  }
+
+  /** Regra 4.5: os comentários do post, do mais novo ao mais velho, procurando o da Página. */
+  async verifyComment({
+    credentials,
+    comment,
+    sendStartedAt,
+  }: CommentVerifyContext): Promise<CommentVerifyResult> {
+    const { data } = parse(
+      commentsSchema,
+      await this.graph.getAs(
+        credentials.accessToken,
+        'fb_list_comments',
+        `${comment.postExternalId}/comments`,
+        {
+          fields: 'id,message,from,created_time,permalink_url',
+          filter: 'stream',
+          order: 'reverse_chronological',
+          limit: COMMENT_VERIFY_LIMIT,
+        },
+        commentErrorMap,
+      ),
+    );
+    return findOwnComment(
+      data.map((c) => ({
+        id: c.id,
+        text: c.message ?? '',
+        authorId: c.from?.id,
+        at: parseMetaTime(c.created_time),
+        permalink: c.permalink_url ? absolute(c.permalink_url) : null,
+      })),
+      credentials.externalId,
+      comment.text,
+      sendStartedAt,
+    );
+  }
+
+  /** O link é um extra (CMP-11.6): o comentário já existe, nenhum erro aqui o desfaz. */
+  private async commentLink(token: string, commentId: string): Promise<string | null> {
+    try {
+      const body = await this.graph.getAs(token, 'fb_comment_permalink', commentId, {
+        fields: 'permalink_url',
+      });
+      const url = parse(permalinkSchema, body).permalink_url;
+      return url ? absolute(url) : null;
+    } catch {
+      return null;
+    }
   }
 
   private async uploadUnpublished(token: string, page: string, target: PublishTarget): Promise<string[]> {

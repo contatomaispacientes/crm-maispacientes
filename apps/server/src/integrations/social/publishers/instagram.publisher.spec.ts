@@ -7,6 +7,9 @@ import { appSecretProof } from '../http';
 import { ProviderAuthError, ProviderTemporaryError } from '../social-provider';
 import { InstagramPublisher, type InstagramState } from './instagram.publisher';
 import {
+  type CommentContext,
+  CommentRejectedError,
+  type CommentVerifyContext,
   type PublishContext,
   type PublishMedia,
   type PublishState,
@@ -378,6 +381,100 @@ describe('InstagramPublisher.verify', () => {
     ).resolves.toMatchObject({
       status: 'PUBLISHED',
       result: { externalId: MEDIA_ID },
+    });
+  });
+});
+
+describe('InstagramPublisher.publishComment', () => {
+  const comments = fixture('comment-errors');
+  const failComment = (name: string, httpStatus = 400): Reply => ({
+    status: httpStatus,
+    body: comments[name],
+  });
+  const commentCtx = () => {
+    const order: string[] = [];
+    const ctx: CommentContext = {
+      credentials: { accountId: 'acc-1', externalId: IG_USER, accessToken: TOKEN },
+      comment: { targetId: 't-1', postExternalId: MEDIA_ID, text: '#saude #bemestar' },
+      markSendStarted: vi.fn(async () => {
+        order.push('send');
+      }),
+    };
+    return { ctx, order };
+  };
+
+  it('[CMP-11.3] comenta no post publicado, marcando o envio antes do POST', async () => {
+    const calls = graph(ok('comment-create'));
+    const { ctx, order } = commentCtx();
+    const result = await publisher.publishComment(ctx);
+
+    expect(result).toEqual({ externalId: '17858893269000001', permalink: null });
+    expect(order).toEqual(['send']);
+    expect(calls[0]!.method).toBe('POST');
+    expect(path(calls[0]!)).toBe(`${MEDIA_ID}/comments`);
+    expect(calls[0]!.form.get('message')).toBe('#saude #bemestar');
+    expect(calls[0]!.form.get('access_token')).toBe(TOKEN);
+  });
+
+  it.each([
+    ['invalidText', 'CONTENT', 'CONTENT_REJECTED'],
+    ['spam', 'CONTENT', 'CONTENT_REJECTED'],
+    ['permission', 'PERMISSION', 'PERMISSION_MISSING'],
+    ['permissionScope', 'PERMISSION', 'PERMISSION_MISSING'],
+    ['postUnavailable', 'POST_UNAVAILABLE', 'POST_UNAVAILABLE'],
+  ] as const)(
+    '[CMP-11.4] erro %s recusa só o comentário (%s), sem mandar a conta reconectar',
+    async (name, reason, key) => {
+      graph(failComment(name));
+      const error = await publisher.publishComment(commentCtx().ctx).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(CommentRejectedError);
+      expect(error).toMatchObject({ reason, messageKey: key });
+    },
+  );
+
+  it('[CMP-11.4] token vencido vira erro de acesso (a conta vai para reconexão)', async () => {
+    graph(failComment('tokenExpired', 401));
+    await expect(publisher.publishComment(commentCtx().ctx)).rejects.toBeInstanceOf(ProviderAuthError);
+  });
+
+  it('[CMP-11.4] falha da rede é temporária (o ciclo confere antes de tentar de novo)', async () => {
+    graph(failComment('serverError', 500));
+    await expect(publisher.publishComment(commentCtx().ctx)).rejects.toBeInstanceOf(ProviderTemporaryError);
+  });
+});
+
+describe('InstagramPublisher.verifyComment', () => {
+  const verifyCtx = (sendStartedAt: string, text: string = '#saude #bemestar'): CommentVerifyContext => ({
+    credentials: { accountId: 'acc-1', externalId: IG_USER, accessToken: TOKEN },
+    comment: { targetId: 't-1', postExternalId: MEDIA_ID, text },
+    sendStartedAt: new Date(sendStartedAt),
+  });
+
+  it('[CMP-11.6] acha o comentário da própria conta, com o texto exato, feito depois do envio', async () => {
+    const calls = graph(ok('comment-list'));
+    const result = await publisher.verifyComment(verifyCtx('2026-12-14T12:00:00Z'));
+
+    expect(result).toEqual({
+      status: 'PUBLISHED',
+      result: { externalId: '17858893269000001', permalink: null },
+    });
+    expect(calls[0]!.method).toBe('GET');
+    expect(path(calls[0]!)).toBe(`${MEDIA_ID}/comments`);
+    expect(calls[0]!.url.searchParams.get('limit')).toBe('50');
+  });
+
+  it('[CMP-11.6] ignora o mesmo texto de outro autor e o comentário anterior ao envio', async () => {
+    graph(ok('comment-list'));
+    // O da própria conta saiu às 12:00:05; com o envio às 12:05, só sobram o de outro autor e o antigo.
+    await expect(publisher.verifyComment(verifyCtx('2026-12-14T12:05:00Z'))).resolves.toEqual({
+      status: 'NOT_PUBLISHED',
+    });
+  });
+
+  it('[CMP-11.6] texto diferente não conta como publicado', async () => {
+    graph(ok('comment-list'));
+    await expect(publisher.verifyComment(verifyCtx('2026-12-14T12:00:00Z', 'outro texto'))).resolves.toEqual({
+      status: 'NOT_PUBLISHED',
     });
   });
 });

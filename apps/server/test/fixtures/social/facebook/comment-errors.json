@@ -1,0 +1,55 @@
+{
+  "permission": {
+    "error": {
+      "message": "(#10) Application does not have permission for this action",
+      "type": "OAuthException",
+      "code": 10
+    }
+  },
+  "permissionScope": {
+    "error": {
+      "message": "(#200) Requires pages_manage_engagement permission",
+      "type": "OAuthException",
+      "code": 200
+    }
+  },
+  "postUnavailable": {
+    "error": {
+      "message": "Unsupported post request. Object with ID does not exist",
+      "type": "GraphMethodException",
+      "code": 100,
+      "error_subcode": 33
+    }
+  },
+  "invalidText": {
+    "error": {
+      "message": "(#100) Invalid parameter",
+      "type": "OAuthException",
+      "code": 100
+    }
+  },
+  "spam": {
+    "error": {
+      "message": "It looks like you were misusing this feature by going too fast.",
+      "type": "OAuthException",
+      "code": 368,
+      "error_subcode": 1390008
+    }
+  },
+  "tokenExpired": {
+    "error": {
+      "message": "Error validating access token: Session has expired",
+      "type": "OAuthException",
+      "code": 190,
+      "error_subcode": 463
+    }
+  },
+  "serverError": {
+    "error": {
+      "message": "An unknown error has occurred.",
+      "type": "OAuthException",
+      "code": 1,
+      "is_transient": true
+    }
+  }
+}

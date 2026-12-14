@@ -7,6 +7,10 @@ import type {
 } from '@crmsociais/shared';
 import { ProviderAuthError, ProviderTemporaryError, type ProviderTemporaryKind } from '../social-provider';
 import {
+  type CommentContext,
+  CommentRejectedError,
+  type CommentVerifyContext,
+  type CommentVerifyResult,
   type PublishContext,
   type PublishCredentials,
   type PublishTarget,
@@ -36,6 +40,24 @@ export type FakePrepareOutcome =
   | { type: 'auth'; reason: SocialReauthReason }
   | { type: 'temporary'; kind?: ProviderTemporaryKind };
 
+/** O que a próxima chamada a `publishComment` faz. Sem roteiro, comenta. */
+export type FakeCommentOutcome =
+  | { type: 'ok' }
+  | { type: 'reject' }
+  | { type: 'permission' }
+  | { type: 'post-unavailable' }
+  | { type: 'auth'; reason: SocialReauthReason }
+  /** Falha temporária; com `afterSend`, o comentário sai e a resposta não chega. */
+  | { type: 'temporary'; kind?: ProviderTemporaryKind; afterSend?: boolean };
+
+export interface FakeNetworkComment {
+  externalId: string;
+  targetId: string;
+  postExternalId: string;
+  text: string;
+  at: Date;
+}
+
 export interface FakeNetworkPost {
   externalId: string;
   targetId: string;
@@ -53,7 +75,9 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export class FakePublisher implements SocialPublisher {
   latencyMs = 0;
   readonly posted: FakeNetworkPost[] = [];
-  readonly calls = { publish: 0, verify: 0, prepare: 0, liveIssues: 0 };
+  readonly calls = { publish: 0, verify: 0, prepare: 0, liveIssues: 0, comment: 0, verifyComment: 0 };
+  /** Cada comentário que "saiu na rede": prova que nenhum sai duas vezes (CMP-NF6). */
+  readonly comments: FakeNetworkComment[] = [];
   /** `publish` em andamento agora e o máximo já visto ao mesmo tempo (limites de saída, Regra 12). */
   inFlight = 0;
   maxInFlight = 0;
@@ -68,6 +92,8 @@ export class FakePublisher implements SocialPublisher {
   private script: FakePublishOutcome[] = [];
   private prepareScript: FakePrepareOutcome[] = [];
   private verifyScript: (VerifyResult | Error)[] = [];
+  private commentScript: FakeCommentOutcome[] = [];
+  private verifyCommentScript: (CommentVerifyResult | Error)[] = [];
 
   constructor(readonly platform: SocialPlatform) {}
 
@@ -92,8 +118,25 @@ export class FakePublisher implements SocialPublisher {
     return this;
   }
 
+  /** Próximos resultados do `publishComment`, em ordem. */
+  willComment(...outcomes: FakeCommentOutcome[]): this {
+    this.commentScript.push(...outcomes);
+    return this;
+  }
+
+  /** Próximos resultados do `verifyComment`; sem roteiro, responde pelo que está em `comments`. */
+  willVerifyComment(...results: (CommentVerifyResult | Error)[]): this {
+    this.verifyCommentScript.push(...results);
+    return this;
+  }
+
   reset(): void {
     this.verifyScript = [];
+    this.commentScript = [];
+    this.verifyCommentScript = [];
+    this.comments.length = 0;
+    this.calls.comment = 0;
+    this.calls.verifyComment = 0;
     this.latencyMs = 0;
     this.posted.length = 0;
     this.script = [];
@@ -178,6 +221,49 @@ export class FakePublisher implements SocialPublisher {
               permalink: `https://social.invalid/${this.platform.toLowerCase()}/${found.externalId}`,
             },
           }
+        : { status: 'NOT_PUBLISHED' },
+    );
+  }
+
+  async publishComment({ comment, markSendStarted }: CommentContext): Promise<PublishResult> {
+    this.calls.comment += 1;
+    const outcome = this.commentScript.shift() ?? { type: 'ok' };
+    if (this.latencyMs > 0) await sleep(this.latencyMs);
+    if (outcome.type === 'reject') throw new CommentRejectedError('CONTENT', 'CONTENT_REJECTED');
+    if (outcome.type === 'permission') throw new CommentRejectedError('PERMISSION', 'PERMISSION_MISSING');
+    if (outcome.type === 'post-unavailable') {
+      throw new CommentRejectedError('POST_UNAVAILABLE', 'POST_UNAVAILABLE');
+    }
+    if (outcome.type === 'auth') throw new ProviderAuthError(outcome.reason);
+    if (outcome.type === 'temporary' && !outcome.afterSend) {
+      throw new ProviderTemporaryError(outcome.kind ?? 'SERVER_ERROR');
+    }
+
+    await markSendStarted();
+    const externalId = `fake-comment-${randomUUID()}`;
+    this.comments.push({
+      externalId,
+      targetId: comment.targetId,
+      postExternalId: comment.postExternalId,
+      text: comment.text,
+      at: new Date(),
+    });
+    if (outcome.type === 'temporary') throw new ProviderTemporaryError(outcome.kind ?? 'TIMEOUT');
+    return {
+      externalId,
+      permalink: this.platform === 'FACEBOOK' ? `https://social.invalid/comment/${externalId}` : null,
+    };
+  }
+
+  verifyComment({ comment }: CommentVerifyContext): Promise<CommentVerifyResult> {
+    this.calls.verifyComment += 1;
+    const scripted = this.verifyCommentScript.shift();
+    if (scripted instanceof Error) return Promise.reject(scripted);
+    if (scripted) return Promise.resolve(scripted);
+    const found = this.comments.find((c) => c.targetId === comment.targetId);
+    return Promise.resolve(
+      found
+        ? { status: 'PUBLISHED', result: { externalId: found.externalId, permalink: null } }
         : { status: 'NOT_PUBLISHED' },
     );
   }

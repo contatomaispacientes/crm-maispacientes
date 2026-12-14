@@ -1,0 +1,55 @@
+{
+  "permission": {
+    "error": {
+      "message": "(#10) Application does not have permission for this action",
+      "type": "OAuthException",
+      "code": 10
+    }
+  },
+  "permissionScope": {
+    "error": {
+      "message": "(#200) Requires instagram_manage_comments permission",
+      "type": "OAuthException",
+      "code": 200
+    }
+  },
+  "postUnavailable": {
+    "error": {
+      "message": "Unsupported post request. Object with ID does not exist",
+      "type": "GraphMethodException",
+      "code": 100,
+      "error_subcode": 33
+    }
+  },
+  "invalidText": {
+    "error": {
+      "message": "(#100) Invalid parameter",
+      "type": "OAuthException",
+      "code": 100
+    }
+  },
+  "spam": {
+    "error": {
+      "message": "Action is blocked",
+      "type": "OAuthException",
+      "code": 9,
+      "error_subcode": 2207051
+    }
+  },
+  "tokenExpired": {
+    "error": {
+      "message": "Error validating access token: Session has expired",
+      "type": "OAuthException",
+      "code": 190,
+      "error_subcode": 463
+    }
+  },
+  "serverError": {
+    "error": {
+      "message": "An unknown error has occurred.",
+      "type": "OAuthException",
+      "code": 1,
+      "is_transient": true
+    }
+  }
+}

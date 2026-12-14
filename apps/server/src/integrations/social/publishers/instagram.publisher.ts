@@ -9,6 +9,15 @@ import { type PostFailureMessageKey, z } from '@crmsociais/shared';
 import { MetaGraph, type MetaAppConfig, type MetaError, parse } from '../meta-graph';
 import { ProviderAuthError, ProviderTemporaryError } from '../social-provider';
 import {
+  COMMENT_VERIFY_LIMIT,
+  commentErrorMap,
+  findOwnComment,
+  parseMetaTime as parseCommentTime,
+} from './meta-comment';
+import {
+  type CommentContext,
+  type CommentVerifyContext,
+  type CommentVerifyResult,
   type PublishContext,
   type PublishCredentials,
   type PublishMedia,
@@ -61,6 +70,16 @@ const mediaListSchema = z.object({
       caption: z.string().optional(),
       timestamp: z.string().optional(),
       permalink: z.string().optional(),
+    }),
+  ),
+});
+const commentsSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      text: z.string().optional(),
+      timestamp: z.string().optional(),
+      from: z.object({ id: z.string() }).optional(),
     }),
   ),
 });
@@ -183,6 +202,55 @@ export class InstagramPublisher implements SocialPublisher {
     if (status !== 'PUBLISHED') return { status: 'NOT_PUBLISHED' };
     const found = await this.findPublished(credentials, target, sendStartedAt);
     return found ? { status: 'PUBLISHED', result: found } : { status: 'UNKNOWN' };
+  }
+
+  /**
+   * Primeiro comentário (CMP-11.3): `POST /{ig-media-id}/comments`. O Instagram não devolve link
+   * do comentário (CMP-11.6: "quando a rede devolver").
+   */
+  async publishComment({ credentials, comment, markSendStarted }: CommentContext): Promise<PublishResult> {
+    await markSendStarted();
+    const created = parse(
+      idSchema,
+      await this.graph.postAs(
+        credentials.accessToken,
+        'ig_create_comment',
+        `${comment.postExternalId}/comments`,
+        { message: comment.text },
+        commentErrorMap,
+      ),
+    );
+    return { externalId: created.id, permalink: null };
+  }
+
+  /** Regra 4.5: o comentário da própria conta, com o texto exato, feito depois do envio. */
+  async verifyComment({
+    credentials,
+    comment,
+    sendStartedAt,
+  }: CommentVerifyContext): Promise<CommentVerifyResult> {
+    const { data } = parse(
+      commentsSchema,
+      await this.graph.getAs(
+        credentials.accessToken,
+        'ig_list_comments',
+        `${comment.postExternalId}/comments`,
+        { fields: 'id,text,timestamp,from', limit: COMMENT_VERIFY_LIMIT },
+        commentErrorMap,
+      ),
+    );
+    return findOwnComment(
+      data.map((c) => ({
+        id: c.id,
+        text: c.text ?? '',
+        authorId: c.from?.id,
+        at: parseCommentTime(c.timestamp),
+        permalink: null,
+      })),
+      credentials.externalId,
+      comment.text,
+      sendStartedAt,
+    );
   }
 
   private async assertQuota(credentials: PublishCredentials): Promise<void> {

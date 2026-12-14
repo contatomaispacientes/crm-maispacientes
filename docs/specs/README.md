@@ -31,7 +31,7 @@ Os cenários Gherkin de `docs/reference/spec-gestao-marketing-crm.md` (seções 
 | 00 | [Fundação](00-fundacao/) | FND | Implementado | Aprovado | Aprovado · 25/25 | M1 |
 | 01 | [Conexões com redes sociais](01-conexoes/) | CON | Aprovado | Aprovado | Aprovado · 19/20 | M2 |
 | 02 | [Motor de agendamento](02-motor-de-agendamento/) | AGE | Implementado | Aprovado | Aprovado · 18/18 | M3 |
-| 03 | [Composer e calendário](03-composer-e-calendario/) | CMP | Aprovado | Aprovado | Aprovado · 2/19 | M4 |
+| 03 | [Composer e calendário](03-composer-e-calendario/) | CMP | Aprovado | Aprovado | Aprovado · 3/19 | M4 |
 | 04 | Coleta de métricas | MET | — | — | — | M5 |
 | 05 | Dashboard de estatísticas | EST | — | — | — | M6 |
 | 06 | Loop inteligente (melhor horário, RRULE, fila evergreen, CSV) | LOP | — | — | — | M7 |

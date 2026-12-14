@@ -1,4 +1,10 @@
-import type { PostFailureMessageKey, PostFormat, PostIssue, SocialPlatform } from '@crmsociais/shared';
+import type {
+  PostCommentMessageKey,
+  PostFailureMessageKey,
+  PostFormat,
+  PostIssue,
+  SocialPlatform,
+} from '@crmsociais/shared';
 import type { Readable } from 'node:stream';
 
 /**
@@ -82,6 +88,38 @@ export type VerifyResult =
   | { status: 'IN_PROGRESS' }
   | { status: 'UNKNOWN' };
 
+/** Primeiro comentário de um destino já publicado (spec 03, Regra 4). */
+export interface CommentTarget {
+  targetId: string;
+  /** Id do post na rede (`post_targets.external_id`). */
+  postExternalId: string;
+  /** Texto efetivo: `firstCommentOverride ?? firstComment`. */
+  text: string;
+}
+
+export interface CommentContext {
+  credentials: PublishCredentials;
+  comment: CommentTarget;
+  /**
+   * Chamar **antes** do `POST` do comentário (ponto sem volta). Depois dele, falha sem resposta
+   * vira verificação, nunca nova tentativa às cegas (CMP-NF6).
+   */
+  markSendStarted(): Promise<void>;
+}
+
+export interface CommentVerifyContext {
+  credentials: PublishCredentials;
+  comment: CommentTarget;
+  sendStartedAt: Date;
+}
+
+/**
+ * Regra 4.5: Instagram e Facebook listam os comentários do post, então dá para provar que o
+ * comentário não saiu. Erro lançado = a rede não respondeu (o service tenta de novo mais tarde).
+ */
+export type CommentVerifyResult =
+  { status: 'PUBLISHED'; result: PublishResult } | { status: 'NOT_PUBLISHED' };
+
 export interface SocialPublisher {
   readonly platform: SocialPlatform;
   /**
@@ -99,6 +137,10 @@ export interface SocialPublisher {
   verify(context: VerifyContext): Promise<VerifyResult>;
   /** Apaga o que a preparação deixou na rede (AGE-04.3). */
   discardPrepared?(credentials: PublishCredentials, state: PublishState): Promise<void>;
+  /** Publica o primeiro comentário no post (CMP-11.3). Só Instagram e Facebook. */
+  publishComment?(context: CommentContext): Promise<PublishResult>;
+  /** Procura o comentário da própria conta depois de um envio sem resposta (CMP-11.4). */
+  verifyComment?(context: CommentVerifyContext): Promise<CommentVerifyResult>;
 }
 
 /**
@@ -112,6 +154,20 @@ export class ProviderRejectedError extends Error {
   ) {
     super(`Publicação recusada pela rede: ${kind} ${messageKey}`);
     this.name = 'ProviderRejectedError';
+  }
+}
+
+/**
+ * A rede recusou o primeiro comentário (CMP-11.4): falha definitiva, sem nova tentativa, e o destino
+ * continua publicado. `PERMISSION` = a conta não tem a permissão de comentar (não derruba a conta).
+ */
+export class CommentRejectedError extends Error {
+  constructor(
+    public readonly reason: 'CONTENT' | 'PERMISSION' | 'POST_UNAVAILABLE',
+    public readonly messageKey: PostCommentMessageKey,
+  ) {
+    super(`Comentário recusado pela rede: ${reason}`);
+    this.name = 'CommentRejectedError';
   }
 }
 

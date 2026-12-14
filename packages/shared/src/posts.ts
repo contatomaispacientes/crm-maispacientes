@@ -126,6 +126,7 @@ export const POST_COMMENT_MESSAGES = Object.freeze({
   CONTENT_REJECTED: 'A rede recusou o comentário. Revise o texto, as hashtags e as menções.',
   PERMISSION_MISSING: 'A conta não tem permissão para comentar. Reconecte a conta para publicar comentários.',
   NEEDS_REAUTH: 'A conta precisa ser reconectada.',
+  POST_UNAVAILABLE: 'O post não está mais disponível na rede e o comentário não saiu.',
   UNCONFIRMED: 'Não confirmamos se o comentário saiu. Confira na rede.',
 });
 export type PostCommentMessageKey = keyof typeof POST_COMMENT_MESSAGES;

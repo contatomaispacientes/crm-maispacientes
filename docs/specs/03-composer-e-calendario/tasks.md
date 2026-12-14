@@ -17,7 +17,7 @@
 
 ## Integração externa
 
-- [ ] 3. Adicionar o primeiro comentário aos publishers do Instagram e do Facebook
+- [x] 3. Adicionar o primeiro comentário aos publishers do Instagram e do Facebook
   - `SocialPublisher` ganha `publishComment` e `verifyComment` (opcionais por rede); Instagram `POST /{ig-media-id}/comments` e busca em `/{media}/comments`; Facebook `POST /{post-id}/comments` com o token da Página, `permalink_url` e busca em `/{post}/comments?filter=stream`; mapa de erro do comentário (temporário, recusa, permissão `#10`/`#200`, token `#190`); publisher falso com comentários (latência, recusa, falta de permissão, queda depois do envio, registro "na rede"). Respostas gravadas em `test/fixtures/social/<rede>/comment-*`, sem tokens nem ids reais.
   - Testes de contrato: envio feliz nas duas redes (Instagram sem link, Facebook com link); recusa → erro de recusa com chave de mensagem; permissão faltando e token inválido mapeados; `verifyComment` acha pelo texto exato, pela conta própria e pelo horário, ignora comentário igual de outra pessoa ou anterior ao envio, e devolve `NOT_PUBLISHED` sem achar; nenhuma rede real.
   - _Requisitos: CMP-11.3, CMP-11.4, CMP-11.6_
