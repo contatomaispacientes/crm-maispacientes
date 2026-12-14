@@ -281,6 +281,21 @@ describe('[CMP-11] primeiro comentário', () => {
   });
 });
 
+describe('[CMP-08.1] lista por período', () => {
+  it('[CMP-08.1][AGE-11.1] rascunho entra na lista pelo dia pretendido; agendado, pelo horário', async () => {
+    const posts = await api();
+    const draft = await posts.create({
+      caption: 'Rascunho do dia 10',
+      plannedAt: '2027-03-10T15:00:00.000Z',
+      targets: [fbTarget()],
+    });
+    await posts.create({ caption: 'Rascunho sem dia', targets: [fbTarget()] });
+    const res = await posts.list({ from: '2027-03-10', to: '2027-03-10' });
+    expect(res.body.items.map((p: PostSummary) => p.id)).toEqual([draft.body.id]);
+    expect((await posts.list({ from: '2027-03-11', to: '2027-03-11' })).body.total).toBe(0);
+  });
+});
+
 describe('[CMP-03] busca e filtros', () => {
   const captions = (items: PostSummary[]) => items.map((p) => p.captionPreview).sort();
 

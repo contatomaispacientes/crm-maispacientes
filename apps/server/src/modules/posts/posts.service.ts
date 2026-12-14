@@ -595,13 +595,13 @@ export class PostsService {
   /** Filtros da lista e dos ids (AGE-11.1, CMP-03.1, CMP-03.2). */
   private async listWhere(locationId: string, query: ListPostsQueryInput): Promise<Prisma.PostWhereInput> {
     const { from, to, status, accountIds, platform, q } = query;
-    let scheduledAt: Prisma.DateTimeNullableFilter | undefined;
+    let range: Prisma.DateTimeNullableFilter | undefined;
     if (from || to) {
       const location = await this.prisma.db.location.findFirstOrThrow({
         where: { id: locationId },
         select: { timezone: true },
       });
-      scheduledAt = {
+      range = {
         ...(from && { gte: startOfDayInTimeZone(from, location.timezone) }),
         ...(to && { lt: startOfDayInTimeZone(to, location.timezone, 1) }),
       };
@@ -609,7 +609,8 @@ export class PostsService {
     return {
       locationId,
       deletedAt: null,
-      ...(scheduledAt && { scheduledAt }),
+      // Como no calendário: o horário agendado ou, sem ele, o dia pretendido (CMP-08.1).
+      ...(range && { OR: [{ scheduledAt: range }, { scheduledAt: null, plannedAt: range }] }),
       ...(status && { status: { in: status } }),
       // CMP-03.2: `contains` vira `LIKE '%termo%'` sem escapar curingas; `\` é o escape padrão do Postgres.
       ...(q && { searchText: { contains: escapeLike(normalizeSearch(q)) } }),
