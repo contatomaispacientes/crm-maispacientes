@@ -10,6 +10,7 @@ import {
   PublicSelectPage,
 } from '@/features/connections/public-invite-pages';
 import { SelectAccountsPage } from '@/features/connections/select-accounts-page';
+import { DataDeletionPage, PrivacyPage, TermsPage } from '@/features/legal/legal-pages';
 import { LocationRoute } from '@/features/location/location-context';
 import { EditPostPage, NewPostPage } from '@/features/posts/composer/composer-page';
 import { AppLayout } from '@/layouts/AppLayout';
@@ -37,6 +38,10 @@ export const routes: RouteObject[] = [
   { path: '/conectar', element: <PublicInvitePage /> },
   { path: '/conectar/selecionar/:grantId', element: <PublicSelectPage /> },
   { path: '/conectar/concluido', element: <PublicDonePage /> },
+  // Páginas legais públicas, exigidas pelas revisões das redes (Meta).
+  { path: '/privacidade', element: <PrivacyPage /> },
+  { path: '/termos', element: <TermsPage /> },
+  { path: '/exclusao-de-dados', element: <DataDeletionPage /> },
   {
     element: <RequireAuth />,
     children: [

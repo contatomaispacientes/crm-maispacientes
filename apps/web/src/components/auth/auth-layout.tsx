@@ -9,10 +9,12 @@ export function AuthLayout({
   title,
   description,
   children,
+  footer,
 }: {
   title: string;
   description?: ReactNode;
   children?: ReactNode;
+  footer?: ReactNode;
 }) {
   useDocumentTitle(title);
   return (
@@ -27,6 +29,7 @@ export function AuthLayout({
           {children && <div className="mt-6">{children}</div>}
         </div>
       </main>
+      {footer && <footer className="px-4 pb-6">{footer}</footer>}
     </div>
   );
 }

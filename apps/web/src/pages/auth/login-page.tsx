@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form';
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { type LoginInput, LoginSchema } from '@crmsociais/shared';
 import { AuthLayout } from '@/components/auth/auth-layout';
+import { LegalLinks } from '@/features/legal/legal-layout';
 import { Field, FormError, Notice, RevealButton, SubmitButton } from '@/components/auth/form-parts';
 import { startSession, useSession } from '@/lib/auth';
 import { authApi } from '@/lib/auth-api';
@@ -50,7 +51,11 @@ export function LoginPage() {
 
   const { errors } = form.formState;
   return (
-    <AuthLayout title="Entrar" description="Use o e-mail e a senha da sua conta na agência.">
+    <AuthLayout
+      title="Entrar"
+      description="Use o e-mail e a senha da sua conta na agência."
+      footer={<LegalLinks />}
+    >
       <form noValidate className="space-y-4" onSubmit={form.handleSubmit((data) => login.mutate(data))}>
         {notice ? (
           <Notice>{NOTICES[notice]}</Notice>
