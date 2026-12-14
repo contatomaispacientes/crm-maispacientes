@@ -1,4 +1,5 @@
 import {
+  BULK_MAX_POSTS,
   type CreatePostInput,
   can,
   commentPermissionIssue,
@@ -12,6 +13,7 @@ import {
   POST_OPTIONS_SCHEMAS,
   POST_RULES,
   type PostDetail,
+  type PostIdsResponse,
   type PostSummary,
   type PostTargetStatus,
   type ResolveOverdueInput,
@@ -31,6 +33,7 @@ import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service
 import { AuditService } from '../audit/audit.service';
 import { DispatchService, type PreparedToDiscard } from './dispatch.service';
 import { PostDispatcher } from './post-dispatcher';
+import { escapeLike } from '../../common/db/escape-like';
 import { POST_DETAIL_INCLUDE, POST_SUMMARY_INCLUDE, toPostDetail, toPostSummary } from './post-view';
 import {
   accountNotActive,
@@ -555,7 +558,43 @@ export class PostsService {
 
   /** AGE-11.1: o intervalo é de dias no fuso da sub-conta e filtra pelo horário do post. */
   async list(locationId: string, query: ListPostsQueryInput): Promise<Paginated<PostSummary>> {
-    const { from, to, status, accountIds, platform, q, page, pageSize } = query;
+    const { page, pageSize } = query;
+    const where = await this.listWhere(locationId, query);
+    const [rows, total] = await Promise.all([
+      this.prisma.db.post.findMany({
+        where,
+        include: POST_SUMMARY_INCLUDE,
+        orderBy: LIST_ORDER,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.db.post.count({ where }),
+    ]);
+    const mediaUrl = this.env.MEDIA_PUBLIC_URL;
+    return { items: rows.map((row) => toPostSummary(row, mediaUrl)), page, pageSize, total };
+  }
+
+  /**
+   * CMP-10.1, CMP-10.5: ids de "todos os que atendem aos filtros", na ordem da lista, até um a mais
+   * que o teto da ação em massa (o front avisa sem mandar a ação). A paginação da query é ignorada.
+   */
+  async ids(locationId: string, query: ListPostsQueryInput): Promise<PostIdsResponse> {
+    const where = await this.listWhere(locationId, query);
+    const [rows, total] = await Promise.all([
+      this.prisma.db.post.findMany({
+        where,
+        orderBy: LIST_ORDER,
+        take: BULK_MAX_POSTS + 1,
+        select: { id: true },
+      }),
+      this.prisma.db.post.count({ where }),
+    ]);
+    return { ids: rows.map((row) => row.id), total };
+  }
+
+  /** Filtros da lista e dos ids (AGE-11.1, CMP-03.1, CMP-03.2). */
+  private async listWhere(locationId: string, query: ListPostsQueryInput): Promise<Prisma.PostWhereInput> {
+    const { from, to, status, accountIds, platform, q } = query;
     let scheduledAt: Prisma.DateTimeNullableFilter | undefined;
     if (from || to) {
       const location = await this.prisma.db.location.findFirstOrThrow({
@@ -567,7 +606,7 @@ export class PostsService {
         ...(to && { lt: startOfDayInTimeZone(to, location.timezone, 1) }),
       };
     }
-    const where: Prisma.PostWhereInput = {
+    return {
       locationId,
       deletedAt: null,
       ...(scheduledAt && { scheduledAt }),
@@ -580,18 +619,6 @@ export class PostsService {
         },
       }),
     };
-    const [rows, total] = await Promise.all([
-      this.prisma.db.post.findMany({
-        where,
-        include: POST_SUMMARY_INCLUDE,
-        orderBy: [{ scheduledAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-      }),
-      this.prisma.db.post.count({ where }),
-    ]);
-    const mediaUrl = this.env.MEDIA_PUBLIC_URL;
-    return { items: rows.map((row) => toPostSummary(row, mediaUrl)), page, pageSize, total };
   }
 
   /** AGE-11.2, AGE-11.3 */
@@ -828,6 +855,12 @@ const LOCKED_SELECT = {
   options: true,
 } as const satisfies Prisma.PostTargetSelect;
 
+const LIST_ORDER = [
+  { scheduledAt: { sort: 'asc', nulls: 'last' } },
+  { createdAt: 'desc' },
+  { id: 'asc' },
+] satisfies Prisma.PostOrderByWithRelationInput[];
+
 const CHECKED_SELECT = {
   id: true,
   accountId: true,
@@ -838,9 +871,6 @@ const CHECKED_SELECT = {
   options: true,
   runAt: true,
 } as const satisfies Prisma.PostTargetSelect;
-
-/** `%`, `_` e `\` do termo valem como texto no `LIKE` (CMP-03.2). */
-export const escapeLike = (term: string) => term.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /**
  * Regra 1.3 da spec 03: legenda-base e ajustes de todos os destinos (cancelados também, para o

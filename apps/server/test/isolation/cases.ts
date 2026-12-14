@@ -53,6 +53,9 @@ export const ISOLATION_CASES: IsolationCase[] = [
   },
   { method: 'POST', path: '/locations/:locationId/connect-invites/:inviteId/revoke' },
   { method: 'GET', path: '/locations/:locationId/posts' },
+  { method: 'GET', path: '/locations/:locationId/posts/calendar' },
+  { method: 'GET', path: '/locations/:locationId/posts/conflicts' },
+  { method: 'GET', path: '/locations/:locationId/posts/ids' },
   { method: 'GET', path: '/locations/:locationId/posts/:postId' },
   {
     method: 'POST',

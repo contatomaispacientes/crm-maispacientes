@@ -1,10 +1,17 @@
 import {
+  CalendarQuery,
+  type CalendarQueryInput,
+  type CalendarResponse,
+  ConflictsQuery,
+  type ConflictsQueryInput,
   CreatePostBody,
   type CreatePostInput,
   ListPostsQuery,
   type ListPostsQueryInput,
   type Paginated,
+  type PostConflict,
   type PostDetail,
+  type PostIdsResponse,
   type PostSummary,
   ResolveOverdueBody,
   type ResolveOverdueInput,
@@ -32,6 +39,7 @@ import { CurrentAuth } from '../../common/auth/current-auth.decorator';
 import { Requires } from '../../common/auth/requires.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { RateLimit } from '../../common/throttling/rate-limit.decorator';
+import { CalendarService } from './calendar.service';
 import { PostsService } from './posts.service';
 
 const uuid = new ZodValidationPipe(UuidSchema);
@@ -44,7 +52,10 @@ const uuid = new ZodValidationPipe(UuidSchema);
 @ApiBearerAuth()
 @Controller('locations/:locationId/posts')
 export class PostsController {
-  constructor(private readonly posts: PostsService) {}
+  constructor(
+    private readonly posts: PostsService,
+    private readonly calendar: CalendarService,
+  ) {}
 
   @Requires('POSTS_VIEW')
   @Get()
@@ -54,6 +65,37 @@ export class PostsController {
     @Query(new ZodValidationPipe(ListPostsQuery)) query: ListPostsQueryInput,
   ): Promise<Paginated<PostSummary>> {
     return this.posts.list(locationId, query);
+  }
+
+  // As rotas fixas vêm antes de `:postId`, senão o Nest as trata como id.
+  @Requires('POSTS_VIEW')
+  @Get('calendar')
+  @ApiOperation({ summary: 'Posts do intervalo no fuso da sub-conta, contagem por dia e conflitos' })
+  calendarQuery(
+    @Param('locationId', uuid) locationId: string,
+    @Query(new ZodValidationPipe(CalendarQuery)) query: CalendarQueryInput,
+  ): Promise<CalendarResponse> {
+    return this.calendar.query(locationId, query);
+  }
+
+  @Requires('POSTS_VIEW')
+  @Get('conflicts')
+  @ApiOperation({ summary: 'Posts das contas a menos de 60 min do horário escolhido' })
+  conflicts(
+    @Param('locationId', uuid) locationId: string,
+    @Query(new ZodValidationPipe(ConflictsQuery)) query: ConflictsQueryInput,
+  ): Promise<PostConflict[]> {
+    return this.calendar.conflicts(locationId, query);
+  }
+
+  @Requires('POSTS_VIEW')
+  @Get('ids')
+  @ApiOperation({ summary: 'Ids dos posts que atendem aos filtros da lista (seleção em massa)' })
+  ids(
+    @Param('locationId', uuid) locationId: string,
+    @Query(new ZodValidationPipe(ListPostsQuery)) query: ListPostsQueryInput,
+  ): Promise<PostIdsResponse> {
+    return this.posts.ids(locationId, query);
   }
 
   @Requires('POSTS_VIEW')

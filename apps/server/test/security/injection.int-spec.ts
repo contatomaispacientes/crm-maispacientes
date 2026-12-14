@@ -246,7 +246,19 @@ const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
   },
   'GET /locations/:locationId/posts': {
     path: () => `/locations/${ids.locationA1}/posts`,
-    fields: ['from', 'to', 'status', 'accountId', 'platform', 'page', 'pageSize'],
+    fields: ['from', 'to', 'status', 'accountIds', 'platform', 'page', 'pageSize'],
+  },
+  'GET /locations/:locationId/posts/ids': {
+    path: () => `/locations/${ids.locationA1}/posts/ids`,
+    fields: ['from', 'to', 'status', 'accountIds', 'platform'],
+  },
+  'GET /locations/:locationId/posts/calendar': {
+    path: () => `/locations/${ids.locationA1}/posts/calendar`,
+    fields: ['from', 'to', 'status', 'accountIds', 'platform'],
+  },
+  'GET /locations/:locationId/posts/conflicts': {
+    path: () => `/locations/${ids.locationA1}/posts/conflicts`,
+    fields: ['at', 'accountIds', 'excludePostId'],
   },
 };
 
@@ -396,7 +408,33 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['post', '/connect-invites'],
   ['get', '/posts'],
   ['post', '/posts'],
+  ['get', '/posts/calendar'],
+  ['get', '/posts/conflicts'],
+  ['get', '/posts/ids'],
 ];
+
+/**
+ * `q` é texto livre (CMP-03.2): os payloads são buscas válidas. A defesa é o parâmetro e o escape do
+ * `LIKE`: respondem 200 sem achar nada (o banco não tem essas legendas) e sem erro de SQL.
+ */
+describe('[CMP-03.2] busca na legenda', () => {
+  it.each([
+    ['lista', () => `/locations/${ids.locationA1}/posts`, {}],
+    ['ids', () => `/locations/${ids.locationA1}/posts/ids`, {}],
+    [
+      'calendário',
+      () => `/locations/${ids.locationA1}/posts/calendar`,
+      { from: '2026-12-01', to: '2026-12-31' },
+    ],
+  ] as const)('[FND-08.2][CMP-03.2] %s trata o termo como texto', async (_name, path, base) => {
+    for (const payload of PAYLOADS.filter((p) => p.trim().length >= 3 && !p.includes('\u0000'))) {
+      const res = await send('get', path(), { query: { ...base, q: payload } });
+      expect(res.status, `q=${JSON.stringify(payload)} → ${JSON.stringify(res.body)}`).toBe(200);
+      const found = 'items' in res.body ? res.body.items : res.body.ids;
+      expect(found, `q=${JSON.stringify(payload)}`).toEqual([]);
+    }
+  });
+});
 
 describe('[FND-08.4] id de rota', () => {
   it.each(ID_PARAMS)(
