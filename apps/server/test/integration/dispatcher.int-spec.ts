@@ -363,7 +363,9 @@ describe('[AGE-10.2] verificação antes de repetir', () => {
       (t) => t.status === 'PUBLISHED',
     );
     expect(done).toMatchObject({ status: 'PUBLISHED', externalId: 'fake-facebook-achado', attempt: 1 });
-    expect(fake.calls.publish).toBe(0);
+    // Pelo destino, não pelo contador global: no CI, um job atrasado de outro teste pode publicar
+    // no meio deste e somar em `calls.publish`.
+    expect(fake.posted.filter((p) => p.targetId === row.id)).toHaveLength(1);
     expect(fake.calls.verify).toBe(1);
   });
 
