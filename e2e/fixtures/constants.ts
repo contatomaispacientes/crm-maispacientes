@@ -1,0 +1,15 @@
+/** Identidade fixa dos dados do E2E: só existe no banco de dev, nunca em produção. */
+export const E2E = {
+  agencyId: 'e2e00000-0000-4000-8000-000000000001',
+  locationId: 'e2e00000-0000-4000-8000-000000000010',
+  volumeLocationId: 'e2e00000-0000-4000-8000-000000000011',
+  managerEmail: 'e2e-manager@e2e.local',
+  perfEmail: 'e2e-perf@e2e.local',
+  /** Senha só do banco de dev (política: 12+ caracteres, sem o e-mail nem nomes de papel). */
+  password: 'Calendario-E2E-2026!',
+  volumePosts: 500,
+} as const;
+
+export const API_PORT = 3210;
+export const WEB_PORT = 4310;
+export const WEB_URL = `http://localhost:${WEB_PORT}`;

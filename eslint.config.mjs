@@ -21,6 +21,8 @@ export default defineConfig(
       '**/coverage/**',
       '**/generated/**',
       'graphify-out/**',
+      'e2e/playwright-report/**',
+      'e2e/test-results/**',
       '.claude/worktrees/**',
       // Testadas à parte, com ignore desligado, por tooling/lint-rules.test.mjs.
       'tooling/eslint-fixtures/**',

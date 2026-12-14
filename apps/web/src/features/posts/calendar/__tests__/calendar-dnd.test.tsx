@@ -283,3 +283,27 @@ describe('calendário: arrastar para reagendar', () => {
     await waitFor(() => expect(toastSuccess.mock.calls[0]![0]).toBe('Post movido para 16/12 às 10:00'));
   });
 });
+
+describe('calendário: clique depois de soltar', () => {
+  it('[CMP-09.1] o clique que segue o soltar com o mouse não abre o post (navegação nativa do link)', async () => {
+    const { swallowClickAfterDrop } = await import('../calendar-dnd');
+    const link = document.createElement('a');
+    link.href = '/l/x/posts/y';
+    document.body.append(link);
+    const reached = vi.fn();
+    link.addEventListener('click', reached);
+    const click = () => {
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+      link.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    swallowClickAfterDrop();
+    expect(click()).toBe(true);
+    expect(reached).not.toHaveBeenCalled();
+    // Só o primeiro clique: o seguinte chega ao link.
+    expect(click()).toBe(false);
+    expect(reached).toHaveBeenCalledTimes(1);
+    link.remove();
+  });
+});

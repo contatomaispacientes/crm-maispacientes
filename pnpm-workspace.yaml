@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - e2e
 
 # Scripts de instalação de dependências: o pnpm bloqueia por padrão; cada um é decidido aqui.
 allowBuilds:

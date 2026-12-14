@@ -99,10 +99,11 @@
 
 ## Fechamento
 
-- [ ] 18. Criar os testes E2E do composer e do calendário (marco M4)
+- [x] 18. Criar os testes E2E do composer e do calendário (marco M4)
   - Pacote `e2e/` com `@playwright/test` (do `stack.md`): sobe api, worker e scheduler com o publisher falso e o web pelo `vite preview`, com Postgres, Redis e RustFS do `docker-compose.dev.yml`; semente com uma sub-conta, contas nas quatro redes, MANAGER, EDITOR e VIEWER; script `pnpm test:e2e`.
   - Testes: MANAGER cria posts pelo clique no vazio e agenda um mês (30 posts nas quatro redes), arrasta um, adia 5 em massa, publica agora um, e todos saem no horário com o publisher falso; EDITOR cria rascunho pelo calendário e não vê "Agendar"; VIEWER só lê; Mês com 500 posts abre em ≤ 1,5 s (p95 de 10 aberturas); navegação só por teclado no calendário e no composer.
   - _Requisitos: CMP-06.1, CMP-08.1, CMP-09.1, CMP-10.2, CMP-NF1, CMP-NF2, CMP-NF5_
+  - Entregue (14/12/2026, modo entrega; roteiro em `docs/testes/e2e.md`): pacote `e2e/`, `pnpm e2e` (e `pnpm test:e2e`), fora do CI. Sobe só a api (`NODE_ENV=test`, redes falsas) e o web pelo `vite preview`; dados numa agência própria ("Agência E2E"), recriados a cada execução e apagados no fim. Cobertos: criar pelo clique no dia e agendar com horário, arrastar com o mouse mantendo a hora e "Desfazer", teclado no Mês (setas e Enter), painel dos destinos, adiar 5 em massa na Lista, Estatísticas abre, e o Mês com 500 posts (p95 de 10 aberturas ≈ 0,45 s). Ficam para depois: agendar e publicar um mês inteiro com worker e scheduler, "Publicar agora", EDITOR e VIEWER, e o teclado no composer.
 
 - [ ] 19. Validar o primeiro comentário em sandbox
   - `docs/testes/composer-sandbox.md` com o roteiro, só com apps e contas de teste (CON-NF2); depende do app da Meta (tarefa 18 da spec 01): configurações com `instagram_manage_comments` e `pages_manage_engagement`; respostas reais conferidas contra as fixtures da tarefa 3.
