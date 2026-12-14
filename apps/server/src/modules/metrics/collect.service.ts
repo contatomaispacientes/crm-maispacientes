@@ -1,0 +1,419 @@
+import {
+  addDays,
+  dueMetricStage,
+  fromZonedParts,
+  localDate,
+  METRIC_MAX_FAILURES,
+  type MetricStage,
+  type MetricSyncError,
+  metricRetryDelayMin,
+} from '@crmsociais/shared';
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  InsightsNotConfiguredError,
+  InsightsPermissionError,
+  InsightsTargetGoneError,
+  lastCompleteMetaDays,
+  type MetricValues,
+} from '../../integrations/social/insights/social-insights';
+import { InsightsRegistry } from '../../integrations/social/insights/insights-registry';
+import { ProviderAuthError, ProviderTemporaryError } from '../../integrations/social/social-provider';
+import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
+import { AccountNotUsableError, GrantTokensService } from '../connections/grant-tokens.service';
+import { ConnectionHealthService } from '../connections/health.service';
+import { errorKind, publishCredentials } from '../posts/publish-target.loader';
+import type { CollectAccountJob, CollectPostJob } from './metrics-queue';
+
+const MINUTE_MS = 60_000;
+/** Dias completos da Meta pedidos na coleta diária da conta (MET-02.1). */
+export const ACCOUNT_METRIC_DAYS = 2;
+/** Hora local da próxima coleta diária (seção 4.5). */
+export const ACCOUNT_COLLECT_HOUR = 6;
+
+/** Resultado de uma coleta, para log e testes. */
+export type CollectOutcome =
+  | 'COLLECTED'
+  | 'SKIPPED'
+  | 'RETRY'
+  | 'EXHAUSTED'
+  | 'GONE'
+  | 'PERMISSION_MISSING'
+  | 'NEEDS_REAUTH'
+  | 'ACCOUNT_NOT_USABLE';
+
+/** Próximo 06:00 local estritamente depois de `now` (seção 4.5). */
+export function nextAccountRunAt(now: Date, timeZone: string): Date {
+  const today = localDate(now, timeZone);
+  for (const date of [today, addDays(today, 1)]) {
+    const [year, month, day] = date.split('-').map(Number) as [number, number, number];
+    const at = fromZonedParts({ year, month, day, hour: ACCOUNT_COLLECT_HOUR, minute: 0 }, timeZone);
+    if (at > now) return at;
+  }
+  throw new Error('próxima coleta diária não encontrada');
+}
+
+/** Coluna `date` (Postgres `date`) a partir de `YYYY-MM-DD`. */
+const dbDate = (date: string) => new Date(`${date}T00:00:00.000Z`);
+
+/** Erro temporário da rede → código guardado na sincronização. */
+const temporaryCode = (error: ProviderTemporaryError): MetricSyncError =>
+  error.kind === 'RATE_LIMITED' ? 'RATE_LIMITED' : 'TEMPORARY';
+
+/**
+ * Coleta de métricas no worker (spec 04, seção 4.5), sempre no contexto do tenant do job (RLS):
+ * o job traz só ids, a coleta relê tudo sob RLS e pede o token na hora (MET-NF3). Nenhuma nova
+ * tentativa é do BullMQ: a espera fica no banco e o sweep do scheduler manda o próximo job.
+ */
+@Injectable()
+export class MetricsCollectService {
+  private readonly logger = new Logger('MetricsCollect');
+
+  constructor(
+    private readonly prisma: AppPrismaService,
+    private readonly tokens: GrantTokensService,
+    private readonly health: ConnectionHealthService,
+    private readonly insights: InsightsRegistry,
+  ) {}
+
+  /** Job `collect-post` (MET-01). */
+  async collectPost(job: CollectPostJob, now = new Date()): Promise<CollectOutcome> {
+    const target = await this.prisma.db.postTarget.findFirst({
+      where: { id: job.targetId },
+      select: {
+        id: true,
+        locationId: true,
+        accountId: true,
+        platform: true,
+        format: true,
+        status: true,
+        publishedAt: true,
+        externalId: true,
+        post: { select: { deletedAt: true } },
+        metrics: { select: { stage: true, failures: true, nextAttemptAt: true, done: true } },
+      },
+    });
+    // Outra sub-conta (RLS), destino sumido ou fora do escopo da coleta: nada a fazer.
+    if (
+      !target ||
+      target.status !== 'PUBLISHED' ||
+      !target.publishedAt ||
+      !target.externalId ||
+      !this.insights.supports(target.platform)
+    ) {
+      return this.skip(job, 'not_collectable');
+    }
+    const metric = target.metrics;
+    if (metric?.done) return this.skip(job, 'done');
+    // MET-01.8: post apagado no sistema não é coletado; `done` tira o destino do sweep.
+    if (target.post.deletedAt) {
+      await this.upsertPostMetric(this.prisma.db, target, { done: true, nextAttemptAt: null });
+      return this.skip(job, 'post_deleted');
+    }
+    if (metric?.nextAttemptAt && metric.nextAttemptAt > now) return this.skip(job, 'waiting');
+    // Marco ainda devido (MET-01.1, MET-01.3): job atrasado de um marco já superado é ignorado.
+    if (dueMetricStage(target.publishedAt, now, metric?.stage ?? null) !== job.stage) {
+      return this.skip(job, 'stage_not_due');
+    }
+
+    try {
+      const credentials = await this.tokens.getCredentials(target.accountId, now);
+      const values = await this.insights
+        .get(target.platform)
+        .postMetrics(publishCredentials(credentials), target.externalId, target.format);
+      await this.savePost(target, job.stage, values, now);
+      this.log('metrics_post_collected', job, { stage: job.stage });
+      return 'COLLECTED';
+    } catch (error) {
+      return this.onPostError(job, target, metric?.failures ?? 0, error, now);
+    }
+  }
+
+  /** Job `collect-account` (MET-02). */
+  async collectAccount(job: CollectAccountJob, now = new Date()): Promise<CollectOutcome> {
+    const account = await this.prisma.db.socialAccount.findFirst({
+      where: { id: job.accountId },
+      select: {
+        id: true,
+        locationId: true,
+        platform: true,
+        status: true,
+        location: { select: { timezone: true } },
+        metricSync: { select: { nextRunAt: true, failures: true } },
+      },
+    });
+    if (!account || account.status !== 'ACTIVE' || !this.insights.supports(account.platform)) {
+      return this.skip(job, 'not_collectable');
+    }
+    // Já coletada (outro job da mesma janela): o `next_run_at` ainda está no futuro.
+    if (account.metricSync && account.metricSync.nextRunAt > now) return this.skip(job, 'not_due');
+    const timeZone = account.location.timezone;
+
+    try {
+      const credentials = await this.tokens.getCredentials(account.id, now);
+      const { since, until } = lastCompleteMetaDays(now, ACCOUNT_METRIC_DAYS);
+      const result = await this.insights
+        .get(account.platform)
+        .accountMetrics(publishCredentials(credentials), since, until);
+      await this.prisma.tenantTransaction(async (tx) => {
+        // Upsert por coluna (seção 4.2): a foto de seguidores não apaga o alcance do mesmo dia.
+        const today = dbDate(localDate(now, timeZone));
+        await tx.accountMetricsDaily.upsert({
+          where: { accountId_date: { accountId: account.id, date: today } },
+          create: {
+            accountId: account.id,
+            locationId: account.locationId,
+            date: today,
+            followers: result.followers,
+            collectedAt: now,
+          },
+          update: { followers: result.followers, collectedAt: now },
+        });
+        for (const day of result.days) {
+          const date = dbDate(day.date);
+          await tx.accountMetricsDaily.upsert({
+            where: { accountId_date: { accountId: account.id, date } },
+            create: {
+              accountId: account.id,
+              locationId: account.locationId,
+              date,
+              reach: day.reach,
+              views: day.views,
+              collectedAt: now,
+            },
+            update: { reach: day.reach, views: day.views, collectedAt: now },
+          });
+        }
+        await this.upsertSync(tx, account, {
+          lastSuccessAt: now,
+          nextRunAt: nextAccountRunAt(now, timeZone),
+          failures: 0,
+          lastError: null,
+          lastErrorAt: null,
+        });
+      });
+      this.log('metrics_account_collected', job, { days: result.days.length });
+      return 'COLLECTED';
+    } catch (error) {
+      return this.onAccountError(job, account, timeZone, error, now);
+    }
+  }
+
+  // ── Post ──────────────────────────────────────────────────────────────────────────────────────
+
+  private async savePost(target: PostRef, stage: MetricStage, values: MetricValues, now: Date) {
+    await this.prisma.tenantTransaction(async (tx) => {
+      const snapshot = { collectedAt: now, ...values };
+      await tx.postMetricSnapshot.upsert({
+        where: { targetId_stage: { targetId: target.id, stage } },
+        create: { targetId: target.id, locationId: target.locationId, stage, ...snapshot },
+        update: snapshot,
+      });
+      await this.upsertPostMetric(tx, target, {
+        ...values,
+        stage,
+        collectedAt: now,
+        failures: 0,
+        nextAttemptAt: null,
+        lastError: null,
+        done: stage === 'T7D',
+      });
+      await this.upsertSync(
+        tx,
+        { id: target.accountId, locationId: target.locationId },
+        { lastSuccessAt: now, lastError: null, lastErrorAt: null },
+        now,
+      );
+    });
+  }
+
+  private async onPostError(
+    job: CollectPostJob,
+    target: PostRef,
+    failures: number,
+    error: unknown,
+    now: Date,
+  ): Promise<CollectOutcome> {
+    this.log('metrics_post_error', job, { stage: job.stage, error: errorKind(error) });
+    // Sem nova tentativa agendada: o sweep só volta quando a conta estiver ACTIVE. O
+    // `next_attempt_at` muda mesmo assim, para o job da volta ter `jobId` novo (o concluído fica 24 h).
+    if (error instanceof AccountNotUsableError || error instanceof InsightsNotConfiguredError) {
+      await this.upsertPostMetric(this.prisma.db, target, { nextAttemptAt: now });
+      return 'ACCOUNT_NOT_USABLE';
+    }
+    if (error instanceof ProviderAuthError) {
+      await this.markNeedsReauth(target.accountId, error);
+      await this.recordSyncError(target, 'AUTH', now);
+      await this.upsertPostMetric(this.prisma.db, target, { nextAttemptAt: now, lastError: 'AUTH' });
+      return 'NEEDS_REAUTH';
+    }
+    if (error instanceof InsightsTargetGoneError) {
+      // MET-01.7: para de coletar e mantém o último valor.
+      await this.upsertPostMetric(this.prisma.db, target, { done: true, nextAttemptAt: null });
+      return 'GONE';
+    }
+    // MET-01.6: falta de permissão não muda a conta; fica registrada na sincronização. O marco
+    // segue a mesma escada de espera, para não consultar a rede a cada ciclo do sweep.
+    const code: MetricSyncError =
+      error instanceof InsightsPermissionError
+        ? 'PERMISSION_MISSING'
+        : error instanceof ProviderTemporaryError
+          ? temporaryCode(error)
+          : 'TEMPORARY';
+    await this.recordSyncError(target, code, now);
+
+    // MET-01.4: espera crescente; a 5ª falha encerra o marco sem valores novos.
+    const next = failures + 1;
+    const delay = metricRetryDelayMin(next);
+    if (delay === null || next >= METRIC_MAX_FAILURES) {
+      await this.upsertPostMetric(this.prisma.db, target, {
+        stage: job.stage,
+        failures: 0,
+        nextAttemptAt: null,
+        lastError: code,
+        done: job.stage === 'T7D',
+      });
+      return code === 'PERMISSION_MISSING' ? 'PERMISSION_MISSING' : 'EXHAUSTED';
+    }
+    await this.upsertPostMetric(this.prisma.db, target, {
+      failures: next,
+      nextAttemptAt: new Date(now.getTime() + delay * MINUTE_MS),
+      lastError: code,
+    });
+    return code === 'PERMISSION_MISSING' ? 'PERMISSION_MISSING' : 'RETRY';
+  }
+
+  private async upsertPostMetric(
+    client: TenantTx | AppPrismaService['db'],
+    target: PostRef,
+    data: PostMetricData,
+  ): Promise<void> {
+    await client.postMetric.upsert({
+      where: { targetId: target.id },
+      create: { targetId: target.id, locationId: target.locationId, ...data },
+      update: data,
+    });
+  }
+
+  // ── Conta ─────────────────────────────────────────────────────────────────────────────────────
+
+  private async onAccountError(
+    job: CollectAccountJob,
+    account: AccountRef & { metricSync: { failures: number } | null },
+    timeZone: string,
+    error: unknown,
+    now: Date,
+  ): Promise<CollectOutcome> {
+    this.log('metrics_account_error', job, { error: errorKind(error) });
+    if (error instanceof AccountNotUsableError || error instanceof InsightsNotConfiguredError) {
+      return 'ACCOUNT_NOT_USABLE';
+    }
+    const tomorrow = nextAccountRunAt(now, timeZone);
+    if (error instanceof ProviderAuthError) {
+      await this.markNeedsReauth(account.id, error);
+      await this.upsertSync(this.prisma.db, account, {
+        nextRunAt: tomorrow,
+        failures: 0,
+        lastError: 'AUTH',
+        lastErrorAt: now,
+      });
+      return 'NEEDS_REAUTH';
+    }
+    if (error instanceof InsightsPermissionError) {
+      await this.upsertSync(this.prisma.db, account, {
+        nextRunAt: tomorrow,
+        failures: 0,
+        lastError: 'PERMISSION_MISSING',
+        lastErrorAt: now,
+      });
+      return 'PERMISSION_MISSING';
+    }
+    const code = error instanceof ProviderTemporaryError ? temporaryCode(error) : 'TEMPORARY';
+    const next = (account.metricSync?.failures ?? 0) + 1;
+    const delay = metricRetryDelayMin(next);
+    const exhausted = delay === null || next >= METRIC_MAX_FAILURES;
+    await this.upsertSync(this.prisma.db, account, {
+      nextRunAt: exhausted ? tomorrow : new Date(now.getTime() + delay * MINUTE_MS),
+      failures: exhausted ? 0 : next,
+      lastError: code,
+      lastErrorAt: now,
+    });
+    return exhausted ? 'EXHAUSTED' : 'RETRY';
+  }
+
+  // ── Comum ─────────────────────────────────────────────────────────────────────────────────────
+
+  /** `metric_syncs` da conta; sem linha, cria com a coleta diária devida agora (o sweep a pega). */
+  private async upsertSync(
+    client: TenantTx | AppPrismaService['db'],
+    account: AccountRef,
+    data: SyncData,
+    now = new Date(),
+  ): Promise<void> {
+    await client.metricSync.upsert({
+      where: { accountId: account.id },
+      create: { accountId: account.id, locationId: account.locationId, nextRunAt: now, ...data },
+      update: data,
+    });
+  }
+
+  private recordSyncError(target: PostRef, code: MetricSyncError, now: Date) {
+    return this.upsertSync(
+      this.prisma.db,
+      { id: target.accountId, locationId: target.locationId },
+      { lastError: code, lastErrorAt: now },
+      now,
+    );
+  }
+
+  /** MET-01.5: a regra da spec 01 (todas as contas do grant vão para `NEEDS_REAUTH`). */
+  private async markNeedsReauth(accountId: string, error: ProviderAuthError): Promise<void> {
+    const account = await this.prisma.db.socialAccount.findFirst({
+      where: { id: accountId },
+      select: { grantId: true },
+    });
+    if (account?.grantId) await this.health.markGrantNeedsReauth(account.grantId, error.reason);
+  }
+
+  private skip(job: CollectPostJob | CollectAccountJob, reason: string): CollectOutcome {
+    this.log('metrics_skipped', job, { reason });
+    return 'SKIPPED';
+  }
+
+  /** Só ids e o tipo do erro: nunca token, mensagem da rede ou valores (MET-NF3). */
+  private log(msg: string, job: CollectPostJob | CollectAccountJob, extra: Record<string, unknown>) {
+    this.logger.log({
+      msg,
+      locationId: job.locationId,
+      ...('targetId' in job ? { targetId: job.targetId } : { accountId: job.accountId }),
+      ...extra,
+    });
+  }
+}
+
+interface PostRef {
+  id: string;
+  locationId: string;
+  accountId: string;
+}
+
+interface AccountRef {
+  id: string;
+  locationId: string;
+}
+
+type PostMetricData = Partial<MetricValues> & {
+  stage?: MetricStage;
+  collectedAt?: Date;
+  failures?: number;
+  nextAttemptAt?: Date | null;
+  lastError?: MetricSyncError | null;
+  done?: boolean;
+};
+
+type SyncData = {
+  lastSuccessAt?: Date;
+  nextRunAt?: Date;
+  failures?: number;
+  lastError?: MetricSyncError | null;
+  lastErrorAt?: Date | null;
+};
