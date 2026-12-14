@@ -231,6 +231,18 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
+  # Sob demanda: sub-conta "Demonstração — Clínica Exemplo" com dados fictícios (docs/deploy.md).
+  # `run --rm seed-demo` cria se faltar; `seed-demo --reset` recria com datas de hoje; `--delete` apaga.
+  # Nunca publica nem chama as redes: contas sem token e fora de ACTIVE, nada agendado.
+  seed-demo:
+    image: ${IMAGE_PREFIX}-tools:${APP_VERSION:-latest}
+    profiles: [tools]
+    entrypoint: ['node_modules/.bin/tsx', 'prisma/seed-demo.ts']
+    command: []
+    env_file: app.env
+    depends_on:
+      postgres: { condition: service_healthy }
+
 networks:
   edge:
     external: true

@@ -17,6 +17,7 @@
     "db:status": "prisma migrate status",
     "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
     "db:seed:volume": "tsx --env-file-if-exists=.env prisma/seed-volume.ts",
+    "db:seed:demo": "tsx --env-file-if-exists=.env prisma/seed-demo.ts",
     "load": "node --env-file-if-exists=.env load/run.mjs",
     "reset-totp": "node --enable-source-maps --env-file-if-exists=.env dist/cli/reset-totp.js",
     "typecheck": "tsc --noEmit",

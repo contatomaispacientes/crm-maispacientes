@@ -8,7 +8,7 @@
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `Dockerfile`         | Alvos `server` (api, worker, scheduler), `tools` (migrations e seed) e `web` (SPA em Caddy interno, porta 80)                    |
 | `infra/edge/`        | Caddy de borda (único com 80/443: `app.`, `status.` e `media.`) + Uptime Kuma. Um arquivo por site extra em `infra/edge/sites/*.caddy` |
-| `infra/`             | `docker-compose.yml` do crmsociais: `web`, `api`, `worker`, `scheduler`, `postgres`, `redis`, `rustfs` + `s3-init` (ADR-016), `backup`; `migrate` e `seed` (sob demanda) |
+| `infra/`             | `docker-compose.yml` do crmsociais: `web`, `api`, `worker`, `scheduler`, `postgres`, `redis`, `rustfs` + `s3-init` (ADR-016), `backup`; `migrate`, `seed` e `seed-demo` (sob demanda) |
 | `infra/scripts/`     | `deploy.sh` (deploy e rollback), `restore-test.sh`, `disk-check.sh`                                                              |
 | `.github/workflows/` | `ci.yml` (todo push e PR) e `deploy.yml` (main, depois do CI verde)                                                              |
 
@@ -45,6 +45,27 @@ Em `/opt/edge`: `docker-compose.yml`, `Caddyfile`, `sites/` e `.env` (a partir d
 3. Preencher `.env` e `app.env`; rodar o `deploy.yml` (ou `infra/scripts/deploy.sh <sha>` na VPS).
 4. Uma única vez, criar a agência e o OWNER: `export APP_VERSION=$(cat .current-version) && docker compose --profile tools run --rm seed` (em produção não cria dados de exemplo). Depois, apagar `SEED_OWNER_PASSWORD` do `.env`.
 5. Cadastrar os monitores no Kuma (abaixo) e conferir o backup.
+
+## Dados de demonstração
+
+Para mostrar o sistema sem app de rede configurado: a sub-conta **"Demonstração — Clínica Exemplo"** (fuso `America/Sao_Paulo`, na agência do seed) com 4 contas fictícias (2 Instagram, 2 Facebook), 80 posts nos últimos 60 dias e rascunhos nos próximos 30 (publicados, com falha, parcialmente com falha, cancelados e rascunhos), e métricas de posts e das contas para a página Estatísticas. Código: `apps/server/prisma/seed-demo.ts`. Pré-requisito: o `seed` (agência e OWNER).
+
+| Ação | Local (`apps/server/.env`, banco do `infra/docker-compose.dev.yml`) | VPS (`/opt/crmsociais/infra`) |
+| --- | --- | --- |
+| Criar (se ainda não existe; rodar de novo não muda nada) | `pnpm -C apps/server db:seed:demo` | `export APP_VERSION=$(cat .current-version) && docker compose --profile tools run --rm seed-demo` |
+| Recriar com as datas de hoje (apaga e cria de novo) | `pnpm -C apps/server db:seed:demo -- --reset` | `... run --rm seed-demo --reset` |
+| Apagar | `pnpm -C apps/server db:seed:demo -- --delete` | `... run --rm seed-demo --delete` |
+
+O serviço `seed-demo` fica no profile `tools`: o `deploy.sh` não o executa. As datas são relativas ao dia em que o seed rodou; antes de uma apresentação, `--reset` deixa o calendário e o "atualizado há" em dia. `--reset` e `--delete` apagam **tudo** o que estiver na sub-conta de demonstração, inclusive o que alguém criou nela pela tela (os arquivos de mídia que tenham sido enviados ficam no storage).
+
+Por que nunca publica nem consulta as redes, mesmo em produção:
+
+- As contas ficam `NEEDS_REAUTH` ("Precisa reconectar"), sem grant e sem token. O health check diário, a renovação de tokens e a coleta de métricas só pegam contas `ACTIVE`; se alguém agendar um rascunho da demonstração, o dispatcher retém o destino (`ON_HOLD`) em vez de enviar. Reconectar exigiria o mesmo id externo, que é fictício.
+- Só há destinos `PUBLISHED` (no passado), `FAILED`, `CANCELED` e `DRAFT`, e comentários `PUBLISHED`: nenhum estado que o dispatcher reserve, prepare ou verifique.
+- `post_metrics.done = true` e `metric_syncs.next_run_at` em 2999: a varredura de métricas não escolhe nada da demonstração.
+- Links em `https://exemplo.invalid/...` (domínio reservado) e nenhuma mídia no storage (os posts não têm miniatura).
+
+O teste `apps/server/test/integration/seed-demo.int-spec.ts` confere isso rodando o dispatcher, o health check e a varredura de métricas: nenhum job da sub-conta de demonstração.
 
 ## Mover o Financeiro para trás do edge (ADR-010, janela combinada)
 
