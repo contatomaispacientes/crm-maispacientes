@@ -14,6 +14,7 @@ import { useCan } from '@/lib/permissions';
 import { postsApi, postsKeys, type CalendarFilters, type PostsFilters } from '../posts-api';
 import { periodTitle, timezoneLabel } from './calendar-format';
 import { BulkListView } from './bulk-list';
+import { CalendarDnd } from './calendar-dnd';
 import { composerHref, slotToComposer } from './create-slot';
 import { CalendarToolbar } from './calendar-toolbar';
 import {
@@ -149,7 +150,7 @@ export function CalendarPage() {
           calendarQuery.isError ? (
             <ErrorState error={calendarQuery.error} onRetry={() => void calendarQuery.refetch()} />
           ) : (
-            <>
+            <CalendarDnd>
               {calendarQuery.isPending && (
                 <p role="status" className="border-t px-4 py-2 text-sm text-muted-foreground">
                   Carregando…
@@ -200,7 +201,7 @@ export function CalendarPage() {
                   onActivateEmpty={onActivateEmpty}
                 />
               )}
-            </>
+            </CalendarDnd>
           )
         ) : (
           <QueryStates

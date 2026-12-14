@@ -64,6 +64,8 @@ export function useCalendarGrid({
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
+    // Card sendo arrastado: as setas, o espaço e o Esc são do sensor de teclado do @dnd-kit.
+    if (target.closest('[data-dragging]')) return;
     const cellEl = target.closest<HTMLElement>(`[${CELL_ATTR}]`);
     const cell = parseCell(cellEl);
     if (!cellEl || !cell) return;

@@ -3,7 +3,7 @@ import { localDate, zonedParts, type CalendarItem } from '@crmsociais/shared';
 import { cn } from '@/lib/utils';
 import { dayLabel, minuteLabel, postCount, WEEKDAY_SHORT, weekdayOf } from './calendar-format';
 import { groupByDay, type CalendarViewProps } from './month-view';
-import { PostCard } from './post-card';
+import { DraggableCard, DropSlot } from './calendar-dnd';
 import { useCalendarGrid, type GridCell } from './use-calendar-grid';
 
 /** Linhas de 15 min, de 00:00 a 23:45 (CMP-01.2). */
@@ -187,8 +187,9 @@ export function TimeGridView({
               const showNow =
                 col === todayCol && nowMinute !== null && Math.floor(nowMinute / SLOT_MINUTES) === row;
               return (
-                <div
+                <DropSlot
                   key={date}
+                  slot={{ date, minute }}
                   role="gridcell"
                   aria-label={`${dayLabel(date)}, ${label}`}
                   style={{ height: SLOT_PX }}
@@ -199,7 +200,7 @@ export function TimeGridView({
                   {...grid.cellProps(row, col)}
                 >
                   {placed.map(({ item, minute: at, lane, lanes }) => (
-                    <PostCard
+                    <DraggableCard
                       key={item.id}
                       item={item}
                       timeZone={timeZone}
@@ -224,7 +225,7 @@ export function TimeGridView({
                       style={{ top: ((nowMinute % SLOT_MINUTES) / SLOT_MINUTES) * SLOT_PX }}
                     />
                   )}
-                </div>
+                </DropSlot>
               );
             })}
           </div>

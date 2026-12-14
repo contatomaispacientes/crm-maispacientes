@@ -3,6 +3,7 @@ import { localDate, type CalendarItem, type CalendarResponse } from '@crmsociais
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { dayLabel, postCount, WEEKDAY_SHORT } from './calendar-format';
+import { DraggableCard, DropSlot } from './calendar-dnd';
 import { PostCard, type AccountNames } from './post-card';
 import { CELL_ITEM_ATTR, useCalendarGrid, type GridCell } from './use-calendar-grid';
 
@@ -104,8 +105,9 @@ export function MonthView({
             const isToday = date === today;
             const itemTabIndex = grid.itemTabIndex(row, col);
             return (
-              <div
+              <DropSlot
                 key={date}
+                slot={{ date }}
                 role="gridcell"
                 aria-label={count > 0 ? `${dayLabel(date)}, ${postCount(count)}` : dayLabel(date)}
                 aria-current={isToday ? 'date' : undefined}
@@ -130,7 +132,7 @@ export function MonthView({
                   )}
                 </div>
                 {visible.map((item) => (
-                  <PostCard
+                  <DraggableCard
                     key={item.id}
                     item={item}
                     timeZone={timeZone}
@@ -166,7 +168,7 @@ export function MonthView({
                     </PopoverContent>
                   </Popover>
                 )}
-              </div>
+              </DropSlot>
             );
           })}
         </div>

@@ -87,7 +87,7 @@
   - Testes de componente: clique às 14:15 de amanhã abre com `data` e `hora=14:15`; dia do Mês abre com 09:00; hoje às 10:20 abre com 11:00; horário passado e dia passado não reagem; filtro com uma conta leva `conta`, com duas não; VIEWER sem a opção; Enter no espaço vazio faz o mesmo.
   - _Requisitos: CMP-08.1, CMP-08.2, CMP-08.3, CMP-08.4, CMP-08.5_
 
-- [ ] 16. Implementar arrastar para reagendar e "Mover para…"
+- [x] 16. Implementar arrastar para reagendar e "Mover para…"
   - `calendar-dnd.tsx` com `@dnd-kit` (sensores de ponteiro e teclado, anúncios pt-BR): só MANAGER e só `reschedulable`; Mês mantém a hora local, grade em passos de 15 min; recusa local de horário passado; `schedule` com atualização otimista e rollback com a mensagem do código; toast com "Desfazer" por 8 s (some se o anterior já passou); `move-dialog.tsx` no menu do card.
   - Testes de componente: soltar em outro dia do Mês mantém 09:30 local; soltar na grade às 16:45; soltar no passado volta sem chamar a API; `POST_LOCKED` e `POST_VALIDATION_FAILED` voltam o card e mostram o motivo; "Desfazer" chama `schedule` com o horário anterior; EDITOR, VIEWER, rascunho e publicado não arrastam; arrastar pelo teclado (espaço, setas, espaço) com anúncio; "Mover para…" reagenda sem mouse.
   - _Requisitos: CMP-09.1, CMP-09.2, CMP-09.3, CMP-09.4, CMP-09.5, CMP-09.6, CMP-09.7, CMP-NF2_
