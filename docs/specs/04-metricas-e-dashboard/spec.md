@@ -286,7 +286,7 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
   - `modules/scheduling/metrics-sweep.ts` com `crm_system`, marco devido, lotes, jobIds de 4.5, desligamento limpo.
   - _Requisitos: MET-01.1, MET-01.3, MET-01.5, MET-02.1_
 
-- [ ] 6. **API de métricas**
+- [x] 6. **API de métricas**
   - `modules/metrics` (controller, `MetricsQueryService` com a CTE única), as três rotas, suíte de isolamento, teste de propriedade de consistência, comparação, fuso e volume.
   - _Requisitos: MET-03.1, MET-03.2, MET-04.2–04.4, MET-05.1, MET-05.2, MET-06.1–06.3, MET-07.1, MET-07.2, MET-08.1–08.3, MET-NF1_
 

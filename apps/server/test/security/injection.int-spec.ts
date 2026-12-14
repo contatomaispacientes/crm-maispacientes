@@ -260,6 +260,18 @@ const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
     path: () => `/locations/${ids.locationA1}/posts/conflicts`,
     fields: ['at', 'accountIds', 'excludePostId'],
   },
+  'GET /locations/:locationId/metrics/overview': {
+    path: () => `/locations/${ids.locationA1}/metrics/overview`,
+    fields: ['from', 'to', 'accountIds', 'platforms'],
+  },
+  'GET /locations/:locationId/metrics/daily': {
+    path: () => `/locations/${ids.locationA1}/metrics/daily`,
+    fields: ['from', 'to', 'accountIds', 'platforms'],
+  },
+  'GET /locations/:locationId/metrics/posts': {
+    path: () => `/locations/${ids.locationA1}/metrics/posts`,
+    fields: ['from', 'to', 'accountIds', 'platforms', 'sort', 'order', 'page', 'pageSize'],
+  },
 };
 
 describe('[FND-08.1] filtros, ordenação e paginação', () => {
@@ -412,6 +424,9 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['get', '/posts/conflicts'],
   ['get', '/posts/ids'],
   ['post', '/posts/bulk'],
+  ['get', '/metrics/overview'],
+  ['get', '/metrics/daily'],
+  ['get', '/metrics/posts'],
 ];
 
 /**
