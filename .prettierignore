@@ -11,3 +11,4 @@ pnpm-lock.yaml
 *.md
 # Gerado por ferramentas (graphify).
 .claude/
+.claude/worktrees/
