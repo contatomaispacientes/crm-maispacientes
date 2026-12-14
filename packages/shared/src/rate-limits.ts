@@ -11,6 +11,7 @@ export const RATE_LIMITS = deepFreeze({
   oauth: { limit: 20, ttlMs: 60_000, key: 'ip+user' },
   connect_invite: { limit: 30, ttlMs: 900_000, key: 'ip' },
   posts_write: { limit: 120, ttlMs: 60_000, key: 'user+location' },
+  posts_bulk: { limit: 10, ttlMs: 60_000, key: 'user+location' },
 } as const);
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

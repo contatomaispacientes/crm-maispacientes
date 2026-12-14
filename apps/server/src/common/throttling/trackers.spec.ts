@@ -19,6 +19,11 @@ describe('[FND-07.1] rastreadores do rate limit', () => {
     expect(trackerFor('upload', { ip: IP, userId: 'u1', locationId: 'l1' }, SECRET)).toBe('u1:l1');
   });
 
+  it('[CMP-NF4] posts_bulk = usuário + sub-conta', () => {
+    expect(trackerFor('posts_bulk', { ip: IP, userId: 'u1', locationId: 'l1' }, SECRET)).toBe('u1:l1');
+    expect(trackerFor('posts_bulk', { ip: IP, userId: 'u1', locationId: 'l2' }, SECRET)).toBe('u1:l2');
+  });
+
   it('[AGE-NF7] posts_write = usuário + sub-conta', () => {
     expect(trackerFor('posts_write', { ip: IP, userId: 'u1', locationId: 'l1' }, SECRET)).toBe('u1:l1');
     expect(trackerFor('posts_write', { ip: IP, userId: 'u1', locationId: 'l2' }, SECRET)).toBe('u1:l2');

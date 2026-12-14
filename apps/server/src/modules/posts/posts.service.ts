@@ -490,7 +490,7 @@ export class PostsService {
 
   /** AGE-11.1: o intervalo é de dias no fuso da sub-conta e filtra pelo horário do post. */
   async list(locationId: string, query: ListPostsQueryInput): Promise<Paginated<PostSummary>> {
-    const { from, to, status, accountId, platform, page, pageSize } = query;
+    const { from, to, status, accountIds, platform, page, pageSize } = query;
     let scheduledAt: Prisma.DateTimeNullableFilter | undefined;
     if (from || to) {
       const location = await this.prisma.db.location.findFirstOrThrow({
@@ -507,8 +507,10 @@ export class PostsService {
       deletedAt: null,
       ...(scheduledAt && { scheduledAt }),
       ...(status && { status: { in: status } }),
-      ...((accountId || platform) && {
-        targets: { some: { ...(accountId && { accountId }), ...(platform && { platform }) } },
+      ...((accountIds || platform) && {
+        targets: {
+          some: { ...(accountIds && { accountId: { in: accountIds } }), ...(platform && { platform }) },
+        },
       }),
     };
     const [rows, total] = await Promise.all([

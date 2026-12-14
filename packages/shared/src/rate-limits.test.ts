@@ -14,6 +14,7 @@ describe('[FND-07.1] limites de entrada', () => {
       connect_invite: { limit: 30, ttlMs: 900_000, key: 'ip' },
       // Spec 02 (AGE-NF7).
       posts_write: { limit: 120, ttlMs: 60_000, key: 'user+location' },
+      posts_bulk: { limit: 10, ttlMs: 60_000, key: 'user+location' },
     });
   });
 

@@ -18,6 +18,7 @@ const LOC = '11111111-1111-4111-8111-111111111111';
 const POST = '22222222-2222-4222-8222-222222222222';
 const TARGET = '33333333-3333-4333-8333-333333333333';
 const ACCOUNT = '44444444-4444-4444-8444-444444444444';
+const OTHER_ACCOUNT = '55555555-5555-4555-8555-555555555555';
 const base = `/locations/${LOC}/posts`;
 
 const detail: PostDetail = {
@@ -48,14 +49,14 @@ beforeEach(() => {
 });
 
 describe('[AGE-11.1] lista de posts', () => {
-  it('[AGE-11.1] manda intervalo, filtros e página na query, com status separado por vírgula', async () => {
+  it('[AGE-11.1] manda intervalo, filtros e página na query, com status e contas separados por vírgula', async () => {
     const { calls } = mockApi({ [`GET ${base}`]: () => json(page) });
     await expect(
       postsApi.list(LOC, {
         from: '2026-12-01',
         to: '2026-12-31',
         status: ['SCHEDULED', 'ON_HOLD'],
-        accountId: ACCOUNT,
+        accountIds: [ACCOUNT, OTHER_ACCOUNT],
         platform: 'INSTAGRAM',
         page: 2,
         pageSize: 25,
@@ -66,7 +67,7 @@ describe('[AGE-11.1] lista de posts', () => {
       from: '2026-12-01',
       to: '2026-12-31',
       status: 'SCHEDULED,ON_HOLD',
-      accountId: ACCOUNT,
+      accountIds: `${ACCOUNT},${OTHER_ACCOUNT}`,
       platform: 'INSTAGRAM',
       page: '2',
       pageSize: '25',

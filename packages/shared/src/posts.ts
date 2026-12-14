@@ -54,7 +54,9 @@ export type PostIssueCode =
   | 'MEDIA_ASPECT'
   | 'FIELD_REQUIRED'
   | 'FIELD_INVALID'
-  | 'DAILY_LIMIT';
+  | 'DAILY_LIMIT'
+  | 'COMMENT_TOO_LONG'
+  | 'COMMENT_PERMISSION_MISSING';
 
 export interface PostIssue {
   code: PostIssueCode;
@@ -113,3 +115,46 @@ export function aggregatePostStatus(statuses: readonly PostTargetStatus[]): Post
   if (live.every((status) => status === 'FAILED')) return 'FAILED';
   return 'PARTIALLY_FAILED';
 }
+
+/** Ciclo do primeiro comentário (CMP-11.3, design da spec 03). Não muda o status do destino. */
+export const POST_COMMENT_STATUSES = ['PENDING', 'SENDING', 'RETRYING', 'PUBLISHED', 'FAILED'] as const;
+export type PostCommentStatus = (typeof POST_COMMENT_STATUSES)[number];
+
+/** Mensagens da falha do primeiro comentário (CMP-11.4), escolhidas pela chave; nunca o texto da rede. */
+export const POST_COMMENT_MESSAGES = Object.freeze({
+  PLATFORM_UNAVAILABLE: 'A rede ficou indisponível e o comentário não saiu.',
+  CONTENT_REJECTED: 'A rede recusou o comentário. Revise o texto, as hashtags e as menções.',
+  PERMISSION_MISSING: 'A conta não tem permissão para comentar. Reconecte a conta para publicar comentários.',
+  NEEDS_REAUTH: 'A conta precisa ser reconectada.',
+  UNCONFIRMED: 'Não confirmamos se o comentário saiu. Confira na rede.',
+});
+export type PostCommentMessageKey = keyof typeof POST_COMMENT_MESSAGES;
+
+/** Janela do aviso de conflito entre posts da mesma conta, em minutos (CMP-02.5). */
+export const POST_CONFLICT_WINDOW_MIN = 60;
+/** Teto de posts de uma ação em massa (CMP-10.5). */
+export const BULK_MAX_POSTS = 500;
+
+/** Motivos por post no resultado de uma ação em massa (CMP-10.4). */
+export const BULK_FAILURE_CODES = [
+  'POST_LOCKED',
+  'POST_NOT_FOUND',
+  'POST_NOT_SCHEDULED',
+  'POST_NOT_DELETABLE',
+  'SCHEDULE_IN_PAST',
+  'SCHEDULE_TOO_FAR',
+  'ACCOUNT_NOT_ACTIVE',
+  'POST_VALIDATION_FAILED',
+] as const;
+export type BulkFailureCode = (typeof BULK_FAILURE_CODES)[number];
+
+export const BULK_FAILURE_MESSAGES: Readonly<Record<BulkFailureCode, string>> = Object.freeze({
+  POST_LOCKED: 'Já saiu para publicação e não pode mais mudar.',
+  POST_NOT_FOUND: 'O post não existe mais.',
+  POST_NOT_SCHEDULED: 'É um rascunho sem horário; não há o que adiar.',
+  POST_NOT_DELETABLE: 'Tem destino agendado ou em publicação; cancele antes de apagar.',
+  SCHEDULE_IN_PAST: 'O novo horário ficaria no passado.',
+  SCHEDULE_TOO_FAR: 'O novo horário ficaria a mais de 365 dias.',
+  ACCOUNT_NOT_ACTIVE: 'Alguma conta de destino precisa ser reconectada.',
+  POST_VALIDATION_FAILED: 'O post não atende às regras de alguma rede.',
+});

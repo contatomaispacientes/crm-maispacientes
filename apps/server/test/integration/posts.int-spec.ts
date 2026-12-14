@@ -476,7 +476,12 @@ describe('[AGE-11] consultar', () => {
     expect(await idsOf({ status: 'SCHEDULED' })).toEqual([scheduled.postId]);
     // Mesmo horário: desempata pelo mais recente.
     expect(await idsOf({ status: 'PARTIALLY_FAILED,SCHEDULED' })).toEqual([mixed.postId, scheduled.postId]);
-    expect(await idsOf({ accountId: accounts.YOUTUBE })).toEqual([mixed.postId]);
+    expect(await idsOf({ accountIds: accounts.YOUTUBE })).toEqual([mixed.postId]);
+    // [CMP-03.1] várias contas: posts com destino em qualquer uma delas.
+    expect(await idsOf({ accountIds: `${accounts.YOUTUBE},${accounts.FACEBOOK}` })).toEqual([
+      mixed.postId,
+      scheduled.postId,
+    ]);
     expect(await idsOf({ platform: 'FACEBOOK' })).toEqual([scheduled.postId]);
   });
 

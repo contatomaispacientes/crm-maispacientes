@@ -1,4 +1,6 @@
 import {
+  BULK_MAX_POSTS,
+  type BulkFailureCode,
   POST_FAILURE_REASONS,
   POST_FORMATS,
   POST_HOLD_REASONS,
@@ -121,9 +123,15 @@ export const POSTS_LIST_MAX_DAYS = 93;
 const DAY_MS = 86_400_000;
 
 /** Na query string, `status` chega como texto único, lista separada por vírgula ou repetido. */
+const splitCsv = (value: unknown) => (typeof value === 'string' ? value.split(',') : value);
 const statusList = z.preprocess(
-  (value) => (typeof value === 'string' ? value.split(',') : value),
+  splitCsv,
   z.array(PostStatusEnum).min(1).max(POST_STATUSES.length).refine(hasNoRepeats, NO_REPEATS_ERROR),
+);
+/** Filtro por contas (CMP-03.1): lista separada por vírgula ou repetida, até 25. */
+const accountIdList = z.preprocess(
+  splitCsv,
+  z.array(UuidSchema).min(1).max(25).refine(hasNoRepeats, NO_REPEATS_ERROR),
 );
 
 export const ListPostsQuery = z
@@ -132,7 +140,7 @@ export const ListPostsQuery = z
     from: z.iso.date().optional(),
     to: z.iso.date().optional(),
     status: statusList.optional(),
-    accountId: UuidSchema.optional(),
+    accountIds: accountIdList.optional(),
     platform: SocialPlatformEnum.optional(),
     ...paginationShape,
     pageSize: z.coerce.number().int().min(1).max(100).default(50),
@@ -190,4 +198,125 @@ export interface PostValidationTargetIssues {
   accountId: string;
   targetId?: string;
   issues: PostIssue[];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Composer e calendário (design da spec 03)
+// ---------------------------------------------------------------------------------------------
+
+/** Termo de busca na legenda (CMP-03.2): de 3 a 100 caracteres, sem byte nulo. */
+export const SearchTerm = z
+  .string()
+  .trim()
+  .min(3)
+  .max(100)
+  .refine((value) => !value.includes('\u0000'), { error: 'Contém um caractere inválido' });
+
+/** Primeiro comentário: o teto do banco; o limite de cada rede é da validação (CMP-11.2). */
+export const FirstComment = z
+  .string()
+  .max(8_000)
+  .refine((value) => !value.includes('\u0000'), { error: 'Contém um caractere inválido' });
+
+/** Intervalo máximo do calendário, em dias (6 semanas da visão Mês). */
+export const CALENDAR_MAX_DAYS = 42;
+/** Teto de itens de uma consulta do calendário; acima disso, `truncated`. */
+export const CALENDAR_MAX_ITEMS = 2_000;
+
+export const CalendarQuery = z
+  .strictObject({
+    /** Datas no fuso da sub-conta, inclusivas. */
+    from: z.iso.date(),
+    to: z.iso.date(),
+    status: statusList.optional(),
+    accountIds: accountIdList.optional(),
+    platform: SocialPlatformEnum.optional(),
+    q: SearchTerm.optional(),
+  })
+  .refine((q) => q.from <= q.to, {
+    error: 'A data inicial precisa ser anterior ou igual à final',
+    path: ['to'],
+  })
+  .refine((q) => (Date.parse(q.to) - Date.parse(q.from)) / DAY_MS < CALENDAR_MAX_DAYS, {
+    error: `O intervalo pode ter no máximo ${CALENDAR_MAX_DAYS} dias`,
+    path: ['to'],
+  });
+export type CalendarQueryInput = z.infer<typeof CalendarQuery>;
+
+export interface CalendarItem {
+  id: string;
+  status: PostStatus;
+  /** `coalesce(scheduledAt, plannedAt)`. */
+  at: string;
+  /** Rascunho no dia pretendido, ainda sem horário agendado. */
+  isPlanned: boolean;
+  /** Primeiros 140 caracteres da legenda. */
+  captionPreview: string;
+  thumbnail: { url: string; kind: 'IMAGE' | 'VIDEO' } | null;
+  mediaCount: number;
+  targets: Array<
+    Pick<PostTargetView, 'id' | 'accountId' | 'platform' | 'status' | 'holdReason' | 'failureReason'>
+  >;
+  /** Algum destino a menos de `POST_CONFLICT_WINDOW_MIN` de outro da mesma conta (CMP-02.5). */
+  conflict: boolean;
+  /** Algum destino em `SCHEDULED`/`ON_HOLD` e nenhum em `QUEUED`/`PUBLISHING`/`RETRYING`. */
+  reschedulable: boolean;
+}
+
+export interface CalendarResponse {
+  timezone: string;
+  /** Até `CALENDAR_MAX_ITEMS`, em ordem de `at`. */
+  items: CalendarItem[];
+  truncated: boolean;
+  /** Posts por dia local, com os mesmos filtros e sem o teto (CMP-02.4). */
+  days: Array<{ date: string; count: number }>;
+}
+
+export const ConflictsQuery = z.strictObject({
+  at: z.iso.datetime({ offset: true }),
+  accountIds: accountIdList,
+  excludePostId: UuidSchema.optional(),
+});
+export type ConflictsQueryInput = z.infer<typeof ConflictsQuery>;
+
+export interface PostConflict {
+  postId: string;
+  accountId: string;
+  at: string;
+  captionPreview: string;
+}
+
+/** Ids da seleção "todos os que atendem aos filtros" (CMP-10.1): até `BULK_MAX_POSTS + 1`. */
+export interface PostIdsResponse {
+  ids: string[];
+  total: number;
+}
+
+/** O teto de 500 é do service, com `BULK_TOO_LARGE` (CMP-10.5); o zod só barra abuso. */
+const BulkPostIds = z
+  .array(UuidSchema)
+  .min(1)
+  .max(BULK_MAX_POSTS * 10);
+
+export const BulkBody = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('SHIFT'),
+    postIds: BulkPostIds,
+    amount: z
+      .number()
+      .int()
+      .min(-365)
+      .max(365)
+      .refine((value) => value !== 0, { error: 'Informe quanto adiar' }),
+    unit: z.enum(['DAYS', 'HOURS', 'MINUTES']),
+  }),
+  z.strictObject({ action: z.literal('CANCEL'), postIds: BulkPostIds }),
+  z.strictObject({ action: z.literal('DELETE'), postIds: BulkPostIds }),
+]);
+export type BulkBodyInput = z.infer<typeof BulkBody>;
+
+export interface BulkResult {
+  total: number;
+  succeeded: number;
+  failed: Array<{ postId: string; captionPreview: string; code: BulkFailureCode; message: string }>;
 }

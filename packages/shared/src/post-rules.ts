@@ -9,7 +9,7 @@ import { POST_OPTIONS_SCHEMAS } from './schemas/posts.js';
 import { PLATFORM_LABELS, type SocialPlatform } from './social.js';
 
 /** Data da última conferência das regras na documentação oficial de cada rede. */
-export const POST_RULES_VERSION = '2026-12-11';
+export const POST_RULES_VERSION = '2026-12-14';
 
 /** Como cada rede conta o texto. */
 export type TextCount = 'codepoints' | 'utf16' | 'utf8bytes';
@@ -447,6 +447,89 @@ function checkOptions(input: TargetForValidation, network: string, issues: PostI
     }
     case 'INSTAGRAM':
       break;
+  }
+}
+
+/** Regra do primeiro comentário de uma rede (design da spec 03, CMP-11.2). */
+export interface CommentRule {
+  max: number;
+  count: TextCount;
+  maxHashtags?: number;
+  maxMentions?: number;
+}
+
+/** Só Instagram e Facebook publicam o primeiro comentário; nas outras redes o campo é ignorado. */
+export const COMMENT_RULES: Readonly<Partial<Record<SocialPlatform, CommentRule>>> = deepFreeze({
+  INSTAGRAM: { max: 2200, count: 'codepoints', maxHashtags: 30, maxMentions: 20 },
+  FACEBOOK: { max: 8000, count: 'codepoints' },
+});
+
+/** Valida o primeiro comentário efetivo de um destino (CMP-11.2). Vazio ou rede sem comentário: nada. */
+export function validateComment(platform: SocialPlatform, text: string): PostIssue[] {
+  const rule = COMMENT_RULES[platform];
+  if (!rule || text.trim() === '') return [];
+  const network = PLATFORM_LABELS[platform];
+  const issues: PostIssue[] = [];
+  const length = countText(text, rule.count);
+  if (length > rule.max) {
+    issues.push(
+      issue(
+        'COMMENT_TOO_LONG',
+        'firstComment',
+        `O comentário tem ${num(length)} ${UNIT_LABEL[rule.count]}; o ${network} aceita até ${num(rule.max)}`,
+      ),
+    );
+  }
+  if (rule.maxHashtags !== undefined && countHashtags(text) > rule.maxHashtags) {
+    issues.push(
+      issue(
+        'TOO_MANY_HASHTAGS',
+        'firstComment',
+        `O ${network} aceita até ${rule.maxHashtags} hashtags no comentário`,
+      ),
+    );
+  }
+  if (rule.maxMentions !== undefined && countMentions(text) > rule.maxMentions) {
+    issues.push(
+      issue(
+        'TOO_MANY_MENTIONS',
+        'firstComment',
+        `O ${network} aceita até ${rule.maxMentions} menções no comentário`,
+      ),
+    );
+  }
+  return issues;
+}
+
+/** Problema de conta sem a permissão de comentar (CMP-11.5), montado pelo servidor e pelo composer. */
+export function commentPermissionIssue(platform: SocialPlatform): PostIssue {
+  return issue(
+    'COMMENT_PERMISSION_MISSING',
+    'firstComment',
+    `A conta não tem permissão para comentar no ${PLATFORM_LABELS[platform]}. Reconecte a conta`,
+  );
+}
+
+/**
+ * Formato sugerido para um destino a partir da mídia (design da spec 03, Regra 8.1). O usuário
+ * pode trocar depois; a validação confere o que foi escolhido.
+ */
+export function suggestFormat(
+  platform: SocialPlatform,
+  media: readonly Pick<MediaForValidation, 'kind'>[],
+  options: { link?: string } = {},
+): PostFormat {
+  const videos = media.filter((item) => item.kind === 'VIDEO').length;
+  switch (platform) {
+    case 'INSTAGRAM':
+      if (media.length > 1) return 'CAROUSEL';
+      return videos === 1 ? 'REEL' : 'PHOTO';
+    case 'FACEBOOK':
+      if (media.length === 0) return options.link ? 'LINK' : 'TEXT';
+      return videos > 0 ? 'VIDEO' : 'PHOTO';
+    case 'TIKTOK':
+    case 'YOUTUBE':
+      return 'VIDEO';
   }
 }
 

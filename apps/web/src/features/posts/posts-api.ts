@@ -23,11 +23,15 @@ export type PostsFilters = z.input<typeof ListPostsQuery>;
 /** Corpo da criação antes dos padrões (`caption` e `mediaAssetIds` opcionais). */
 export type CreatePostRequest = z.input<typeof CreatePostBody>;
 
-/** `status` vai como lista separada por vírgula, que o `ListPostsQuery` do servidor aceita. */
+const csv = (value: unknown): string | undefined => {
+  const items = Array.isArray(value) ? value : value === undefined ? [] : [value];
+  return items.length > 0 ? items.join(',') : undefined;
+};
+
+/** `status` e `accountIds` vão como listas separadas por vírgula, que o `ListPostsQuery` aceita. */
 export function postsQuery(filters: PostsFilters): Query {
-  const { status, ...rest } = filters;
-  const statuses = Array.isArray(status) ? status : status === undefined ? [] : [status];
-  return { ...(rest as Query), status: statuses.length > 0 ? statuses.join(',') : undefined };
+  const { status, accountIds, ...rest } = filters;
+  return { ...(rest as Query), status: csv(status), accountIds: csv(accountIds) };
 }
 
 /** Chamadas dos posts da sub-conta (spec 02, seção API). As telas são da spec 03. */

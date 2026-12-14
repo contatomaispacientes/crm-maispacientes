@@ -30,6 +30,7 @@ export function trackerFor(name: RateLimitName, input: TrackerInput, secret: str
       return input.userId ?? ip;
     case 'upload':
     case 'posts_write':
+    case 'posts_bulk':
       return `${input.userId ?? ip}:${input.locationId ?? ''}`;
     case 'auth': {
       const email = bodyText(input.body, 'email')?.toLowerCase();

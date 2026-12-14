@@ -87,6 +87,28 @@ export const REQUIRED_SCOPES: Record<SocialAuthProvider, readonly string[]> = {
   ],
 };
 
+/**
+ * Escopos para publicar o primeiro comentário (CMP-11.5), por provedor e rede. Ficam fora de
+ * `REQUIRED_SCOPES`: conectar sem eles é possível, e a verificação diária não derruba a conta.
+ */
+export const COMMENT_SCOPES: Readonly<
+  Partial<Record<SocialAuthProvider, Readonly<Partial<Record<SocialPlatform, readonly string[]>>>>>
+> = {
+  META_FACEBOOK: { FACEBOOK: ['pages_manage_engagement'], INSTAGRAM: ['instagram_manage_comments'] },
+  // Unified Login (ADR-019): os mesmos nomes do caminho pelo Facebook.
+  META_INSTAGRAM: { INSTAGRAM: ['instagram_manage_comments'] },
+};
+
+/** A conta (rede + provedor + escopos concedidos) pode publicar o primeiro comentário. */
+export function hasCommentScopes(
+  provider: SocialAuthProvider,
+  platform: SocialPlatform,
+  granted: readonly string[],
+): boolean {
+  const needed = COMMENT_SCOPES[provider]?.[platform];
+  return needed !== undefined && needed.every((scope) => granted.includes(scope));
+}
+
 export const REAUTH_REASON_LABELS: Record<SocialReauthReason, string> = {
   TOKEN_REVOKED: 'O acesso foi removido na rede',
   TOKEN_EXPIRED: 'O acesso venceu',
