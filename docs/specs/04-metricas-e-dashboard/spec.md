@@ -278,7 +278,7 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
 
 ### Onda 2 (em paralelo, depois da 2; a 4 também depois da 3)
 
-- [ ] 4. **Coleta no worker**
+- [x] 4. **Coleta no worker**
   - Fila `metrics`, processors `collect-post` e `collect-account`, `MetricsCollectService` (4.5), usando o adapter falso nos testes.
   - _Requisitos: MET-01.1–01.8, MET-02.1–02.3, MET-NF3_
 

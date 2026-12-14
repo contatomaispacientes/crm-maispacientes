@@ -144,6 +144,10 @@ const envShape = z.object({
   PUBLISH_QUEUE_RATE_FACEBOOK: publishQueueRate(600),
   PUBLISH_QUEUE_RATE_TIKTOK: publishQueueRate(60),
   PUBLISH_QUEUE_RATE_YOUTUBE: publishQueueRate(20),
+  /** Coletas simultâneas da fila `metrics` no worker (spec 04, seção 4.5). */
+  METRICS_CONCURRENCY: publishConcurrency(4),
+  /** Limitador da fila `metrics`: coletas por minuto no app inteiro (spec 04, seção 4.5). */
+  METRICS_QUEUE_RATE: publishQueueRate(120),
 });
 
 export const envSchema = envShape
