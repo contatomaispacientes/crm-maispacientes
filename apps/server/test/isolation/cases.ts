@@ -56,6 +56,11 @@ export const ISOLATION_CASES: IsolationCase[] = [
   { method: 'GET', path: '/locations/:locationId/posts/calendar' },
   { method: 'GET', path: '/locations/:locationId/posts/conflicts' },
   { method: 'GET', path: '/locations/:locationId/posts/ids' },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/posts/bulk',
+    body: { action: 'CANCEL', postIds: ['00000000-0000-4000-8000-000000000000'] },
+  },
   { method: 'GET', path: '/locations/:locationId/posts/:postId' },
   {
     method: 'POST',

@@ -50,6 +50,7 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'post.scheduled': 'Post agendado',
   'post.rescheduled': 'Post reagendado',
   'post.deleted': 'Post apagado',
+  'post.bulk_action': 'Ação em massa nos posts',
   'post_target.published': 'Post publicado na rede',
   'post_target.failed': 'Publicação falhou',
   'post_target.retrying': 'Nova tentativa de publicação agendada',

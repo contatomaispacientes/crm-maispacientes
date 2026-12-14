@@ -411,6 +411,7 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['get', '/posts/calendar'],
   ['get', '/posts/conflicts'],
   ['get', '/posts/ids'],
+  ['post', '/posts/bulk'],
 ];
 
 /**
@@ -602,6 +603,13 @@ const BODIES: Record<string, BodyCase> = {
     path: () => `/locations/${ids.locationA1}/posts/${randomUUID()}/targets/${randomUUID()}/resolve`,
     valid: () => ({ action: 'CANCEL' }),
     strict: ['action'],
+  },
+  'POST /locations/:locationId/posts/bulk': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/posts/bulk`,
+    valid: () => ({ action: 'SHIFT', postIds: [randomUUID()], amount: 1, unit: 'DAYS' }),
+    strict: ['action', 'postIds', 'amount', 'unit'],
+    listFields: ['postIds'],
   },
   'POST /locations/:locationId/social-oauth/start': {
     method: 'post',

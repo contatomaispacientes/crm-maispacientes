@@ -135,3 +135,20 @@ export const postValidationFailed = (targets: TargetIssues[]) =>
     HttpStatus.UNPROCESSABLE_ENTITY,
     { targets },
   );
+
+/** CMP-10.4: "Adiar" num post sem horário (só rascunho); sai como linha de `BulkResult.failed`. */
+export const postNotScheduled = () =>
+  new DomainException(
+    'POST_NOT_SCHEDULED',
+    'Este post é um rascunho sem horário; não há o que adiar',
+    HttpStatus.CONFLICT,
+  );
+
+/** CMP-10.5: nada muda. */
+export const bulkTooLarge = (max: number) =>
+  new DomainException(
+    'BULK_TOO_LARGE',
+    `Selecione no máximo ${max} posts por vez`,
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    { max },
+  );
