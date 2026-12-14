@@ -67,7 +67,7 @@
   - Testes de componente: link `posts/:postId` abre o post; contas `NEEDS_REAUTH` com aviso e "Reconectar"; desconectada só aparece se já é destino; contador usa o menor limite e, nas abas, o da rede; formato sugerido muda com a mídia; problemas aparecem ao digitar e os do 422 no campo certo; comentário acima do limite e conta sem permissão avisados; reordenar mídia pelo teclado; rascunho salvo com dia pretendido; sair com alterações pede confirmação; conflito de versão não descarta o texto; VIEWER só leitura; `axe` sem violações.
   - _Requisitos: CMP-04.1, CMP-04.2, CMP-04.3, CMP-04.4, CMP-04.5, CMP-04.6, CMP-04.7, CMP-04.8, CMP-04.9, CMP-06.1, CMP-06.7, CMP-11.1, CMP-11.2, CMP-11.5_
 
-- [ ] 12. Criar a pré-visualização por rede
+- [x] 12. Criar a pré-visualização por rede
   - `previews/` para Instagram (feed com proporção pela primeira mídia entre 4:5 e 1,91:1, carrossel com navegação, Reel 9:16), Facebook (texto, link, foto, vídeo), TikTok (9:16 com legenda sobreposta) e YouTube (16:9 ou 9:16, título e descrição); avatar e nome da conta; corte com "mais" (`truncation.ts`); abas por rede; vídeo com `preload="metadata"`; prévia em aba abaixo de 1280 px.
   - Testes de componente: uma aba por rede escolhida; proporção certa por formato; carrossel navega pelo teclado; legenda cortada no limite de cada rede com "mais"; mudar legenda, mídia, formato ou opção atualiza a prévia sem recarregar; ajuste por rede aparece só na aba dela; `axe` sem violações.
   - _Requisitos: CMP-05.1, CMP-05.2, CMP-05.3_
