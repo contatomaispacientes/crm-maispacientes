@@ -1,5 +1,6 @@
 import {
   addDays,
+  monthGrid,
   POST_STATUSES,
   PostStatusEnum,
   SearchTerm,
@@ -154,6 +155,19 @@ export function calendarPeriod(view: CalendarView, date: string): { from: string
     return { from, to: addDays(from, 6) };
   }
   return { from: firstOfMonth(date), to: addDays(nextMonth(date), -1) };
+}
+
+/**
+ * Datas que a grade mostra e consulta: no Mês, as 6 semanas inteiras (de domingo a sábado, com os
+ * dias dos meses vizinhos); na Semana e no Dia, o próprio período.
+ */
+export function calendarDates(view: Exclude<CalendarView, 'lista'>, date: string): string[] {
+  if (view === 'mes') {
+    const [year, month] = date.split('-').map(Number) as [number, number];
+    return monthGrid(year, month);
+  }
+  const { from } = calendarPeriod(view, date);
+  return Array.from({ length: view === 'semana' ? 7 : 1 }, (_, index) => addDays(from, index));
 }
 
 /** Data de referência do período anterior (`-1`) ou seguinte (`1`) (CMP-01.1). */

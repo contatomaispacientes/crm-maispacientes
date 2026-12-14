@@ -57,7 +57,7 @@
   - Testes de componente: URL ⇄ estado nos dois sentidos; filtro inválido e visão desconhecida caem no padrão sem erro; última visão lembrada por usuário; "Limpar filtros" mantém visão e data; busca só vai à URL com 3 caracteres; fuso da sub-conta exibido; datas dd/mm/aaaa e hora 24 h; Lista a 375 px; `axe` sem violações.
   - _Requisitos: CMP-01.3, CMP-01.4, CMP-01.5, CMP-01.6, CMP-03.1, CMP-03.2, CMP-03.3, CMP-03.4, CMP-03.5, CMP-NF3_
 
-- [ ] 10. Implementar as visões Mês, Semana e Dia com os cards
+- [x] 10. Implementar as visões Mês, Semana e Dia com os cards
   - `month-view.tsx` (6 semanas a partir de domingo, contagem por dia, até 3 cards e "+N" em popover), `time-grid-view.tsx` (00h a 23h, linhas de 15 min, posição pelo horário no fuso da sub-conta, contagem no cabeçalho da Semana, linha do "agora"), `post-card.tsx` (hora, trecho, miniatura, contas com bolinha de status, faixa de texto de falha, retenção e conflito, rascunho tracejado) com prévia no hover e no foco (HoverCard); grade ARIA com tabindex móvel (setas, Enter, Esc); aviso de `truncated`; consulta a cada 60 s e ao voltar o foco.
   - Testes de componente: Mês posiciona pelo dia no fuso da sub-conta com o navegador em outro fuso; "+N" abre o dia inteiro; contagem vem de `days`; grade posiciona às 14:30 na linha certa; card mostra o status de cada destino e o texto do problema (não só cor); conflito marcado; prévia abre no hover e no foco do teclado; setas mudam de dia e de horário e Enter abre o post; aviso de `truncated`; `axe` sem violações.
   - _Requisitos: CMP-01.1, CMP-01.2, CMP-02.1, CMP-02.2, CMP-02.3, CMP-02.4, CMP-02.5, CMP-02.6, CMP-NF2_
