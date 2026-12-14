@@ -72,7 +72,7 @@
   - Testes de componente: uma aba por rede escolhida; proporção certa por formato; carrossel navega pelo teclado; legenda cortada no limite de cada rede com "mais"; mudar legenda, mídia, formato ou opção atualiza a prévia sem recarregar; ajuste por rede aparece só na aba dela; `axe` sem violações.
   - _Requisitos: CMP-05.1, CMP-05.2, CMP-05.3_
 
-- [ ] 13. Implementar agendar, publicar agora e o aviso de conflito no composer
+- [x] 13. Implementar agendar, publicar agora e o aviso de conflito no composer
   - `schedule-dialog.tsx` (grade do mês pequena, hora `HH:mm` em 24 h com sugestões de 5 em 5 minutos e digitação livre, fuso visível, dias fora de `[agora, agora + 365 dias]` desabilitados e checagem ao confirmar); "Agendar", "Reagendar" e "Salvar alterações" para MANAGER; "Publicar agora" com diálogo listando as contas; `ACCOUNT_NOT_ACTIVE` com as contas e "Reconectar"; conflito pela rota `conflicts` com aviso não bloqueante; sucesso com toast e volta ao calendário no dia do post.
   - Testes de componente: EDITOR não vê "Agendar" nem "Publicar agora"; hora aceita 09:07 e sugere 09:05/09:10; sem AM/PM; dia passado e além de 365 dias desabilitados, horário passado de hoje recusado; publicar agora pede confirmação com as contas; `ACCOUNT_NOT_ACTIVE` lista as contas; conflito avisado e agendamento segue; sucesso volta ao calendário com `data` do post; `axe` sem violações.
   - _Requisitos: CMP-02.5, CMP-06.1, CMP-06.2, CMP-06.3, CMP-06.4, CMP-06.5, CMP-06.6, CMP-06.7_
