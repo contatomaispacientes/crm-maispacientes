@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Loader, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  fromZonedParts,
   PLATFORM_LABELS,
   type PostCommentStatus,
   type PostDetail,
@@ -14,8 +13,7 @@ import {
 } from '@crmsociais/shared';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { DialogFooter } from '@/components/ui/dialog';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { useCan } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
@@ -25,6 +23,7 @@ import { STATUS_TONE_CLASS, TARGET_STATUS_LABEL, type StatusTone } from '../post
 import { postsApi, postsKeys } from '../posts-api';
 import { FORMAT_LABEL } from '../previews/parts';
 import { reconnectPath } from './account-picker';
+import { ScheduleDialog } from './schedule-dialog';
 
 /** Intervalo da consulta do post aberto (CMP-07.7: novo status em até 30 s). */
 export const TARGETS_REFRESH_MS = 15_000;
@@ -263,11 +262,18 @@ export function TargetsPanel({
       </AlertDialog>
 
       {rescheduling && (
-        <RescheduleDialog
-          target={rescheduling}
+        <ScheduleDialog
+          open
+          onOpenChange={(open) => !open && setRescheduling(null)}
+          title="Reagendar"
+          description={`Novo horário para ${rescheduling.accountName} (${PLATFORM_LABELS[rescheduling.platform]}).`}
+          locationId={locationId}
           timeZone={timeZone}
-          busy={resolve.isPending}
-          onClose={() => setRescheduling(null)}
+          initial={rescheduling.runAt}
+          accountIds={[rescheduling.accountId]}
+          accounts={[{ id: rescheduling.accountId, name: rescheduling.accountName }]}
+          excludePostId={postId}
+          pending={resolve.isPending}
           onConfirm={(at) =>
             resolve.mutate({ targetId: rescheduling.id, input: { action: 'RESCHEDULE', at } })
           }
@@ -400,80 +406,5 @@ function TargetItem({
         )}
       </div>
     </li>
-  );
-}
-
-const DATETIME_LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
-
-/** Reagendar um destino vencido (AGE-09.4), no fuso da sub-conta. */
-function RescheduleDialog({
-  target,
-  timeZone,
-  busy,
-  onClose,
-  onConfirm,
-}: {
-  target: PostTargetView;
-  timeZone: string;
-  busy: boolean;
-  onClose: () => void;
-  onConfirm: (at: string) => void;
-}) {
-  const [value, setValue] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const submit = () => {
-    const match = DATETIME_LOCAL.exec(value);
-    if (!match) return setError('Escolha o dia e a hora.');
-    const [, year, month, day, hour, minute] = match.map(Number) as number[];
-    const at = fromZonedParts(
-      { year: year!, month: month!, day: day!, hour: hour!, minute: minute! },
-      timeZone,
-    );
-    if (at.getTime() <= Date.now()) return setError('Escolha um horário no futuro.');
-    setError(null);
-    onConfirm(at.toISOString());
-  };
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <DialogHeader
-          title={`Reagendar ${target.accountName}`}
-          description={`Novo horário no fuso da sub-conta (${timeZone}).`}
-        />
-        <form
-          className="space-y-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit();
-          }}
-        >
-          <label htmlFor="reschedule-at" className="text-sm font-medium">
-            Novo horário
-          </label>
-          <Input
-            id="reschedule-at"
-            type="datetime-local"
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? 'reschedule-error' : undefined}
-          />
-          {error && (
-            <p id="reschedule-error" role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Voltar
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {busy && <Loader aria-hidden className="animate-spin" />}
-              Reagendar
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }

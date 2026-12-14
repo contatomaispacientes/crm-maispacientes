@@ -88,6 +88,7 @@ function handlers(role: LocationRole, detail: () => PostDetail, extra: Handlers 
       json({ counts: { ACTIVE: 2, NEEDS_REAUTH: 0, DISCONNECTED: 0 }, actionRequired: [] }),
     [`GET ${base}/posts/${POST_ID}`]: () => json(detail()),
     [`GET ${base}/assets`]: () => json({ items: [], page: 1, pageSize: 48, total: 0 }),
+    [`GET ${base}/posts/conflicts`]: () => json([]),
     ...extra,
   };
 }
@@ -173,6 +174,9 @@ describe('painel dos destinos', () => {
   });
 
   it('[CMP-07.4] [CMP-07.5] retido: "Reconectar conta" e as três ações do vencido', async () => {
+    // 14/12/2026 12:00 em São Paulo; só o Date é falso.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T15:00:00.000Z'));
     const user = userEvent.setup();
     const reauth = target(ig, { status: 'ON_HOLD', holdReason: 'ACCOUNT_NEEDS_REAUTH' });
     const overdue = target(fb, {
@@ -200,16 +204,21 @@ describe('painel dos destinos', () => {
     expect(within(vencido).getByRole('button', { name: 'Publicar agora' })).toBeInTheDocument();
     expect(within(vencido).getByRole('button', { name: 'Cancelar destino' })).toBeInTheDocument();
     await user.click(within(vencido).getByRole('button', { name: 'Reagendar' }));
-    const dialog = await screen.findByRole('dialog');
-    const input = within(dialog).getByLabelText('Novo horário');
-    await user.clear(input);
-    await user.type(input, '2030-01-15T10:30');
-    await user.click(within(dialog).getByRole('button', { name: 'Reagendar' }));
+    // O diálogo de agendar: calendário do mês, hora em 24 h e o fuso à vista.
+    const dialog = await screen.findByRole('dialog', { name: 'Reagendar' });
+    expect(within(dialog).getByText(/Página Alfa/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Horários em America\/Sao_Paulo/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: /13\/12\/2026/ })).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: /15\/12\/2026/ }));
+    const hora = within(dialog).getByLabelText('Hora (24 h)');
+    await user.clear(hora);
+    await user.type(hora, '10:30');
+    await user.click(within(dialog).getByRole('button', { name: /^Reagendar$/ }));
 
     await waitFor(() => {
       const call = calls.find((c) => c.path.endsWith('/resolve'));
       // 10:30 em São Paulo = 13:30 UTC.
-      expect(call?.body).toEqual({ action: 'RESCHEDULE', at: '2030-01-15T13:30:00.000Z' });
+      expect(call?.body).toEqual({ action: 'RESCHEDULE', at: '2026-12-15T13:30:00.000Z' });
     });
   });
 
