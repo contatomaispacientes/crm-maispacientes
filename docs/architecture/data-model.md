@@ -271,6 +271,46 @@ CHECKs: `char_length(posts.caption) <= 65000`, `posts.version >= 1`, `post_targe
 
 Roles: `crm_app` com DML nas três; `crm_system` lê só `post_targets` (`id`, `location_id`, `account_id`, `platform`, `status`, `run_at`, `next_attempt_at`, `queued_at`, `lease_until`, `prepared_version`) e `posts` (`id`, `version`).
 
+## Tabelas da spec 03 (Composer e calendário) — design aprovado
+
+Extensão `pg_trgm` (índice da busca). Enum novo: `post_comment_status` (`PENDING`, `SENDING`, `RETRYING`, `PUBLISHED`, `FAILED`).
+
+### posts — colunas novas
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| first_comment | text nulo | Primeiro comentário-base (Instagram e Facebook); CHECK `char_length <= 8000` |
+| planned_at | timestamptz nulo | Dia e hora pretendidos do rascunho; ao agendar, recebe o mesmo horário. O calendário usa `coalesce(scheduled_at, planned_at)` |
+| search_text | text, padrão `''` | Legenda-base e ajustes normalizados (minúsculas, sem acentos), gravados pelo service; índice GIN `gin_trgm_ops` |
+
+Índice novo: (`location_id`, `planned_at`) parcial `scheduled_at IS NULL AND deleted_at IS NULL`.
+
+### post_targets — mudanças
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| first_comment_override | text nulo | Comentário próprio do destino; CHECK `char_length <= 8000` |
+
+Único (`id`, `location_id`), alvo da FK composta de `post_comments` (ADR-018).
+
+### post_comments — classe Tenant · PK `target_id`
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| target_id | uuid | FK composta (`target_id`, `location_id`) → post_targets (`id`, `location_id`), `ON DELETE CASCADE` |
+| location_id | uuid FK → locations | |
+| platform | `social_platform` | CHECK `INSTAGRAM` ou `FACEBOOK` |
+| status | `post_comment_status` | |
+| attempt | int | Padrão 0; +1 a cada reserva; chave `comment-<targetId>-<attempt>` |
+| auto_retries | int | 0 a 5 (CHECK) |
+| next_attempt_at | timestamptz nulo | Em `PENDING` e `RETRYING` |
+| lease_until | timestamptz nulo | Em `SENDING` |
+| send_started_at | timestamptz nulo | Ponto sem volta do envio |
+| external_id, permalink | text nulo | Id e link do comentário na rede |
+| failure_message | text nulo | pt-BR, do shared |
+| created_at, updated_at | timestamptz | Índices parciais: `next_attempt_at` onde `status IN ('PENDING','RETRYING')`; `lease_until` onde `SENDING` |
+
+O texto do comentário não é copiado: vem de `first_comment_override ?? posts.first_comment` no envio (o motor bloqueia mudar os dois depois da publicação).
+
+Roles: `crm_app` com DML em `post_comments`; `crm_system` lê só `post_comments` (`target_id`, `location_id`, `platform`, `status`, `next_attempt_at`, `lease_until`).
+
 ## Changelog
 
 | Data | Mudança |
@@ -281,3 +321,4 @@ Roles: `crm_app` com DML nas três; `crm_system` lê só `post_targets` (`id`, `
 | 08/12/2026 | Spec 01, tarefa 2 (migration `20261208000000_conexoes`), aprovado pelo usuário: referências entre as tabelas de conexões compostas com `location_id`; `crm_system` também lê `social_grants.auth_provider` (a janela de renovação depende do provedor); `CHECK` de pelo menos uma rede no convite. |
 | 09/12/2026 | Spec 02 (design em revisão): `posts`, `post_media`, `post_targets`, cinco enums e o gatilho `post_targets_refresh_post`; único (`id`, `location_id`) em `assets`; medidas de `assets` preenchidas pela medição (ADR-021). A migration entra na tarefa de schema da spec 02, depois da aprovação. |
 | 10/12/2026 | Spec 02, tarefa 2 (migration `20261210000000_motor`): índice em `post_media.asset_id`; CHECKs de legenda, versão, tentativas e posição; o gatilho trava a linha do post antes de agregar (destinos do mesmo post em transações concorrentes). |
+| 14/12/2026 | Spec 03 (design em revisão): `posts.first_comment`, `planned_at`, `search_text` (extensão `pg_trgm`), `post_targets.first_comment_override`, único (`id`, `location_id`) em `post_targets`, tabela `post_comments` e enum `post_comment_status`. A migration entra na tarefa de schema da spec 03, depois da aprovação. |
