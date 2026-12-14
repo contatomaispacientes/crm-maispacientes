@@ -1,0 +1,28 @@
+{
+  "shares": { "count": 6 },
+  "reactions": { "data": [], "summary": { "total_count": 143, "viewer_reaction": "NONE" } },
+  "comments": { "data": [], "summary": { "order": "ranked", "total_count": 17, "can_comment": true } },
+  "insights": {
+    "data": [
+      {
+        "name": "post_media_view",
+        "period": "lifetime",
+        "values": [{ "value": 2840 }],
+        "title": "Lifetime Post Media Views",
+        "id": "104000000000001_200000000000001/insights/post_media_view/lifetime"
+      },
+      {
+        "name": "post_total_media_view_unique",
+        "period": "lifetime",
+        "values": [{ "value": 1915 }],
+        "title": "Lifetime Post Total Media Viewers",
+        "id": "104000000000001_200000000000001/insights/post_total_media_view_unique/lifetime"
+      }
+    ],
+    "paging": {
+      "previous": "https://graph.facebook.com/v27.0/exemplo?cursor=a",
+      "next": "https://graph.facebook.com/v27.0/exemplo?cursor=b"
+    }
+  },
+  "id": "104000000000001_200000000000001"
+}

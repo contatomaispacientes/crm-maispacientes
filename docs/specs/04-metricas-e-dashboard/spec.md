@@ -207,7 +207,7 @@ export class InsightsTargetGoneError extends Error {}   // 100 com subcódigo 33
 
 - `instagram.insights.ts` e `facebook.insights.ts` usam `MetaGraph.getAs` com um `MetaErrorMap` próprio: `10`/`200` → `InsightsPermissionError` (**não** vira `PERMISSION_REMOVED` nem `NEEDS_REAUTH`, ao contrário da regra geral; **decisão a aprovar**), `100`/`33` no post → `InsightsTargetGoneError` (não é `ACCOUNT_UNAVAILABLE`), `190` segue a regra geral (`ProviderAuthError`), limite e 5xx → `ProviderTemporaryError`.
 - Métrica recusada (código 100 sem subcódigo 33, "metric not supported"): uma nova chamada só com `reach` + campos de contagem; o resto fica nulo e o log registra o nome da métrica (sem token).
-- `fake.insights.ts` (só em teste, como o publisher falso) e `insights-registry.ts`. Respostas gravadas em `test/fixtures/social/meta-insights/`, sem ids nem tokens reais.
+- `fake.insights.ts` (só em teste, como o publisher falso) e `insights-registry.ts`. Respostas montadas da documentação em `test/fixtures/social/{instagram,facebook}/insights-*.json`, sem ids nem tokens reais.
 
 ### 4.5 Jobs e agendamento
 
@@ -272,7 +272,7 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
   - `schema.prisma` + migration `<timestamp>_metricas` (enums, quatro tabelas, CHECKs, índices de 4.2 inclusive os de `post_targets`, `ENABLE`/`FORCE`, políticas, grants por coluna para `crm_system`); `data-model.md` atualizado no mesmo commit.
   - _Requisitos: MET-01.2, MET-02.2, MET-08.2, MET-NF3_
 
-- [ ] 3. **Adapter de insights da Meta**
+- [x] 3. **Adapter de insights da Meta**
   - `integrations/social/insights/` (contrato de 4.4, Instagram, Facebook, falso, registry), respostas gravadas, mapa de erros, fallback de métrica recusada. Escreve `docs/testes/metricas-sandbox.md` com o roteiro de conferência dos itens ⚠ (fica pendente até o app de teste da Meta, como a tarefa 18 da spec 01).
   - _Requisitos: MET-01.2, MET-01.5, MET-01.6, MET-01.7, MET-02.1, MET-NF4_
 
@@ -319,3 +319,4 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
 | Data | Mudança |
 | --- | --- |
 | 14/12/2026 | Versão inicial em modo entrega (junta as specs 04 e 05 do roadmap). `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
+| 14/12/2026 | Tarefa 3: respostas de teste em `test/fixtures/social/{instagram,facebook}/insights-*.json` (junto das demais da rede, em vez de `meta-insights/`); `accountMetrics` espera fronteiras de dia da Meta (`lastCompleteMetaDays`); métrica diária da conta recusada devolve `days: []` e mantém os seguidores. |

@@ -1,0 +1,119 @@
+import type { PostFormat, SocialReauthReason } from '@crmsociais/shared';
+import { ProviderAuthError, ProviderTemporaryError, type ProviderTemporaryKind } from '../social-provider';
+import {
+  type AccountMetrics,
+  addDays,
+  EMPTY_METRICS,
+  InsightsPermissionError,
+  InsightsTargetGoneError,
+  type InsightsPlatform,
+  metaDate,
+  type MetricValues,
+  type PublishCredentials,
+  type SocialInsights,
+} from './social-insights';
+
+/** O que a próxima chamada faz. Sem roteiro, responde com os valores configurados. */
+export type FakeInsightsOutcome =
+  | { type: 'ok' }
+  | { type: 'permission' }
+  | { type: 'gone' }
+  | { type: 'auth'; reason: SocialReauthReason }
+  | { type: 'temporary'; kind?: ProviderTemporaryKind };
+
+export interface FakePostCall {
+  accountId: string;
+  externalPostId: string;
+  format: PostFormat;
+}
+
+export interface FakeAccountCall {
+  accountId: string;
+  since: Date;
+  until: Date;
+}
+
+const DEFAULT_POST: MetricValues = { views: 100, reach: 80, likes: 10, comments: 2, shares: 1, saves: 3 };
+
+/**
+ * Métricas falsas, só com `NODE_ENV=test` (MET-NF4): valores e erros configuráveis por teste, e o
+ * registro das chamadas (os testes provam que só ids e credenciais lidas na hora chegam aqui).
+ */
+export class FakeInsights implements SocialInsights {
+  /** Valores por id do post na rede; sem entrada, `defaultPost`. */
+  readonly postValues = new Map<string, MetricValues>();
+  defaultPost: MetricValues = DEFAULT_POST;
+  /** Seguidores por id da conta (`credentials.accountId`); sem entrada, `defaultFollowers`. */
+  readonly followers = new Map<string, number | null>();
+  defaultFollowers: number | null = 1000;
+  /** Alcance e visualizações devolvidos para cada dia pedido. */
+  dayValues: { reach: number | null; views: number | null } = { reach: 500, views: 900 };
+  readonly postCalls: FakePostCall[] = [];
+  readonly accountCalls: FakeAccountCall[] = [];
+  private postScript: FakeInsightsOutcome[] = [];
+  private accountScript: FakeInsightsOutcome[] = [];
+
+  constructor(readonly platform: InsightsPlatform) {}
+
+  /** Próximos resultados de `postMetrics`, em ordem. */
+  willPost(...outcomes: FakeInsightsOutcome[]): this {
+    this.postScript.push(...outcomes);
+    return this;
+  }
+
+  /** Próximos resultados de `accountMetrics`, em ordem. */
+  willAccount(...outcomes: FakeInsightsOutcome[]): this {
+    this.accountScript.push(...outcomes);
+    return this;
+  }
+
+  reset(): void {
+    this.postValues.clear();
+    this.followers.clear();
+    this.defaultPost = DEFAULT_POST;
+    this.defaultFollowers = 1000;
+    this.dayValues = { reach: 500, views: 900 };
+    this.postCalls.length = 0;
+    this.accountCalls.length = 0;
+    this.postScript = [];
+    this.accountScript = [];
+  }
+
+  postMetrics(
+    credentials: PublishCredentials,
+    externalPostId: string,
+    format: PostFormat,
+  ): Promise<MetricValues> {
+    this.postCalls.push({ accountId: credentials.accountId, externalPostId, format });
+    const outcome = this.postScript.shift() ?? { type: 'ok' };
+    if (outcome.type !== 'ok') return Promise.reject(failure(outcome));
+    const values = this.postValues.get(externalPostId) ?? this.defaultPost;
+    // Saves não existem no Facebook (seção 2).
+    return Promise.resolve({
+      ...EMPTY_METRICS,
+      ...values,
+      ...(this.platform === 'FACEBOOK' ? { saves: null } : {}),
+    });
+  }
+
+  accountMetrics(credentials: PublishCredentials, since: Date, until: Date): Promise<AccountMetrics> {
+    this.accountCalls.push({ accountId: credentials.accountId, since, until });
+    const outcome = this.accountScript.shift() ?? { type: 'ok' };
+    if (outcome.type !== 'ok') return Promise.reject(failure(outcome));
+    const days = [];
+    for (let date = metaDate(since); date < metaDate(until); date = addDays(date, 1)) {
+      days.push({ date, ...this.dayValues });
+    }
+    const followers = this.followers.has(credentials.accountId)
+      ? (this.followers.get(credentials.accountId) ?? null)
+      : this.defaultFollowers;
+    return Promise.resolve({ followers, days });
+  }
+}
+
+function failure(outcome: Exclude<FakeInsightsOutcome, { type: 'ok' }>): Error {
+  if (outcome.type === 'permission') return new InsightsPermissionError();
+  if (outcome.type === 'gone') return new InsightsTargetGoneError();
+  if (outcome.type === 'auth') return new ProviderAuthError(outcome.reason);
+  return new ProviderTemporaryError(outcome.kind ?? 'SERVER_ERROR');
+}

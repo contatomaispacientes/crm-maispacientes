@@ -1,0 +1,38 @@
+{
+  "permission": {
+    "error": {
+      "message": "(#10) Application does not have permission for this action",
+      "type": "OAuthException",
+      "code": 10
+    }
+  },
+  "permissionScope": {
+    "error": { "message": "(#200) Requires read_insights permission", "type": "OAuthException", "code": 200 }
+  },
+  "postGone": {
+    "error": {
+      "message": "Unsupported get request. Object with ID does not exist",
+      "type": "GraphMethodException",
+      "code": 100,
+      "error_subcode": 33
+    }
+  },
+  "metricRejected": {
+    "error": {
+      "message": "(#100) The value must be a valid insights metric",
+      "type": "OAuthException",
+      "code": 100
+    }
+  },
+  "tokenExpired": {
+    "error": {
+      "message": "Error validating access token: Session has expired",
+      "type": "OAuthException",
+      "code": 190,
+      "error_subcode": 463
+    }
+  },
+  "rateLimit": {
+    "error": { "message": "(#32) Page request limit reached", "type": "OAuthException", "code": 32 }
+  }
+}
