@@ -46,6 +46,7 @@ import { CharCounter, FieldIssues, TextArea } from './fields';
 import { issueCount, liveIssues, mergeIssues, messagesAt, type TargetIssues } from './issues';
 import { MediaField } from './media-field';
 import { NetworkSettings } from './network-settings';
+import { ScheduleActions } from './schedule-dialog';
 
 export const assetKey = (locationId: string, assetId: string) => ['asset', locationId, assetId] as const;
 export const calendarPath = (locationId: string) => `/l/${locationId}/calendario`;
@@ -83,6 +84,14 @@ export function NewPostPage() {
       timeZone={location.timezone}
       accounts={accounts.data}
       initial={prefill}
+      scheduleActions={(context) => (
+        <ScheduleActions
+          context={context}
+          locationId={locationId}
+          timeZone={location.timezone}
+          accounts={accounts.data}
+        />
+      )}
     />
   );
 }
@@ -136,6 +145,14 @@ export function EditPostPage() {
       accounts={accounts.data}
       post={post.data}
       initial={postValues(post.data, assets, location.timezone)}
+      scheduleActions={(context) => (
+        <ScheduleActions
+          context={context}
+          locationId={locationId}
+          timeZone={location.timezone}
+          accounts={accounts.data}
+        />
+      )}
     />
   );
 }
