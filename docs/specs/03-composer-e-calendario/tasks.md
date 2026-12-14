@@ -52,7 +52,7 @@
 
 ## Front
 
-- [ ] 9. Criar a página do calendário com a barra, os filtros na URL e a visão Lista
+- [x] 9. Criar a página do calendário com a barra, os filtros na URL e a visão Lista
   - Rota `/l/:locationId/calendario` e item "Calendário" na navegação; `posts-api.ts` com `calendar`, `ids`, `conflicts` e `bulk`; `calendar-url.ts` (zod com `.catch` por campo, última visão no `localStorage` por usuário); barra com "‹ ›", "Hoje", seletor de visão, filtros de status, contas e rede, busca com espera de 300 ms e mínimo de 3 caracteres, "Limpar filtros" e o fuso visível; `list-view.tsx` com legenda, miniatura e "+N", status, horário e contas, paginação, cartões a 375 px; estados de carregando, vazio e erro. As visões Mês, Semana e Dia entram na tarefa 10 (até lá, mostram a Lista).
   - Testes de componente: URL ⇄ estado nos dois sentidos; filtro inválido e visão desconhecida caem no padrão sem erro; última visão lembrada por usuário; "Limpar filtros" mantém visão e data; busca só vai à URL com 3 caracteres; fuso da sub-conta exibido; datas dd/mm/aaaa e hora 24 h; Lista a 375 px; `axe` sem violações.
   - _Requisitos: CMP-01.3, CMP-01.4, CMP-01.5, CMP-01.6, CMP-03.1, CMP-03.2, CMP-03.3, CMP-03.4, CMP-03.5, CMP-NF3_

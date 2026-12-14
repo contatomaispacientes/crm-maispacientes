@@ -1,0 +1,76 @@
+import { zonedParts } from '@crmsociais/shared';
+import type { CalendarView } from './calendar-url';
+
+/**
+ * Datas e horas do calendário no fuso da sub-conta, não no do navegador (CMP-01.3), no formato
+ * brasileiro (dd/mm/aaaa) e em 24 h (CMP-01.6). Montadas à mão a partir das partes do fuso: o
+ * `Intl` de cada navegador varia a pontuação entre data e hora.
+ */
+const pad = (value: number) => String(value).padStart(2, '0');
+
+const MONTHS = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+];
+const WEEKDAYS = [
+  'Domingo',
+  'Segunda-feira',
+  'Terça-feira',
+  'Quarta-feira',
+  'Quinta-feira',
+  'Sexta-feira',
+  'Sábado',
+];
+
+/** `AAAA-MM-DD` → `dd/mm/aaaa`. */
+export function formatCalendarDate(date: string): string {
+  const [year, month, day] = date.split('-');
+  return `${day}/${month}/${year}`;
+}
+
+/** Instante → `dd/mm/aaaa HH:mm` no fuso. */
+export function formatDateTimeIn(iso: string, timeZone: string): string {
+  const p = zonedParts(new Date(iso), timeZone);
+  return `${pad(p.day)}/${pad(p.month)}/${p.year} ${pad(p.hour)}:${pad(p.minute)}`;
+}
+
+/** Instante → `HH:mm` no fuso. */
+export function formatTimeIn(iso: string, timeZone: string): string {
+  const p = zonedParts(new Date(iso), timeZone);
+  return `${pad(p.hour)}:${pad(p.minute)}`;
+}
+
+/** Deslocamento do fuso agora, como `GMT-03:00`. */
+export function timezoneOffset(timeZone: string, at: Date = new Date()): string {
+  const name =
+    new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' })
+      .formatToParts(at)
+      .find((part) => part.type === 'timeZoneName')?.value ?? 'GMT';
+  return name === 'GMT' ? 'GMT+00:00' : name;
+}
+
+/** Texto do fuso que fica sempre à vista (CMP-01.3). */
+export const timezoneLabel = (timeZone: string, at?: Date) =>
+  `Horários em ${timeZone} (${timezoneOffset(timeZone, at)})`;
+
+/** Título do período na barra: "Dezembro de 2026", "13/12/2026 a 19/12/2026" ou o dia. */
+export function periodTitle(view: CalendarView, from: string, to: string): string {
+  if (view === 'semana') return `${formatCalendarDate(from)} a ${formatCalendarDate(to)}`;
+  if (view === 'dia') {
+    const [year, month, day] = from.split('-').map(Number) as [number, number, number];
+    const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+    return `${WEEKDAYS[weekday]}, ${formatCalendarDate(from)}`;
+  }
+  const [year, month] = from.split('-').map(Number) as [number, number];
+  return `${MONTHS[month - 1]} de ${year}`;
+}

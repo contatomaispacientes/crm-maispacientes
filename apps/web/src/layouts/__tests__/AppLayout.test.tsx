@@ -48,6 +48,7 @@ describe('AppLayout: menu por papel', () => {
 
     await waitFor(() =>
       expect(linkNames(nav)).toEqual([
+        'Calendário',
         'Mídia',
         'Contas',
         'Configurações',
@@ -66,7 +67,7 @@ describe('AppLayout: menu por papel', () => {
       renderApp(`/l/${LOCATION_A}/midia`);
       const nav = await menu();
 
-      await waitFor(() => expect(linkNames(nav)).toEqual(['Mídia', 'Contas', 'Configurações']));
+      await waitFor(() => expect(linkNames(nav)).toEqual(['Calendário', 'Mídia', 'Contas', 'Configurações']));
       expect(nav.queryByRole('heading', { name: 'Agência' })).not.toBeInTheDocument();
     },
   );

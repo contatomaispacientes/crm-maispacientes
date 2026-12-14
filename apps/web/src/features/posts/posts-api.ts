@@ -1,6 +1,13 @@
 import type {
+  BulkBodyInput,
+  BulkResult,
+  CalendarQuery,
+  CalendarResponse,
+  ConflictsQueryInput,
   CreatePostBody,
   ListPostsQuery,
+  PostConflict,
+  PostIdsResponse,
   Paginated,
   PostDetail,
   PostSummary,
@@ -29,10 +36,13 @@ const csv = (value: unknown): string | undefined => {
 };
 
 /** `status` e `accountIds` vão como listas separadas por vírgula, que o `ListPostsQuery` aceita. */
-export function postsQuery(filters: PostsFilters): Query {
+export function postsQuery(filters: PostsFilters | CalendarFilters): Query {
   const { status, accountIds, ...rest } = filters;
   return { ...(rest as Query), status: csv(status), accountIds: csv(accountIds) };
 }
+
+/** Consulta do calendário (CMP-01, CMP-03): intervalo de até 42 dias e os mesmos filtros da lista. */
+export type CalendarFilters = z.input<typeof CalendarQuery>;
 
 /** Chamadas dos posts da sub-conta (spec 02, seção API). As telas são da spec 03. */
 export const postsApi = {
@@ -51,6 +61,21 @@ export const postsApi = {
     post<PostDetail>(`${targetPath(locationId, postId, targetId)}/retry`),
   resolveTarget: (locationId: string, postId: string, targetId: string, input: ResolveOverdueInput) =>
     post<PostDetail>(`${targetPath(locationId, postId, targetId)}/resolve`, input),
+  // Spec 03 (design, API).
+  calendar: (locationId: string, filters: CalendarFilters, signal?: AbortSignal) =>
+    get<CalendarResponse>(`${posts(locationId)}/calendar`, postsQuery(filters), signal),
+  /** Ids de "Selecionar todos os N" (CMP-10.1), com os mesmos filtros da lista. */
+  ids: (locationId: string, filters: PostsFilters, signal?: AbortSignal) =>
+    get<PostIdsResponse>(`${posts(locationId)}/ids`, postsQuery(filters), signal),
+  /** Posts da mesma conta a menos de 60 min do horário (CMP-02.5). */
+  conflicts: (locationId: string, query: ConflictsQueryInput, signal?: AbortSignal) =>
+    get<PostConflict[]>(
+      `${posts(locationId)}/conflicts`,
+      { at: query.at, accountIds: csv(query.accountIds), excludePostId: query.excludePostId },
+      signal,
+    ),
+  /** Adiar, cancelar ou apagar vários posts, post a post (CMP-10). */
+  bulk: (locationId: string, input: BulkBodyInput) => post<BulkResult>(`${posts(locationId)}/bulk`, input),
 };
 
 /**
@@ -60,5 +85,7 @@ export const postsApi = {
 export const postsKeys = {
   all: (locationId: string) => ['posts', locationId] as const,
   list: (locationId: string, filters: PostsFilters) => ['posts', locationId, filters] as const,
+  calendar: (locationId: string, filters: CalendarFilters) =>
+    ['posts', locationId, 'calendar', filters] as const,
   detail: (locationId: string, postId: string) => ['post', locationId, postId] as const,
 };
