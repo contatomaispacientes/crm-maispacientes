@@ -3,6 +3,8 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import type {
+  CalendarItem,
+  CalendarResponse,
   IntegrationStatus,
   LocationDto,
   Paginated,
@@ -67,6 +69,34 @@ const video: PostSummary = {
   targets: [{ id: 't3', accountId: ACCOUNT_IG, platform: 'INSTAGRAM', status: 'PUBLISHED' }],
 };
 
+const calendarItem: CalendarItem = {
+  id: scheduled.id,
+  status: 'SCHEDULED',
+  at: scheduled.scheduledAt!,
+  isPlanned: false,
+  captionPreview: scheduled.captionPreview,
+  thumbnail: scheduled.thumbnail,
+  mediaCount: 3,
+  targets: [
+    {
+      id: 't1',
+      accountId: ACCOUNT_IG,
+      platform: 'INSTAGRAM',
+      status: 'SCHEDULED',
+      holdReason: null,
+      failureReason: null,
+    },
+  ],
+  conflict: false,
+  reschedulable: true,
+};
+const calendarResponse: CalendarResponse = {
+  timezone: 'America/Sao_Paulo',
+  items: [calendarItem],
+  truncated: false,
+  days: [{ date: '2026-12-14', count: 1 }],
+};
+
 const noAttention: IntegrationStatus = {
   counts: { ACTIVE: 2, NEEDS_REAUTH: 0, DISCONNECTED: 0 },
   actionRequired: [],
@@ -84,11 +114,14 @@ function setup({
     [`GET ${base}/social-accounts`]: () => json(accounts),
     [`GET ${base}/integration-status`]: () => json(noAttention),
     [`GET ${base}/posts`]: posts,
+    [`GET ${base}/posts/calendar`]: () => json(calendarResponse),
   });
 }
 
 const postCalls = (calls: MockRequest[]) => calls.filter((call) => call.path === `${base}/posts`);
 const lastPostQuery = (calls: MockRequest[]) => postCalls(calls).at(-1)?.query;
+const lastCalendarQuery = (calls: MockRequest[]) =>
+  calls.filter((call) => call.path === `${base}/posts/calendar`).at(-1)?.query;
 const search = (router: ReturnType<typeof renderApp>['router']) =>
   Object.fromEntries(new URLSearchParams(router.state.location.search));
 
@@ -144,16 +177,15 @@ describe('calendário: URL ⇄ estado', () => {
     expect(screen.getByRole('button', { name: 'Status: 2 selecionados' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Contas: 1 selecionado' })).toBeInTheDocument();
 
-    await waitFor(() => expect(lastPostQuery(calls)).toBeDefined());
-    expect(Object.fromEntries(lastPostQuery(calls)!)).toEqual({
+    // Na Semana, a grade consulta o calendário (sem página); a página fica na URL para a Lista.
+    await waitFor(() => expect(lastCalendarQuery(calls)).toBeDefined());
+    expect(Object.fromEntries(lastCalendarQuery(calls)!)).toEqual({
       from: '2026-12-06',
       to: '2026-12-12',
       status: 'SCHEDULED,FAILED',
       accountIds: ACCOUNT_IG,
       platform: 'INSTAGRAM',
       q: 'dica',
-      page: '2',
-      pageSize: '50',
     });
   });
 
@@ -214,11 +246,10 @@ describe('calendário: URL ⇄ estado', () => {
     expect(screen.getByRole('button', { name: 'Limpar filtros' })).toBeDisabled();
     await screen.findByText('Dica de saúde para o verão');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(Object.fromEntries(lastPostQuery(calls)!)).toEqual({
-      from: '2026-12-01',
-      to: '2026-12-31',
-      page: '1',
-      pageSize: '50',
+    // O Mês consulta as 6 semanas da grade.
+    expect(Object.fromEntries(lastCalendarQuery(calls)!)).toEqual({
+      from: '2026-11-29',
+      to: '2027-01-09',
     });
   });
 
@@ -353,17 +384,19 @@ describe('calendário: fuso, formato e Lista', () => {
     await expectNoAxeViolations();
   });
 
-  it('[CMP-01.1] Mês, Semana e Dia mostram a Lista do período até as grades chegarem', async () => {
+  it('[CMP-01.1] Dia mostra a grade do dia e navega para o anterior', async () => {
     const user = userEvent.setup();
     const { calls } = setup();
     renderApp(`${CALENDAR}?visao=dia&data=2026-12-14`);
-    await screen.findByRole('table', { name: 'Posts' });
-    expect(lastPostQuery(calls)?.get('from')).toBe('2026-12-14');
-    expect(lastPostQuery(calls)?.get('to')).toBe('2026-12-14');
+    await screen.findByRole('grid', { name: 'Posts de Segunda-feira, 14/12/2026' });
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    await waitFor(() => expect(lastCalendarQuery(calls)?.get('from')).toBe('2026-12-14'));
+    expect(lastCalendarQuery(calls)?.get('to')).toBe('2026-12-14');
+    expect(postCalls(calls)).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: 'Período anterior' }));
     await screen.findByRole('heading', { name: 'Domingo, 13/12/2026' });
-    await waitFor(() => expect(lastPostQuery(calls)?.get('from')).toBe('2026-12-13'));
+    await waitFor(() => expect(lastCalendarQuery(calls)?.get('from')).toBe('2026-12-13'));
   });
 });
 

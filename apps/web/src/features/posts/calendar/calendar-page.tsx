@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, X } from 'lucide-react';
-import { DEFAULT_TIMEZONE, localDate } from '@crmsociais/shared';
+import { CalendarDays, Info, X } from 'lucide-react';
+import { CALENDAR_MAX_ITEMS, DEFAULT_TIMEZONE, localDate } from '@crmsociais/shared';
 import { PageHeader } from '@/components/page-header';
 import { Pagination } from '@/components/pagination';
-import { EmptyState, QueryStates } from '@/components/states';
+import { EmptyState, ErrorState, QueryStates } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { connectionsApi, connectionsKeys } from '@/features/connections/connections-api';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { useSession } from '@/lib/auth';
 import { useCan } from '@/lib/permissions';
-import { postsApi, postsKeys, type PostsFilters } from '../posts-api';
+import { postsApi, postsKeys, type CalendarFilters, type PostsFilters } from '../posts-api';
 import { periodTitle, timezoneLabel } from './calendar-format';
 import { BulkListView } from './bulk-list';
 import { CalendarToolbar } from './calendar-toolbar';
 import {
+  calendarDates,
   calendarPeriod,
   calendarSearch,
   clearFilters,
@@ -27,12 +28,17 @@ import {
   type CalendarState,
 } from './calendar-url';
 import { ListView } from './list-view';
+import { MonthView } from './month-view';
+import { TimeGridView } from './time-grid-view';
 
 export const LIST_PAGE_SIZE = 50;
+/** O calendário se atualiza sozinho a cada minuto e ao voltar o foco para a aba. */
+export const CALENDAR_REFRESH_MS = 60_000;
 
 /**
- * Calendário da sub-conta (CMP-01, CMP-03). O estado inteiro vive na URL; sem visão na URL, abre a
- * última usada neste navegador. Até a tarefa 10, Mês, Semana e Dia mostram a Lista do período.
+ * Calendário da sub-conta (CMP-01, CMP-02, CMP-03). O estado inteiro vive na URL; sem visão na URL,
+ * abre a última usada neste navegador. Mês, Semana e Dia consultam `GET /posts/calendar`; a Lista,
+ * `GET /posts` paginado.
  */
 export function CalendarPage() {
   const location = useCurrentLocation();
@@ -48,6 +54,8 @@ export function CalendarPage() {
   const lastView = useMemo(() => readLastView(userId), [userId]);
   const state = readCalendarUrl(params, { today, fallbackView: lastView ?? undefined });
   const period = calendarPeriod(state.view, state.date);
+  const gridView = state.view === 'lista' ? null : state.view;
+  const dates = useMemo(() => (gridView ? calendarDates(gridView, state.date) : []), [gridView, state.date]);
 
   useEffect(() => {
     if (userId) saveLastView(userId, state.view);
@@ -65,22 +73,40 @@ export function CalendarPage() {
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const accountsById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
 
-  const filters: PostsFilters = {
-    from: period.from,
-    to: period.to,
+  const shared = {
     ...(state.status.length > 0 && { status: state.status }),
     ...(state.accountIds.length > 0 && { accountIds: state.accountIds }),
     ...(state.platform && { platform: state.platform }),
     ...(state.q && { q: state.q }),
+  };
+  const filters: PostsFilters = {
+    from: period.from,
+    to: period.to,
+    ...shared,
     page: state.page,
     pageSize: LIST_PAGE_SIZE,
   };
   const query = useQuery({
     queryKey: postsKeys.list(locationId, filters),
     queryFn: ({ signal }) => postsApi.list(locationId, filters, signal),
-    enabled: Boolean(locationId),
+    enabled: Boolean(locationId) && gridView === null,
     placeholderData: (previous) => previous,
   });
+
+  // A grade consulta as datas que mostra: no Mês, as 6 semanas inteiras.
+  const calendarFilters: CalendarFilters = {
+    from: dates[0] ?? period.from,
+    to: dates.at(-1) ?? period.to,
+    ...shared,
+  };
+  const calendarQuery = useQuery({
+    queryKey: postsKeys.calendar(locationId, calendarFilters),
+    queryFn: ({ signal }) => postsApi.calendar(locationId, calendarFilters, signal),
+    enabled: Boolean(locationId) && gridView !== null,
+    refetchInterval: CALENDAR_REFRESH_MS,
+    refetchOnWindowFocus: true,
+  });
+  const postHref = (postId: string) => `/l/${locationId}/posts/${postId}`;
 
   const filtered = hasFilters(state);
   const onClear = () => {
@@ -103,52 +129,109 @@ export function CalendarPage() {
           onToday={() => update({ date: today })}
           onClear={onClear}
         />
-        <QueryStates
-          query={query}
-          isEmpty={(data) => data.items.length === 0}
-          empty={
-            <EmptyState
-              icon={<CalendarDays aria-hidden className="size-6" />}
-              title={filtered ? 'Nenhum post encontrado' : 'Nenhum post neste período'}
-              description={
-                filtered
-                  ? 'Nenhum post do período atende aos filtros.'
-                  : 'Os posts agendados para o período aparecem aqui.'
-              }
-              action={
-                filtered ? (
-                  <Button variant="outline" onClick={onClear}>
-                    <X aria-hidden />
-                    Limpar filtros
-                  </Button>
-                ) : undefined
-              }
-            />
-          }
-        >
-          {(data) => (
+        {gridView ? (
+          calendarQuery.isError ? (
+            <ErrorState error={calendarQuery.error} onRetry={() => void calendarQuery.refetch()} />
+          ) : (
             <>
-              {state.view === 'lista' && can('POSTS_PUBLISH') ? (
-                <BulkListView
-                  locationId={locationId}
-                  posts={data.items}
-                  total={data.total}
-                  filters={filters}
+              {calendarQuery.isPending && (
+                <p role="status" className="border-t px-4 py-2 text-sm text-muted-foreground">
+                  Carregando…
+                </p>
+              )}
+              {calendarQuery.data?.truncated && (
+                <p
+                  role="status"
+                  className="flex items-center gap-2 border-t bg-warning-soft px-4 py-2 text-sm text-warning"
+                >
+                  <Info aria-hidden className="size-4 shrink-0" />
+                  {`Há mais de ${CALENDAR_MAX_ITEMS.toLocaleString('pt-BR')} posts neste período. Use os filtros.`}
+                </p>
+              )}
+              {calendarQuery.data?.items.length === 0 && (
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-4 py-2 text-sm text-muted-foreground">
+                  {filtered ? 'Nenhum post do período atende aos filtros.' : 'Nenhum post neste período.'}
+                  {filtered && (
+                    <Button variant="link" size="sm" className="h-auto p-0" onClick={onClear}>
+                      Limpar filtros
+                    </Button>
+                  )}
+                </p>
+              )}
+              {gridView === 'mes' ? (
+                <MonthView
+                  key={dates[0]}
+                  dates={dates}
+                  month={state.date.slice(0, 7)}
+                  items={calendarQuery.data?.items ?? []}
+                  days={calendarQuery.data?.days ?? []}
                   timeZone={timeZone}
                   accounts={accountsById}
+                  today={today}
+                  postHref={postHref}
                 />
               ) : (
-                <ListView posts={data.items} timeZone={timeZone} accounts={accountsById} />
+                <TimeGridView
+                  key={`${gridView}:${dates[0]}`}
+                  dates={dates}
+                  items={calendarQuery.data?.items ?? []}
+                  days={calendarQuery.data?.days ?? []}
+                  timeZone={timeZone}
+                  accounts={accountsById}
+                  today={today}
+                  postHref={postHref}
+                />
               )}
-              <Pagination
-                page={data.page}
-                pageSize={data.pageSize}
-                total={data.total}
-                onChange={(page) => update({ page })}
-              />
             </>
-          )}
-        </QueryStates>
+          )
+        ) : (
+          <QueryStates
+            query={query}
+            isEmpty={(data) => data.items.length === 0}
+            empty={
+              <EmptyState
+                icon={<CalendarDays aria-hidden className="size-6" />}
+                title={filtered ? 'Nenhum post encontrado' : 'Nenhum post neste período'}
+                description={
+                  filtered
+                    ? 'Nenhum post do período atende aos filtros.'
+                    : 'Os posts agendados para o período aparecem aqui.'
+                }
+                action={
+                  filtered ? (
+                    <Button variant="outline" onClick={onClear}>
+                      <X aria-hidden />
+                      Limpar filtros
+                    </Button>
+                  ) : undefined
+                }
+              />
+            }
+          >
+            {(data) => (
+              <>
+                {can('POSTS_PUBLISH') ? (
+                  <BulkListView
+                    locationId={locationId}
+                    posts={data.items}
+                    total={data.total}
+                    filters={filters}
+                    timeZone={timeZone}
+                    accounts={accountsById}
+                  />
+                ) : (
+                  <ListView posts={data.items} timeZone={timeZone} accounts={accountsById} />
+                )}
+                <Pagination
+                  page={data.page}
+                  pageSize={data.pageSize}
+                  total={data.total}
+                  onChange={(page) => update({ page })}
+                />
+              </>
+            )}
+          </QueryStates>
+        )}
       </section>
     </>
   );

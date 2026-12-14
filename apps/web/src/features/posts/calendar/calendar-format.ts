@@ -63,14 +63,28 @@ export function timezoneOffset(timeZone: string, at: Date = new Date()): string 
 export const timezoneLabel = (timeZone: string, at?: Date) =>
   `Horários em ${timeZone} (${timezoneOffset(timeZone, at)})`;
 
+/** Dia da semana (0 = domingo) de uma data `AAAA-MM-DD`, sem fuso. */
+export function weekdayOf(date: string): number {
+  const [year, month, day] = date.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
+/** Abreviações do cabeçalho da grade, de domingo a sábado. */
+export const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'] as const;
+
+/** "Segunda-feira, 14/12/2026": rótulo do dia para o leitor de tela e o popover do "+N". */
+export const dayLabel = (date: string) => `${WEEKDAYS[weekdayOf(date)]}, ${formatCalendarDate(date)}`;
+
+/** "1 post", "3 posts". */
+export const postCount = (count: number) => (count === 1 ? '1 post' : `${count} posts`);
+
+/** `HH:mm` de um minuto do dia (0–1439). */
+export const minuteLabel = (minute: number) => `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
+
 /** Título do período na barra: "Dezembro de 2026", "13/12/2026 a 19/12/2026" ou o dia. */
 export function periodTitle(view: CalendarView, from: string, to: string): string {
   if (view === 'semana') return `${formatCalendarDate(from)} a ${formatCalendarDate(to)}`;
-  if (view === 'dia') {
-    const [year, month, day] = from.split('-').map(Number) as [number, number, number];
-    const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-    return `${WEEKDAYS[weekday]}, ${formatCalendarDate(from)}`;
-  }
+  if (view === 'dia') return dayLabel(from);
   const [year, month] = from.split('-').map(Number) as [number, number];
   return `${MONTHS[month - 1]} de ${year}`;
 }

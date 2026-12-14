@@ -396,7 +396,9 @@ describe('Lista: permissões e acessibilidade', () => {
   it('[CMP-10.1] fora da visão Lista não há seleção', async () => {
     setup();
     renderApp(`/l/${LOCATION_A}/calendario?visao=semana&data=2026-12-14`);
-    await screen.findByText('Dica de verão');
+    // Desde a tarefa 10, a Semana é a grade de horários (sem a Lista nem a seleção).
+    await screen.findByRole('heading', { name: 'Calendário' });
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Seleção e ações em massa' })).not.toBeInTheDocument();
   });
 
