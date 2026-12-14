@@ -6,6 +6,7 @@ import { StorageModule } from '../../integrations/storage/storage.module';
 import { AuditService } from '../audit/audit.service';
 import { SocialAuthWorkerModule } from '../connections/social-auth-worker.module';
 import { RecipientsService } from '../users/recipients.service';
+import { CommentService } from './comment.service';
 import { PostFailedMailer, PostFailedNotifier } from './post-failed-mail';
 import { PostsDispatchModule } from './posts-dispatch.module';
 import { PrepareService } from './prepare.service';
@@ -16,7 +17,7 @@ import { PublishService } from './publish.service';
 
 /**
  * O que o processo worker faz pelos posts nas filas `publish-<rede>` (spec 02): publicação,
- * verificação, preparação antecipada, descarte e o aviso de falha (Regra 10; com o Redis fora,
+ * verificação, preparação antecipada, descarte, o primeiro comentário (spec 03) e o aviso de falha (Regra 10; com o Redis fora,
  * o aviso sai daqui mesmo, sem passar pela fila `mail`).
  */
 @Module({
@@ -24,6 +25,7 @@ import { PublishService } from './publish.service';
   providers: [
     ...PUBLISH_PROCESSORS,
     PublishService,
+    CommentService,
     PrepareService,
     PublishTargetLoader,
     PublishRateLimiter,

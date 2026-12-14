@@ -23,6 +23,20 @@ interface LeaseRow extends AttemptRow {
   lease_until: Date;
 }
 
+interface CommentDueRow {
+  target_id: string;
+  attempt: number;
+  platform: SocialPlatform;
+  delay_ms: number;
+}
+
+interface CommentLeaseRow {
+  target_id: string;
+  attempt: number;
+  platform: SocialPlatform;
+  lease_until: Date;
+}
+
 interface PrepareRow {
   id: string;
   platform: SocialPlatform;
@@ -144,6 +158,45 @@ export class DispatchService {
       SELECT id, attempt, platform::text AS platform, lease_until FROM post_targets
        WHERE id = ANY(${targetIds}::uuid[]) AND status = 'PUBLISHING' AND lease_until < now()`;
     for (const row of rows) await this.queue.enqueueVerify(row.platform, this.job(row), row.lease_until);
+    return rows.length;
+  }
+
+  /**
+   * Spec 03, Regra 4.6: primeiro comentário `PENDING`/`RETRYING` que vence em até 60 s ganha o job
+   * `comment` com o `attempt` que a reserva espera e o atraso até o horário. O `jobId` é o mesmo do
+   * `kick`: ciclos seguidos e o job ainda na fila viram um só, e o perdido (Redis limpo) volta.
+   */
+  async comments(targetIds: string[]): Promise<number> {
+    if (targetIds.length === 0) return 0;
+    const rows = await this.prisma.db.$queryRaw<CommentDueRow[]>`
+      SELECT target_id, attempt, platform::text AS platform,
+             greatest(0, extract(epoch FROM (next_attempt_at - now())) * 1000)::float8 AS delay_ms
+        FROM post_comments
+       WHERE target_id = ANY(${targetIds}::uuid[]) AND status IN ('PENDING', 'RETRYING')
+         AND next_attempt_at <= now() + interval '60 seconds'`;
+    for (const row of rows) {
+      await this.queue.ensureComment(
+        row.platform,
+        { ...this.tenant(), targetId: row.target_id, attempt: row.attempt + 1 },
+        row.delay_ms,
+      );
+    }
+    return rows.length;
+  }
+
+  /** Spec 03, Regra 4.5 e 4.6: comentário `SENDING` com o prazo vencido → `verify-comment`. */
+  async verifyComments(targetIds: string[]): Promise<number> {
+    if (targetIds.length === 0) return 0;
+    const rows = await this.prisma.db.$queryRaw<CommentLeaseRow[]>`
+      SELECT target_id, attempt, platform::text AS platform, lease_until FROM post_comments
+       WHERE target_id = ANY(${targetIds}::uuid[]) AND status = 'SENDING' AND lease_until < now()`;
+    for (const row of rows) {
+      await this.queue.enqueueVerifyComment(
+        row.platform,
+        { ...this.tenant(), targetId: row.target_id, attempt: row.attempt },
+        row.lease_until,
+      );
+    }
     return rows.length;
   }
 

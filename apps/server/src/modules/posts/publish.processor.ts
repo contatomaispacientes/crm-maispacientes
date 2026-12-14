@@ -11,8 +11,11 @@ import {
   PublishRateLimiter,
   publishConcurrency,
 } from './publish-limits';
+import { CommentService } from './comment.service';
 import { PrepareService } from './prepare.service';
 import {
+  COMMENT_JOB,
+  CommentJobSchema,
   DISCARD_JOB,
   DiscardJobSchema,
   PREPARE_JOB,
@@ -21,6 +24,7 @@ import {
   type PostJob,
   PublishJobSchema,
   publishQueueName,
+  VERIFY_COMMENT_JOB,
   VERIFY_JOB,
 } from './publish-queue';
 import { PublishService } from './publish.service';
@@ -45,6 +49,7 @@ abstract class PublishProcessor extends WorkerHost implements OnApplicationBoots
     private readonly service: PublishService,
     private readonly preparation: PrepareService,
     private readonly rate: PublishRateLimiter,
+    private readonly comments: CommentService,
     @Inject(ENV) private readonly env: Env,
   ) {
     super();
@@ -68,6 +73,9 @@ abstract class PublishProcessor extends WorkerHost implements OnApplicationBoots
       else if (job.name === VERIFY_JOB) await this.service.verify(PublishJobSchema.parse(job.data));
       else if (job.name === PREPARE_JOB) await this.preparation.prepare(PrepareJobSchema.parse(job.data));
       else if (job.name === DISCARD_JOB) await this.preparation.discard(DiscardJobSchema.parse(job.data));
+      // Primeiro comentário (spec 03, Regra 4): sem o limite por conta da publicação; vale o da fila.
+      else if (job.name === COMMENT_JOB) await this.comments.send(CommentJobSchema.parse(job.data));
+      else if (job.name === VERIFY_COMMENT_JOB) await this.comments.verify(CommentJobSchema.parse(job.data));
       else throw new Error(`job de publicação desconhecido: ${job.name}`);
     });
   }

@@ -18,9 +18,10 @@ import {
   type VerifyResult,
 } from '../../integrations/social/publishers/social-publisher';
 import { ProviderAuthError, ProviderTemporaryError } from '../../integrations/social/social-provider';
-import { AppPrismaService } from '../../prisma/app-prisma.service';
+import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccountNotUsableError, GrantTokensService } from '../connections/grant-tokens.service';
+import { CommentService } from './comment.service';
 import { PostFailedNotifier } from './post-failed-mail';
 import type { PublishJob } from './publish-queue';
 import { errorKind, lockPostOf, PublishTargetLoader, publishCredentials } from './publish-target.loader';
@@ -87,6 +88,7 @@ export class PublishService {
     private readonly cipher: SecretCipher,
     private readonly audit: AuditService,
     private readonly failedMail: PostFailedNotifier,
+    private readonly comments: CommentService,
   ) {}
 
   async publish(job: PublishJob): Promise<void> {
@@ -267,7 +269,12 @@ export class PublishService {
     );
   }
 
+  /**
+   * Regra 7.5. Na mesma transação, o primeiro comentário nasce `PENDING` (spec 03, Regra 4.1); o
+   * envio é enfileirado depois do commit.
+   */
   private async succeed(target: Reserved, result: PublishResult): Promise<void> {
+    let comment = false;
     const changed = await this.transition(
       target,
       {
@@ -282,7 +289,11 @@ export class PublishService {
       },
       'post_target.published',
       {},
+      async (tx) => {
+        comment = await this.comments.createFor(tx, target.id);
+      },
     );
+    if (changed && comment) await this.comments.kick(target.platform, target.id);
     if (changed) {
       this.logger.log({
         msg: 'publish_done',
@@ -322,13 +333,14 @@ export class PublishService {
   /**
    * Muda o status, só se o destino ainda for desta tentativa, com a auditoria de sistema na mesma
    * transação (AGE-12.2: ids, rede e formato; nada do conteúdo). Trava o post antes, na ordem do
-   * gatilho de agregação.
+   * gatilho de agregação. `inTx` roda na mesma transação, depois da transição.
    */
   private async transition(
     target: Reserved,
     data: Transition,
     action: AuditAction,
     extra: Record<string, unknown>,
+    inTx?: (tx: TenantTx) => Promise<void>,
   ): Promise<boolean> {
     return this.prisma.tenantTransaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM posts WHERE id = ${target.postId}::uuid FOR UPDATE`;
@@ -353,6 +365,7 @@ export class PublishService {
         },
         tx,
       );
+      if (inTx) await inTx(tx);
       return true;
     });
   }
