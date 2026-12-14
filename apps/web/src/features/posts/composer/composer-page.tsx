@@ -1,0 +1,657 @@
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { FormProvider, useForm, useFormContext, useWatch } from 'react-hook-form';
+import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, CircleAlert, Copy, Loader, RotateCw } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  COMMENT_RULES,
+  PLATFORM_LABELS,
+  type AssetDto,
+  type PostDetail,
+  type PostTargetStatus,
+  type PostValidationTargetIssues,
+  type SocialAccountDto,
+  type SocialPlatform,
+} from '@crmsociais/shared';
+import { FormError, Notice } from '@/components/auth/form-parts';
+import { PageHeader } from '@/components/page-header';
+import { ErrorState, LoadingState } from '@/components/states';
+import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { connectionsApi, connectionsKeys } from '@/features/connections/connections-api';
+import { useCurrentLocation } from '@/features/location/location-context';
+import { ApiError } from '@/lib/http';
+import { locationApi } from '@/lib/location-api';
+import { useCan } from '@/lib/permissions';
+import { postErrorMessage, postValidationIssues } from '../post-errors';
+import { postsApi, postsKeys } from '../posts-api';
+import { PostPreviews, PreviewLayout, type PreviewMedia, type PreviewTarget } from '../previews';
+import { AccountPicker, pickableAccounts, reconnectPath } from './account-picker';
+import {
+  buildTargets,
+  captionLimits,
+  commentLimits,
+  HOUR_PATTERN,
+  newPostValues,
+  postValues,
+  toCreateBody,
+  toUpdateBody,
+  type ComposerTarget,
+  type ComposerValues,
+} from './composer-form';
+import { CharCounter, FieldIssues, TextArea } from './fields';
+import { issueCount, liveIssues, mergeIssues, messagesAt, type TargetIssues } from './issues';
+import { MediaField } from './media-field';
+import { NetworkSettings } from './network-settings';
+
+export const assetKey = (locationId: string, assetId: string) => ['asset', locationId, assetId] as const;
+export const calendarPath = (locationId: string) => `/l/${locationId}/calendario`;
+export const postPath = (locationId: string, postId: string) => `/l/${locationId}/posts/${postId}`;
+
+/** Destinos que já saíram para publicação: o post fica só para leitura (AGE-04.2). */
+const LOCKED: readonly PostTargetStatus[] = ['QUEUED', 'PUBLISHING', 'RETRYING', 'PUBLISHED'];
+
+/** `posts/novo?data=AAAA-MM-DD&hora=HH:mm&conta=<id>` (CMP-08.1, CMP-08.4). */
+export function NewPostPage() {
+  const location = useCurrentLocation();
+  const [params] = useSearchParams();
+  const locationId = location?.id ?? '';
+  const accounts = useQuery({
+    queryKey: connectionsKeys.accounts(locationId),
+    queryFn: ({ signal }) => connectionsApi.listAccounts(locationId, signal),
+    enabled: Boolean(locationId),
+  });
+  const prefill = useMemo(() => {
+    const accountId = params.get('conta');
+    const known = accounts.data?.find((a) => a.id === accountId && a.status !== 'DISCONNECTED');
+    return newPostValues({
+      date: params.get('data'),
+      time: params.get('hora'),
+      accountId: known?.id ?? null,
+    });
+  }, [params, accounts.data]);
+
+  if (!location) return null;
+  if (accounts.isPending) return <LoadingState rows={6} label="Carregando o composer…" />;
+  if (accounts.isError) return <ErrorState error={accounts.error} onRetry={() => void accounts.refetch()} />;
+  return (
+    <Composer
+      locationId={locationId}
+      timeZone={location.timezone}
+      accounts={accounts.data}
+      initial={prefill}
+    />
+  );
+}
+
+/** `posts/:postId`: o mesmo composer com o post salvo (CMP-04.1; link do e-mail de falha, AGE-08.6). */
+export function EditPostPage() {
+  const location = useCurrentLocation();
+  const { postId = '' } = useParams();
+  const locationId = location?.id ?? '';
+  const post = useQuery({
+    queryKey: postsKeys.detail(locationId, postId),
+    queryFn: ({ signal }) => postsApi.get(locationId, postId, signal),
+    enabled: Boolean(locationId && postId),
+  });
+  const accounts = useQuery({
+    queryKey: connectionsKeys.accounts(locationId),
+    queryFn: ({ signal }) => connectionsApi.listAccounts(locationId, signal),
+    enabled: Boolean(locationId),
+  });
+  const media = useQueries({
+    queries: (post.data?.mediaAssetIds ?? []).map((assetId) => ({
+      queryKey: assetKey(locationId, assetId),
+      queryFn: ({ signal }: { signal: AbortSignal }) => locationApi.getAsset(locationId, assetId, signal),
+      staleTime: Infinity,
+    })),
+  });
+
+  if (!location) return null;
+  const failed = [post, accounts, ...media].find((query) => query.isError);
+  if (failed) {
+    return (
+      <ErrorState
+        error={failed.error}
+        onRetry={() => {
+          void post.refetch();
+          void accounts.refetch();
+        }}
+      />
+    );
+  }
+  if (!post.data || !accounts.data || media.some((query) => !query.data)) {
+    return <LoadingState rows={6} label="Carregando o post…" />;
+  }
+  const assets = media.map((query) => query.data as AssetDto);
+  return (
+    <Composer
+      // Recarregar ou salvar traz outra versão: o formulário recomeça dela.
+      key={`${post.data.id}:${post.data.version}`}
+      locationId={locationId}
+      timeZone={location.timezone}
+      accounts={accounts.data}
+      post={post.data}
+      initial={postValues(post.data, assets, location.timezone)}
+    />
+  );
+}
+
+/**
+ * O que o rodapé do composer entrega às ações de agendar (tarefa 13): o corpo atual do post e uma
+ * função que salva antes de agendar.
+ */
+export interface ComposerActionContext {
+  post: PostDetail | null;
+  values: () => ComposerValues;
+  targets: readonly ComposerTarget[];
+  issues: readonly TargetIssues[];
+  dirty: boolean;
+  save: () => Promise<PostDetail | null>;
+}
+
+function Composer({
+  locationId,
+  timeZone,
+  accounts,
+  post,
+  initial,
+  scheduleActions,
+}: {
+  locationId: string;
+  timeZone: string;
+  accounts: SocialAccountDto[];
+  post?: PostDetail;
+  initial: ComposerValues;
+  /** Ponto de extensão da tarefa 13: "Agendar", "Reagendar" e "Publicar agora" (só MANAGER). */
+  scheduleActions?: (context: ComposerActionContext) => ReactNode;
+}) {
+  const location = useCurrentLocation();
+  const can = useCan();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const form = useForm<ComposerValues>({ defaultValues: initial });
+  const { control, register, getValues, reset, setValue, watch, formState } = form;
+  const values = useWatch({ control }) as ComposerValues;
+  const deferred = useDeferredValue(values);
+  const [serverIssues, setServerIssues] = useState<PostValidationTargetIssues[]>([]);
+  const [conflict, setConflict] = useState(false);
+
+  const archived = location?.status === 'ARCHIVED';
+  const locked = Boolean(post?.targets.some((target) => LOCKED.includes(target.status)));
+  const canEdit = can('POSTS_EDIT') && !archived;
+  const readOnly = !canEdit || locked;
+  const isDraft = !post || post.status === 'DRAFT';
+
+  const initialTargets = useMemo(() => initial.accountIds, [initial.accountIds]);
+  const pickable = useMemo(() => pickableAccounts(accounts, initialTargets), [accounts, initialTargets]);
+  const targets = useMemo(() => buildTargets(deferred, accounts), [deferred, accounts]);
+  const issues = useMemo(
+    () =>
+      mergeIssues(
+        liveIssues(
+          targets,
+          { caption: deferred.caption, firstComment: deferred.firstComment, media: deferred.media },
+          accounts,
+        ),
+        serverIssues,
+        accounts,
+      ),
+    [targets, deferred, accounts, serverIssues],
+  );
+  const platforms = [...new Set(targets.map((target) => target.platform))];
+
+  // Os problemas do servidor valem para o que foi enviado: qualquer mudança os descarta.
+  useEffect(() => {
+    const subscription = watch(() => setServerIssues((current) => (current.length ? [] : current)));
+    return () => subscription.unsubscribe();
+  }, [watch]);
+
+  // Saída com alterações (CMP-04.8): navegação interna pelo `useBlocker`, fechar a aba pelo navegador.
+  const dirty = formState.isDirty && !readOnly;
+  const leaving = useRef(false);
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  const save = useMutation({
+    mutationFn: async (): Promise<PostDetail> => {
+      const current = getValues();
+      if (post) {
+        return postsApi.update(
+          locationId,
+          post.id,
+          toUpdateBody(current, accounts, timeZone, post.version, { includePlannedAt: isDraft }),
+        );
+      }
+      return postsApi.create(locationId, toCreateBody(current, accounts, timeZone));
+    },
+    onSuccess: async (saved) => {
+      const current = getValues();
+      for (const asset of current.media) queryClient.setQueryData(assetKey(locationId, asset.id), asset);
+      queryClient.setQueryData(postsKeys.detail(locationId, saved.id), saved);
+      await queryClient.invalidateQueries({ queryKey: postsKeys.all(locationId) });
+      toast.success(saved.status === 'DRAFT' ? 'Rascunho salvo.' : 'Alterações salvas.');
+      if (!post) {
+        leaving.current = true;
+        reset(current);
+        navigate(postPath(locationId, saved.id), { replace: true });
+      }
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === 'POST_VERSION_CONFLICT') setConflict(true);
+      setServerIssues(postValidationIssues(error));
+    },
+  });
+
+  const saveNow = async () => {
+    try {
+      return await save.mutateAsync();
+    } catch {
+      return null;
+    }
+  };
+
+  const noTargets = values.accountIds.length === 0;
+  const total = issueCount(issues);
+  const baseCaptionIssues = messagesAt(
+    issues,
+    'caption',
+    (entry) => !hasOwn(entry, targets, 'captionOverride'),
+  );
+  const baseCommentIssues = messagesAt(
+    issues,
+    'firstComment',
+    (entry) => !hasOwn(entry, targets, 'firstCommentOverride'),
+  );
+  const mediaIssues = messagesAt(issues, 'media');
+  const commentPlatforms = platforms.filter((platform) => COMMENT_RULES[platform]);
+  const noPermission = values.firstComment.trim()
+    ? pickable.filter(
+        (account) =>
+          values.accountIds.includes(account.id) && COMMENT_RULES[account.platform] && !account.canComment,
+      )
+    : [];
+  const saveError =
+    save.isError && !conflict && postValidationIssues(save.error).length === 0
+      ? postErrorMessage(save.error)
+      : null;
+
+  const previewTargets = useMemo(
+    () => toPreviewTargets(targets, accounts, deferred.caption),
+    [targets, accounts, deferred.caption],
+  );
+  const previewMedia = useMemo<PreviewMedia[]>(
+    () =>
+      deferred.media.flatMap((item) =>
+        item.kind === 'DOCUMENT'
+          ? []
+          : [{ id: item.id, url: item.publicUrl, kind: item.kind, width: item.width, height: item.height }],
+      ),
+    [deferred.media],
+  );
+
+  const formBody = (
+    <div className="space-y-8">
+      {!canEdit && <Notice>Você tem acesso só de leitura.</Notice>}
+      {canEdit && locked && <Notice>Parte do post já saiu para publicação. Ele fica só para leitura.</Notice>}
+
+      {total > 0 && (
+        <section aria-labelledby="composer-problemas" className="rounded-lg border border-destructive/40 p-4">
+          <h2 id="composer-problemas" className="flex items-center gap-2 font-semibold">
+            <CircleAlert aria-hidden className="size-4 text-destructive" />
+            {total === 1 ? '1 problema para corrigir' : `${total} problemas para corrigir`}
+          </h2>
+          <ul className="mt-2 space-y-2">
+            {issues
+              .filter((entry) => entry.issues.length > 0)
+              .map((entry) => (
+                <li key={entry.accountId}>
+                  <p className="font-medium">
+                    {entry.accountName} · {PLATFORM_LABELS[entry.platform]}
+                  </p>
+                  <ul className="list-disc pl-5 text-destructive">
+                    {entry.issues.map((issue) => (
+                      <li key={`${issue.field}:${issue.message}`}>{issue.message}</li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+          </ul>
+        </section>
+      )}
+
+      <AccountPicker
+        locationId={locationId}
+        accounts={pickable}
+        value={values.accountIds}
+        onChange={(next) => setValue('accountIds', next, { shouldDirty: true })}
+        readOnly={readOnly}
+      />
+
+      <fieldset disabled={readOnly} className="space-y-8">
+        <legend className="sr-only">Texto do post</legend>
+        <div className="space-y-1.5">
+          <label htmlFor="composer-legenda" className="block font-semibold">
+            Legenda
+          </label>
+          <TextArea
+            id="composer-legenda"
+            className="min-h-40"
+            aria-describedby={`composer-legenda-contador${baseCaptionIssues.length ? ' composer-legenda-erro' : ''}`}
+            aria-invalid={baseCaptionIssues.length > 0}
+            {...register('caption')}
+          />
+          <CharCounter
+            id="composer-legenda-contador"
+            text={values.caption}
+            limits={captionLimits(targets.filter((target) => target.captionOverride === null))}
+          />
+          <FieldIssues id="composer-legenda-erro" messages={baseCaptionIssues} />
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="composer-comentario" className="block font-semibold">
+            Primeiro comentário
+          </label>
+          <p id="composer-comentario-dica" className="text-xs text-muted-foreground">
+            Só sai no Instagram e no Facebook, logo depois do post.
+          </p>
+          <TextArea
+            id="composer-comentario"
+            className="min-h-20"
+            aria-describedby={`composer-comentario-dica composer-comentario-contador${baseCommentIssues.length ? ' composer-comentario-erro' : ''}`}
+            aria-invalid={baseCommentIssues.length > 0}
+            {...register('firstComment')}
+          />
+          <CharCounter
+            id="composer-comentario-contador"
+            text={values.firstComment}
+            limits={commentLimits(commentPlatforms)}
+          />
+          <FieldIssues id="composer-comentario-erro" messages={baseCommentIssues} />
+          {noPermission.map((account) => (
+            <p key={account.id} className="flex flex-wrap items-center gap-1.5 text-sm text-warning">
+              <CircleAlert aria-hidden className="size-4" />
+              {account.name}: esta conta não tem permissão para comentar.
+              <Link
+                to={reconnectPath(locationId)}
+                className="font-medium text-primary underline-offset-4 hover:underline"
+                aria-label={`Reconectar ${account.name} para comentar`}
+              >
+                Reconectar
+              </Link>
+            </p>
+          ))}
+        </div>
+      </fieldset>
+
+      <MediaField
+        locationId={locationId}
+        value={values.media}
+        onChange={(next) => setValue('media', next, { shouldDirty: true })}
+        readOnly={readOnly}
+        canUpload={can('MEDIA_UPLOAD') && !readOnly}
+        issues={<FieldIssues id="composer-midia-erro" messages={mediaIssues} />}
+      />
+
+      <NetworkSettings platforms={platforms} issues={issues} readOnly={readOnly} />
+
+      <PlannedDay timeZone={timeZone} post={post ?? null} readOnly={readOnly} />
+
+      <FormError>{saveError}</FormError>
+
+      {!readOnly && (
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+          {noTargets && (
+            <p className="mr-auto text-muted-foreground">Escolha ao menos uma conta para salvar.</p>
+          )}
+          <Button
+            variant={isDraft ? 'default' : 'outline'}
+            size="lg"
+            disabled={noTargets || save.isPending}
+            aria-busy={save.isPending}
+            onClick={() => void saveNow()}
+          >
+            {save.isPending && <Loader aria-hidden className="animate-spin" />}
+            {isDraft ? 'Salvar rascunho' : 'Salvar alterações'}
+          </Button>
+          {scheduleActions?.({
+            post: post ?? null,
+            values: getValues,
+            targets,
+            issues,
+            dirty,
+            save: saveNow,
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <FormProvider {...form}>
+      <PageHeader
+        title={post ? 'Editar post' : 'Novo post'}
+        actions={
+          <Button asChild variant="ghost">
+            <Link to={calendarPath(locationId)}>
+              <ArrowLeft aria-hidden />
+              Voltar ao calendário
+            </Link>
+          </Button>
+        }
+      />
+      <form onSubmit={(event) => event.preventDefault()} aria-label={post ? 'Editar post' : 'Novo post'}>
+        <PreviewLayout
+          form={formBody}
+          preview={<PostPreviews targets={previewTargets} media={previewMedia} />}
+        />
+      </form>
+
+      <AlertDialog open={blocker.state === 'blocked'} onOpenChange={(open) => !open && blocker.reset?.()}>
+        <AlertDialogContent
+          title="Sair sem salvar?"
+          description="As alterações deste post ainda não foram salvas e serão perdidas."
+        >
+          <DialogFooter>
+            <AlertDialogCancel asChild>
+              <Button variant="outline">Continuar editando</Button>
+            </AlertDialogCancel>
+            <Button variant="destructive" onClick={() => blocker.proceed?.()}>
+              Sair sem salvar
+            </Button>
+          </DialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {conflict && post && (
+        <VersionConflictDialog
+          locationId={locationId}
+          postId={post.id}
+          text={getValues()}
+          onClose={() => setConflict(false)}
+        />
+      )}
+    </FormProvider>
+  );
+}
+
+const hasOwn = (
+  entry: TargetIssues,
+  targets: readonly ComposerTarget[],
+  field: 'captionOverride' | 'firstCommentOverride',
+) => targets.some((target) => target.accountId === entry.accountId && target[field] !== null);
+
+function toPreviewTargets(
+  targets: readonly ComposerTarget[],
+  accounts: readonly SocialAccountDto[],
+  caption: string,
+) {
+  return targets.flatMap((target): PreviewTarget[] => {
+    const account = accounts.find((item) => item.id === target.accountId);
+    if (!account) return [];
+    const common = {
+      key: target.accountId,
+      format: target.format,
+      caption: target.captionOverride ?? caption,
+      account: { name: account.name, username: account.username, avatarUrl: account.avatarUrl },
+    };
+    switch (target.platform) {
+      case 'INSTAGRAM':
+        return [{ ...common, platform: 'INSTAGRAM' }];
+      case 'FACEBOOK':
+        return [{ ...common, platform: 'FACEBOOK', options: target.options }];
+      case 'TIKTOK':
+        return [{ ...common, platform: 'TIKTOK', options: target.options }];
+      case 'YOUTUBE':
+        return [{ ...common, platform: 'YOUTUBE', options: target.options }];
+    }
+  });
+}
+
+/**
+ * Dia e hora pretendidos do rascunho (CMP-08.2), no fuso da sub-conta. Um horário para o post
+ * inteiro (CMP-06.7). Post agendado muda de horário por "Reagendar" (tarefa 13).
+ */
+function PlannedDay({
+  timeZone,
+  post,
+  readOnly,
+}: {
+  timeZone: string;
+  post: PostDetail | null;
+  readOnly: boolean;
+}) {
+  const { register, formState } = useFormContext<ComposerValues>();
+  if (post && post.status !== 'DRAFT') {
+    return (
+      <section aria-labelledby="composer-dia" className="space-y-1">
+        <h2 id="composer-dia" className="font-semibold">
+          Horário
+        </h2>
+        <p className="text-muted-foreground">
+          {post.scheduledAt
+            ? `Agendado para ${new Intl.DateTimeFormat('pt-BR', { timeZone, dateStyle: 'short', timeStyle: 'short' }).format(new Date(post.scheduledAt))} (${timeZone}).`
+            : 'Sem horário agendado.'}
+        </p>
+      </section>
+    );
+  }
+  const hourError = formState.errors.plannedTime?.message;
+  return (
+    <fieldset disabled={readOnly} className="space-y-3" aria-describedby="composer-dia-dica">
+      <legend className="font-semibold" id="composer-dia">
+        Dia pretendido
+      </legend>
+      <p id="composer-dia-dica" className="text-xs text-muted-foreground">
+        Onde o rascunho aparece no calendário. Horários em {timeZone}. O horário de publicação é escolhido ao
+        agendar.
+      </p>
+      <div className="flex flex-wrap gap-3">
+        <div className="space-y-1.5">
+          <label htmlFor="composer-dia-data" className="block font-medium">
+            Dia
+          </label>
+          <Input id="composer-dia-data" type="date" className="w-44" {...register('plannedDate')} />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="composer-dia-hora" className="block font-medium">
+            Hora (24 h)
+          </label>
+          <Input
+            id="composer-dia-hora"
+            inputMode="numeric"
+            placeholder="HH:mm"
+            maxLength={5}
+            className="w-28 tabular"
+            aria-invalid={Boolean(hourError)}
+            aria-describedby={hourError ? 'composer-dia-hora-erro' : undefined}
+            {...register('plannedTime', {
+              validate: (value) =>
+                value === '' || HOUR_PATTERN.test(value) || 'Use o formato HH:mm, de 00:00 a 23:59',
+            })}
+          />
+        </div>
+      </div>
+      {hourError && (
+        <p id="composer-dia-hora-erro" className="text-sm text-destructive">
+          {hourError}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+/**
+ * `POST_VERSION_CONFLICT` (CMP-04.9): nada é descartado sem a escolha. "Copiar meu texto" guarda o
+ * texto na área de transferência; "Recarregar" troca o formulário pela versão salva.
+ */
+function VersionConflictDialog({
+  locationId,
+  postId,
+  text,
+  onClose,
+}: {
+  locationId: string;
+  postId: string;
+  text: ComposerValues;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [reloading, setReloading] = useState(false);
+  const copy = async () => {
+    const parts = [text.caption];
+    if (text.firstComment.trim()) parts.push(`Primeiro comentário:\n${text.firstComment}`);
+    for (const [platform, network] of Object.entries(text.networks) as [
+      SocialPlatform,
+      ComposerValues['networks'][SocialPlatform],
+    ][]) {
+      if (network.caption.trim()) parts.push(`Legenda no ${PLATFORM_LABELS[platform]}:\n${network.caption}`);
+      if (network.firstComment.trim())
+        parts.push(`Comentário no ${PLATFORM_LABELS[platform]}:\n${network.firstComment}`);
+    }
+    try {
+      await navigator.clipboard.writeText(parts.join('\n\n'));
+      toast.success('Texto copiado.');
+    } catch {
+      toast.error('Não foi possível copiar. Selecione o texto e copie manualmente.');
+    }
+  };
+  const reload = async () => {
+    setReloading(true);
+    await queryClient.refetchQueries({ queryKey: postsKeys.detail(locationId, postId), exact: true });
+    setReloading(false);
+    onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader
+          title="Outra pessoa salvou este post"
+          description="O post mudou desde que você o abriu. Seu texto continua aqui: copie antes de recarregar a versão salva, ou feche para continuar editando."
+        />
+        <DialogFooter>
+          <Button variant="outline" onClick={() => void copy()}>
+            <Copy aria-hidden />
+            Copiar meu texto
+          </Button>
+          <Button onClick={() => void reload()} disabled={reloading}>
+            {reloading ? <Loader aria-hidden className="animate-spin" /> : <RotateCw aria-hidden />}
+            Recarregar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
