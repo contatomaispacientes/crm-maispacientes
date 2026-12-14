@@ -12,6 +12,7 @@ import { REDIS, whenRedisReady } from '../../infra/redis/redis.module';
 import { AssetCleanupService } from './asset-cleanup.service';
 import { ConnectionsSweepsService } from './connections-sweeps';
 import { DISPATCH_INTERVAL_MS, Dispatcher } from './dispatcher';
+import { MetricsSweepService } from './metrics-sweep';
 import {
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_KEY,
@@ -62,6 +63,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly cleanup: AssetCleanupService,
     private readonly sweeps: ConnectionsSweepsService,
     private readonly dispatcher: Dispatcher,
+    private readonly metrics: MetricsSweepService,
   ) {}
 
   get isLeader(): boolean {
@@ -83,6 +85,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     await this.dispatcher.idle();
     await this.cleanup.idle();
     await this.sweeps.idle();
+    await this.metrics.idle();
     if (!this.leader) return;
     this.leader = false;
     await withTimeout(this.redis.eval(RELEASE, 1, LOCK_KEY, this.instanceId)).catch((error: Error) => {
@@ -156,6 +159,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     if (this.leader && !this.stopped) {
       void this.cleanup.runIfDue();
       void this.sweeps.runIfDue();
+      void this.metrics.runIfDue();
     }
   }
 }
