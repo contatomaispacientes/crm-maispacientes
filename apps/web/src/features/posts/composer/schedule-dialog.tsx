@@ -183,13 +183,15 @@ function MonthPicker({
 }
 
 /**
- * Modal de agendar e reagendar (CMP-06.2, CMP-06.3): dia num mês pequeno, hora em 24 h com
+ * Modal de agendar e reagendar (CMP-06.2, CMP-06.3), também usado no destino vencido do painel
+ * (`onConfirm` recebe o instante em UTC): dia num mês pequeno, hora em 24 h com
  * sugestões de 5 em 5 minutos e o fuso da sub-conta à vista. Conflito avisa sem bloquear (CMP-02.5).
  */
 export function ScheduleDialog({
   open,
   onOpenChange,
   title,
+  description = 'Um horário para todas as contas do post.',
   locationId,
   timeZone,
   initial,
@@ -203,11 +205,13 @@ export function ScheduleDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
+  description?: string;
   locationId: string;
   timeZone: string;
   initial: string | null;
   accountIds: readonly string[];
-  accounts: readonly SocialAccountDto[];
+  /** Só o nome de cada conta, para o aviso de conflito. */
+  accounts: readonly Pick<SocialAccountDto, 'id' | 'name'>[];
   excludePostId?: string;
   pending: boolean;
   error?: ReactNode;
@@ -246,7 +250,7 @@ export function ScheduleDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <DialogHeader title={title} description="Um horário para todas as contas do post." />
+        <DialogHeader title={title} description={description} />
         <MonthPicker value={date} min={min} max={max} onChange={setDate} />
         <div className="space-y-1.5">
           <label htmlFor="agendar-hora" className="block font-medium">
