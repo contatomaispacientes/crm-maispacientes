@@ -23,10 +23,10 @@ interface Row {
   location: { agencyId: string };
 }
 
-type Step = 'held' | 'overdue' | 'reserved' | 'requeued' | 'verify' | 'prepare';
+type Step = 'held' | 'overdue' | 'reserved' | 'requeued' | 'verify' | 'prepare' | 'comment' | 'verifyComment';
 
 /**
- * Dispatcher do scheduler (Regra 5, AGE-05, AGE-09.1, AGE-10). O cliente de sistema só escolhe os
+ * Dispatcher do scheduler (Regra 5, AGE-05, AGE-09.1, AGE-10; primeiro comentário da spec 03, Regra 4.6). O cliente de sistema só escolhe os
  * ids; cada passo que grava roda no contexto da sub-conta (cliente do app, RLS), com escrita
  * condicional. Uma leitura velha não faz mal: o `WHERE` de cada passo reavalia o estado.
  */
@@ -70,6 +70,8 @@ export class Dispatcher {
       requeued: 0,
       verify: 0,
       prepare: 0,
+      comment: 0,
+      verifyComment: 0,
     };
 
     // 4. Retenção de segurança: antes da reserva, para não gastar o lote com conta sem acesso.
@@ -144,6 +146,33 @@ export class Dispatcher {
         take: BATCH,
       }),
       (ids) => this.dispatch.prepare(ids),
+    );
+
+    // Spec 03, Regra 4.6: primeiros comentários vencidos e envios de comentário sem dono. O
+    // cliente de sistema lê só ids, sub-conta, status e horários (`post_comments`, CMP-NF6).
+    const commentSelect = { targetId: true, locationId: true, location: { select: { agencyId: true } } };
+    const byTarget = (rows: { targetId: string; locationId: string; location: { agencyId: string } }[]) =>
+      rows.map(({ targetId, ...row }) => ({ id: targetId, ...row }));
+    counts.comment = await this.step(
+      byTarget(
+        await this.system.postComment.findMany({
+          where: { status: { in: ['PENDING', 'RETRYING'] }, nextAttemptAt: { lte: ahead } },
+          select: commentSelect,
+          orderBy: { nextAttemptAt: 'asc' },
+          take: BATCH,
+        }),
+      ),
+      (ids) => this.dispatch.comments(ids),
+    );
+    counts.verifyComment = await this.step(
+      byTarget(
+        await this.system.postComment.findMany({
+          where: { status: 'SENDING', leaseUntil: { lt: now } },
+          select: commentSelect,
+          take: BATCH,
+        }),
+      ),
+      (ids) => this.dispatch.verifyComments(ids),
     );
 
     const total = Object.values(counts).reduce((a, b) => a + b, 0);

@@ -12,6 +12,10 @@ export const VERIFY_JOB = 'verify';
 export const PREPARE_JOB = 'prepare';
 /** Descarte do que a preparação deixou na rede (Regras 1.8 e 4, AGE-04.3). */
 export const DISCARD_JOB = 'discard-prepared';
+/** Primeiro comentário (spec 03, Regra 4.2). */
+export const COMMENT_JOB = 'comment';
+/** Verificação do comentário antes de repetir (spec 03, Regra 4.5). */
+export const VERIFY_COMMENT_JOB = 'verify-comment';
 
 /** Uma fila por rede (Regra 12): o limite de uma rede não segura as outras. */
 export const publishQueueName = (platform: SocialPlatform) => `publish-${platform.toLowerCase()}`;
@@ -56,6 +60,13 @@ export const DiscardJobSchema = z.strictObject({
 });
 export type DiscardJob = z.infer<typeof DiscardJobSchema>;
 
+/**
+ * Jobs `comment` e `verify-comment` (spec 03, Regra 4): o mesmo formato do `publish`, só ids
+ * (CMP-NF6). `attempt` é o que a reserva do comentário espera gravar.
+ */
+export const CommentJobSchema = PublishJobSchema;
+export type CommentJob = PublishJob;
+
 /** O que passa pelas filas `publish-<rede>`. */
 export type PostJob = PublishJob | PrepareJob | DiscardJob;
 
@@ -67,6 +78,12 @@ export const publishJobId = (targetId: string, attempt: number) => `publish-${ta
  */
 export const verifyJobId = (targetId: string, attempt: number, leaseUntil: Date) =>
   `verify-${targetId}-${attempt}-${leaseUntil.getTime()}`;
+
+/** Um job `comment` por tentativa do comentário (Regra 4.2). */
+export const commentJobId = (targetId: string, attempt: number) => `comment-${targetId}-${attempt}`;
+/** Um `verify-comment` por prazo vencido, como o `verify` do post (Regra 4.5). */
+export const verifyCommentJobId = (targetId: string, attempt: number, leaseUntil: Date) =>
+  `verify-comment-${targetId}-${attempt}-${leaseUntil.getTime()}`;
 
 /** Uma preparação por versão do post (Regra 5.7): ciclos seguidos e o `kick` viram um job só. */
 export const prepareJobId = (targetId: string, version: number) => `prepare-${targetId}-${version}`;
@@ -136,6 +153,39 @@ export class PublishQueue {
     await this.add(platform, VERIFY_JOB, data, verifyJobId(data.targetId, data.attempt, leaseUntil), {
       removeOnFail: { age: KEEP_FAILED_S },
     });
+  }
+
+  /**
+   * Spec 03, Regra 4.2 e 4.6: o `kick` depois do `PUBLISHED` e o dispatcher mandam o mesmo `jobId`
+   * (`comment-<targetId>-<attempt>`), então o repetido é ignorado. Só um job que falhou antes de
+   * reservar (o comentário segue `PENDING`/`RETRYING`) volta para a fila. Sem retry no BullMQ: as
+   * novas tentativas são do banco (Regra 4.4).
+   */
+  async ensureComment(platform: SocialPlatform, job: CommentJob, delayMs = 0): Promise<void> {
+    const data = CommentJobSchema.parse(job);
+    const existing = await withTimeout(
+      this.queues[platform].getJob(commentJobId(data.targetId, data.attempt)),
+    );
+    if (existing) {
+      if (await existing.isFailed()) await withTimeout(existing.retry('failed'));
+      return;
+    }
+    await this.add(platform, COMMENT_JOB, data, commentJobId(data.targetId, data.attempt), {
+      delay: Math.max(0, Math.round(delayMs)),
+      removeOnFail: { age: KEEP_FAILED_S },
+    });
+  }
+
+  /** Spec 03, Regra 4.5. Sem retry no BullMQ: o dispatcher manda outro quando o prazo vencer de novo. */
+  async enqueueVerifyComment(platform: SocialPlatform, job: CommentJob, leaseUntil: Date): Promise<void> {
+    const data = CommentJobSchema.parse(job);
+    await this.add(
+      platform,
+      VERIFY_COMMENT_JOB,
+      data,
+      verifyCommentJobId(data.targetId, data.attempt, leaseUntil),
+      { removeOnFail: { age: KEEP_FAILED_S } },
+    );
   }
 
   /** Regra 5.7 e 2.6. O `jobId` por versão ignora o repetido (inclusive o que já desistiu). */
