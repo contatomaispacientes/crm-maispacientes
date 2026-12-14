@@ -311,6 +311,58 @@ O texto do comentário não é copiado: vem de `first_comment_override ?? posts.
 
 Roles: `crm_app` com DML em `post_comments`; `crm_system` lê só `post_comments` (`target_id`, `location_id`, `platform`, `status`, `next_attempt_at`, `lease_until`).
 
+## Tabelas da spec 04 (Métricas e dashboard) — spec aprovada
+
+Enums: `metric_stage` (`T1H`, `T24H`, `T7D`) · `metric_sync_error` (`PERMISSION_MISSING`, `AUTH`, `TEMPORARY`, `RATE_LIMITED`).
+
+Todas classe Tenant (`ENABLE` + `FORCE`, política por `app.location_id`), com FKs compostas com `location_id` (ADR-018). Contagens com CHECK `>= 0`; nulo = a rede não oferece a métrica.
+
+### post_metrics — classe Tenant · PK `target_id`
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| target_id | uuid | FK composta (`target_id`, `location_id`) → post_targets (`id`, `location_id`), `ON DELETE CASCADE`; único (`target_id`, `location_id`) (relação 1:1 no Prisma) |
+| location_id | uuid FK → locations | |
+| stage | `metric_stage` nulo | Último marco coletado; nulo antes da primeira coleta |
+| views, reach, likes, comments, shares, saves | int nulo | Último valor coletado |
+| collected_at | timestamptz nulo | Horário do último valor |
+| failures | int | Padrão 0; 0 a 5 (CHECK); zera a cada marco |
+| next_attempt_at | timestamptz nulo | Espera da nova tentativa |
+| last_error | `metric_sync_error` nulo | |
+| done | boolean | Padrão `false`; `true` depois de T+7d ou com o post sumido na rede |
+| created_at, updated_at | timestamptz | Índice parcial `next_attempt_at` onde `done = false` |
+
+### post_metric_snapshots — classe Tenant · PK (`target_id`, `stage`)
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| target_id, location_id | uuid | FK composta → post_targets (`id`, `location_id`), `ON DELETE CASCADE` |
+| stage | `metric_stage` | |
+| collected_at | timestamptz | |
+| views, reach, likes, comments, shares, saves | int nulo | |
+
+### account_metrics_daily — classe Tenant · PK (`account_id`, `date`)
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| account_id, location_id | uuid | FK composta → social_accounts (`id`, `location_id`), `ON DELETE CASCADE` |
+| date | date | `followers`: dia local (fuso da sub-conta) da coleta; `reach`/`views`: dia da Meta |
+| followers, reach, views | int nulo | Upsert por coluna: a foto de seguidores não apaga o alcance do mesmo dia |
+| collected_at | timestamptz | Índice (`location_id`, `date`) |
+
+### metric_syncs — classe Tenant · PK `account_id`
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| account_id, location_id | uuid | FK composta → social_accounts (`id`, `location_id`), `ON DELETE CASCADE`; único (`account_id`, `location_id`) |
+| last_success_at | timestamptz nulo | Qualquer coleta da conta (post ou diária) que deu certo |
+| next_run_at | timestamptz | Próxima coleta diária: 06:00 do dia seguinte no fuso da sub-conta |
+| failures | int | Padrão 0; 0 a 5 (CHECK) |
+| last_error | `metric_sync_error` nulo | Limpo no próximo sucesso |
+| last_error_at | timestamptz nulo | |
+| updated_at | timestamptz | Índice `next_run_at` |
+
+### post_targets — índices novos
+Parcial (`location_id`, `published_at`) onde `status = 'PUBLISHED'` (dashboard) e parcial (`published_at`) onde `status = 'PUBLISHED' AND platform IN ('INSTAGRAM','FACEBOOK')` (sweep).
+
+Roles: `crm_app` com DML nas quatro; `crm_system` lê só `post_metrics` (`target_id`, `location_id`, `stage`, `next_attempt_at`, `done`), `metric_syncs` (`account_id`, `location_id`, `next_run_at`), e ganha `post_targets.published_at` e `social_accounts.platform`. Nada de valores de métricas, snapshots, linhas diárias nem `posts`.
+
 ## Changelog
 
 | Data | Mudança |
@@ -323,3 +375,4 @@ Roles: `crm_app` com DML em `post_comments`; `crm_system` lê só `post_comments
 | 10/12/2026 | Spec 02, tarefa 2 (migration `20261210000000_motor`): índice em `post_media.asset_id`; CHECKs de legenda, versão, tentativas e posição; o gatilho trava a linha do post antes de agregar (destinos do mesmo post em transações concorrentes). |
 | 14/12/2026 | Spec 03 (design em revisão): `posts.first_comment`, `planned_at`, `search_text` (extensão `pg_trgm`), `post_targets.first_comment_override`, único (`id`, `location_id`) em `post_targets`, tabela `post_comments` e enum `post_comment_status`. A migration entra na tarefa de schema da spec 03, depois da aprovação. |
 | 14/12/2026 | Spec 03, tarefa 2 (migration `20261214000000_composer`): extensão `pg_trgm`; único (`target_id`, `location_id`) em `post_comments` (o Prisma exige na relação 1:1 com FK composta); CHECK `attempt >= 0` em `post_comments`; `search_text` dos posts existentes preenchido na migration com `translate` das letras acentuadas e `lower` (sem `unaccent`), e pelo service dali em diante. |
+| 14/12/2026 | Spec 04, tarefa 2 (migration `20261215000000_metricas`): `post_metrics`, `post_metric_snapshots`, `account_metrics_daily`, `metric_syncs`, enums `metric_stage` e `metric_sync_error`, índices parciais de `published_at` em `post_targets`; CHECKs de contagens não negativas e de falhas (0 a 5); único (`target_id`, `location_id`) e (`account_id`, `location_id`) exigidos pelo Prisma nas relações 1:1; `crm_system` lê `post_targets.published_at` e `social_accounts.platform`. |

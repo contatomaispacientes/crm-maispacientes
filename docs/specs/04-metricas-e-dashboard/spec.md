@@ -268,7 +268,7 @@ Todas `GET`, `@RequirePermission('METRICS_VIEW')`, `@Throttle('metrics_read')`, 
   - `schemas/metrics.ts` (`MetricsFilter`, `MetricsPostsQuery`, respostas de 4.6, `Kpi`, `MetricStage`, `MetricSyncError`), `metrics.ts` (fórmulas `engagementOf`, `engagementRateOf`, `deltaPct`, `METRIC_STAGE_OFFSETS`, `METRIC_RETRY_DELAYS_MIN`, `METRIC_SYNC_MESSAGES` e rótulos/tooltips pt-BR), `METRICS_VIEW`, `metrics_read` ligado ao throttler. ADR-023 (tabelas comuns, fecha o ADR-009).
   - _Requisitos: MET-03.2, MET-04.1, MET-04.3, MET-06.2, MET-08.1, MET-08.3_
 
-- [ ] 2. **Schema com RLS**
+- [x] 2. **Schema com RLS**
   - `schema.prisma` + migration `<timestamp>_metricas` (enums, quatro tabelas, CHECKs, índices de 4.2 inclusive os de `post_targets`, `ENABLE`/`FORCE`, políticas, grants por coluna para `crm_system`); `data-model.md` atualizado no mesmo commit.
   - _Requisitos: MET-01.2, MET-02.2, MET-08.2, MET-NF3_
 
