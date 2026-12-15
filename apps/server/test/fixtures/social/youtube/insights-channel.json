@@ -1,0 +1,58 @@
+{
+  "statistics": {
+    "kind": "youtube#channelListResponse",
+    "etag": "etag-exemplo",
+    "pageInfo": { "totalResults": 1, "resultsPerPage": 5 },
+    "items": [
+      {
+        "kind": "youtube#channel",
+        "etag": "etag-canal",
+        "id": "UC0000000000000000000001",
+        "statistics": {
+          "viewCount": "412000",
+          "subscriberCount": "12300",
+          "hiddenSubscriberCount": false,
+          "videoCount": "84"
+        }
+      }
+    ]
+  },
+  "hiddenSubscribers": {
+    "kind": "youtube#channelListResponse",
+    "etag": "etag-exemplo",
+    "pageInfo": { "totalResults": 1, "resultsPerPage": 5 },
+    "items": [
+      {
+        "kind": "youtube#channel",
+        "etag": "etag-canal",
+        "id": "UC0000000000000000000001",
+        "statistics": {
+          "viewCount": "412000",
+          "subscriberCount": "0",
+          "hiddenSubscriberCount": true,
+          "videoCount": "84"
+        }
+      }
+    ]
+  },
+  "views": {
+    "kind": "youtubeAnalytics#resultTable",
+    "columnHeaders": [
+      { "name": "day", "columnType": "DIMENSION", "dataType": "STRING" },
+      { "name": "views", "columnType": "METRIC", "dataType": "INTEGER" }
+    ],
+    "rows": [
+      ["2026-12-10", 1320],
+      ["2026-12-11", 1180],
+      ["2026-12-12", 1405]
+    ]
+  },
+  "viewsPartial": {
+    "kind": "youtubeAnalytics#resultTable",
+    "columnHeaders": [
+      { "name": "day", "columnType": "DIMENSION", "dataType": "STRING" },
+      { "name": "views", "columnType": "METRIC", "dataType": "INTEGER" }
+    ],
+    "rows": [["2026-12-10", 1320]]
+  }
+}
