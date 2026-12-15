@@ -1,0 +1,34 @@
+{
+  "access_token_invalid": {
+    "data": {},
+    "error": {
+      "code": "access_token_invalid",
+      "message": "The access token is invalid or not found in the request.",
+      "log_id": "20261215000000FAKE"
+    }
+  },
+  "scope_not_authorized": {
+    "data": {},
+    "error": {
+      "code": "scope_not_authorized",
+      "message": "The user did not authorize the scope required for completing this request.",
+      "log_id": "20261215000000FAKE"
+    }
+  },
+  "scope_permission_missed": {
+    "data": {},
+    "error": {
+      "code": "scope_permission_missed",
+      "message": "The access token does not have the required scope.",
+      "log_id": "20261215000000FAKE"
+    }
+  },
+  "rate_limit_exceeded": {
+    "data": {},
+    "error": {
+      "code": "rate_limit_exceeded",
+      "message": "The API rate limit was exceeded.",
+      "log_id": "20261215000000FAKE"
+    }
+  }
+}
