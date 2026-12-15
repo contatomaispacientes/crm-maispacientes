@@ -1,0 +1,182 @@
+# 10 — Métricas de TikTok e YouTube (modo entrega) · Spec
+
+> Status: **Aprovado** (15/12/2026, modo entrega) · Prefixo: `MTY` · Depende de: 04 (Métricas e dashboard), 01 (Conexões), 02 (Motor) · Afeta: 06 (melhor horário), 07 (relatórios) · Marco: fecha o O2 e a definição de pronto do MVP
+> Modo entrega: um documento só (requisitos + design + tarefas), aprovado uma vez. Escolhida pelo dono em 15/12/2026 como próxima spec; entrega o que a spec 04 deixou para depois ("TikTok e YouTube: a coleta usa o mesmo contrato de adapter; entram numa spec curta depois").
+
+## 1. Contexto e escopo
+
+A definição de pronto do MVP pede "métricas consistentes por rede e por post" para Instagram, Facebook, TikTok e YouTube. Hoje o sistema publica nas quatro, mas só coleta e mostra métricas de Instagram e Facebook: a lista `METRIC_PLATFORMS` do shared, o sweep, o registro de adapters e o filtro do dashboard param nas duas.
+
+**Entra:**
+- Coleta das métricas de cada destino **TikTok ou YouTube publicado pelo sistema**, com as mesmas regras da spec 04 (marcos T+1h, T+24h, T+7d; atraso; novas tentativas; reconexão; permissão; post sumido).
+- Coleta **diária por conta**: seguidores do TikTok; inscritos e visualizações diárias do canal do YouTube.
+- Estatísticas, CSV, PDF mensal, visão da agência e melhor horário passam a incluir as duas redes. O filtro de redes do dashboard ganha TikTok e YouTube.
+- **Base do engajamento** (decisão 2): quando a rede não informa alcance, a taxa usa as visualizações, para que TikTok e YouTube tenham taxa e melhor horário próprio.
+
+**Fora desta entrega:**
+- Posts nativos (feitos fora do sistema), tempo de exibição, retenção, tráfego e dados demográficos.
+- Métricas que só a YouTube Analytics dá por vídeo (compartilhamentos, inscritos ganhos): chegam com 1 a 3 dias de atraso e custam uma chamada a mais por marco. Ficam nulas (decisão 3).
+- Novas permissões ou novo App Review: os escopos de métricas já são pedidos na conexão (seção 2).
+
+## 2. Métricas (dicionário desta entrega)
+
+Mesmos nomes canônicos da spec 04 (seção 2). Valor que a rede não oferece fica **nulo** (mostrado "—"), nunca zero. Itens marcados ⚠ precisam de conferência no app de teste (roteiro `docs/testes/metricas-sandbox.md`, tarefa 7); até lá valem os testes com respostas gravadas.
+
+### Por post (destino publicado)
+
+| Canônica | TikTok (`POST /v2/video/query/`, escopo `video.list`) | YouTube (`GET youtube/v3/videos?part=statistics`, 1 unidade de cota) |
+| --- | --- | --- |
+| `views` | `view_count` | `statistics.viewCount` |
+| `reach` | — (nulo) | — (nulo) |
+| `likes` | `like_count` | `statistics.likeCount` (ausente quando o canal oculta as curtidas → nulo) |
+| `comments` | `comment_count` | `statistics.commentCount` (ausente com comentários desligados → nulo) |
+| `shares` | `share_count` | — (nulo, decisão 3) |
+| `saves` | — (nulo) ⚠ (a API pública não expõe `collect_count`) | — (nulo) |
+
+- TikTok: corpo `{"filters":{"video_ids":["<external_id>"]}}`, `fields=id,view_count,like_count,comment_count,share_count`. Vídeo ausente de `data.videos` = post sumido (MET-01.7).
+- TikTok privado (`SELF_ONLY`): o motor guarda o `publish_id` como id externo (AGE-07.5), que não é id de vídeo. O adapter reconhece pelo formato (id de vídeo é só dígitos), não chama a rede e trata como sumido: o destino fica sem métricas, com o texto "Sem métricas na rede" (MTY-01.4).
+- YouTube: os contadores chegam como texto (`"1234"`) e viram número; vídeo ausente de `items` = sumido. Vídeo privado ou não listado do próprio canal continua com estatísticas para o dono do token ⚠.
+
+### Por conta (diária)
+
+| Canônica | TikTok (`GET /v2/user/info/?fields=follower_count`, escopo `user.info.stats`) | YouTube |
+| --- | --- | --- |
+| `followers` | `follower_count` | `channels?part=statistics&id=<external_id>` → `subscriberCount` (nulo com `hiddenSubscriberCount`; a API arredonda para 3 algarismos significativos ⚠) |
+| `reach` (dia) | — | — |
+| `views` (dia) | — | YouTube Analytics `reports?ids=channel==MINE&metrics=views&dimensions=day` (escopo `yt-analytics.readonly`), **três** últimos dias completos ⚠ |
+
+- O YouTube Analytics fecha o dia no horário do Pacífico, como a Meta: a série diária do canal usa o mesmo "dia da rede" da spec 04 (rótulo do tooltip passa de "dia da Meta" para "dia da rede"). Pede três dias em vez de dois porque os dados chegam com atraso; o upsert por dia completa o que faltava.
+- `channel==MINE` vale para o canal do token. Se o grant tiver mais de um canal (contas de marca), o canal conectado é o do token (spec 01, uma conta por grant do Google) ⚠.
+
+### Erros (mapeados para os erros da spec 04)
+
+| Situação | TikTok | YouTube | Vira |
+| --- | --- | --- | --- |
+| Token recusado | `access_token_invalid`, HTTP 401 | HTTP 401 | `ProviderAuthError` → `NEEDS_REAUTH` (MET-01.5) |
+| Sem permissão de métricas | `scope_not_authorized`, `scope_permission_missed` | 403 `insufficientPermissions`, `forbidden` | `InsightsPermissionError` → `PERMISSION_MISSING`, sem mudar a conta (MET-01.6) |
+| Limite ou falha da rede | `rate_limit_exceeded`, 429, 5xx | 403 `quotaExceeded`/`rateLimitExceeded`/`userRateLimitExceeded`, 429, 5xx | `ProviderTemporaryError` (MET-01.4) |
+| Post sumido | ausente da resposta | ausente de `items`, 404 `videoNotFound` | `InsightsTargetGoneError` (MET-01.7) |
+
+Observação: na conexão (spec 01), `scope_not_authorized` do TikTok vira reconexão. Na coleta, não: a publicação continua funcionando e a conta só ganha o alerta de permissão.
+
+Cota do YouTube: 1 unidade por vídeo e marco, mais 1 do canal e a Analytics (cota própria) por dia. Com ~30 vídeos por mês na agência, ≈ 100 unidades/mês contra 10.000/dia: não disputa com o upload (1.600 por vídeo, spec 02, Regra 13).
+
+### Derivadas
+
+- `engagement` como na spec 04: `likes + comments + shares + saves` (nulos contam 0; os quatro nulos → nulo).
+- **Base do engajamento** (nova, decisão 2): `base = reach` quando `reach > 0`; senão `views` quando `views > 0`; senão nula. `engagementRate = engagement ÷ base` por post; no KPI, `Σ engagement ÷ Σ base` só sobre posts com base. Instagram e Facebook continuam com alcance (só caem em visualizações se a Meta não devolver alcance). Tooltip: "Engajamento ÷ alcance (ou ÷ visualizações, nas redes que não informam alcance)".
+
+## 3. Requisitos (EARS)
+
+### MTY-01 — Coleta do post
+- MTY-01.1 — QUANDO um destino TikTok ou YouTube chegar a `PUBLISHED` pelo sistema, o sistema DEVE coletar suas métricas pelas regras MET-01.1 a MET-01.8 da spec 04 (marcos, atraso, novas tentativas, reconexão, permissão, post sumido, post apagado).
+- MTY-01.2 — O sistema DEVE preencher as métricas canônicas pelo dicionário da seção 2 e deixar nulas as que a rede não oferece.
+- MTY-01.3 — SE a rede negar só a permissão de métricas (seção 2, Erros), ENTÃO o sistema NÃO DEVE marcar a conta para reconexão e DEVE registrar `PERMISSION_MISSING`.
+- MTY-01.4 — SE o destino TikTok foi publicado como privado (id externo que não é id de vídeo), ENTÃO o sistema NÃO DEVE chamar a rede, DEVE encerrar a coleta desse destino e a tabela DEVE mostrar "Sem métricas na rede" no lugar do marco.
+
+### MTY-02 — Coleta diária da conta
+- MTY-02.1 — O sistema DEVE coletar uma vez por dia de cada conta TikTok `ACTIVE` os seguidores, e de cada canal do YouTube `ACTIVE` os inscritos e as visualizações dos três últimos dias completos.
+- MTY-02.2 — As regras MET-02.2 e MET-02.3 (uma linha por conta e dia, erros) DEVEM valer para as duas redes.
+
+### MTY-03 — Dashboard, relatórios e melhor horário
+- MTY-03.1 — O filtro de redes das Estatísticas, do CSV e da visão da agência DEVE aceitar Instagram, Facebook, TikTok e YouTube, e o PDF mensal DEVE trazer as quatro com o nome em pt-BR.
+- MTY-03.2 — A taxa de engajamento (KPI, tabela, ranking, CSV, PDF) DEVE usar a base do engajamento da seção 2; a consistência MET-07.1 DEVE continuar valendo (taxa do KPI igual à calculada dos totais de engajamento e de base).
+- MTY-03.3 — O melhor horário (spec 06) DEVE usar o histórico das contas TikTok e YouTube quando houver posts suficientes com base do engajamento, pela mesma regra de LOP-01.2.
+- MTY-03.4 — O frescor e os alertas (MET-03.1, MET-03.2) DEVEM considerar as contas TikTok e YouTube filtradas.
+
+### MTY-04 — Acesso, isolamento e limites
+- MTY-04.1 — As rotas e as permissões não mudam (MET-08): nenhuma rota nova; os testes de isolamento existentes cobrem os filtros com as redes novas.
+
+### Não funcionais
+- MTY-NF1 — Nenhuma chamada real ao TikTok ou ao Google nos testes (bloqueio de rede existente, `network-block.spec.ts`); respostas gravadas em `test/fixtures/social/{tiktok,youtube}/insights-*`.
+- MTY-NF2 — Nenhum token em payload de job, log ou resposta (MET-NF3).
+- MTY-NF3 — A meta MET-NF2 (≥ 98% com a coleta T+1h até T+24h) DEVE valer também para TikTok e YouTube no teste com o adapter falso.
+
+## 4. Design
+
+### 4.1 Visão geral
+
+Nada de novo no fluxo da spec 04 (seção 4.1): mesmo sweep, mesma fila `metrics`, mesmos jobs `collect-post` e `collect-account`, mesmo `MetricsCollectService` e mesmas tabelas. A entrega é:
+1. dois adapters novos em `apps/server/src/integrations/social/insights/` (`tiktok.insights.ts`, `youtube.insights.ts`) com o contrato `SocialInsights`;
+2. `InsightsPlatform`/`INSIGHTS_PLATFORMS` e `METRIC_PLATFORMS` com as quatro redes;
+3. a base do engajamento num só lugar do shared, usada pelo dashboard, CSV, PDF e melhor horário.
+
+### 4.2 Contratos
+
+- `packages/shared/src/metrics.ts`: `METRIC_PLATFORMS = ['INSTAGRAM','FACEBOOK','TIKTOK','YOUTUBE']`; `engagementBaseOf(reach, views)` e `engagementRateOf(engagement, base)` (a assinatura atual recebe `reach`: passa a receber a base); `METRIC_STAGE_GONE_LABEL = 'Sem métricas na rede'`; tooltip novo da taxa; rótulo "dia da rede".
+- `SocialInsights` (server): `platform: InsightsPlatform` com as quatro; `accountMetrics(credentials, since, until)` sem mudança (TikTok devolve `days: []`; YouTube devolve as visualizações em `views` e `reach: null`). A janela do YouTube vem de `lastCompleteMetaDays(now, 3)` (o dia do Pacífico é o mesmo): o `collect.service` pergunta ao adapter quantos dias pedir (`readonly dailyWindowDays: number`: Meta 2, YouTube 3, TikTok 0 = só seguidores).
+- `InsightsRegistry`: TikTok com o app do TikTok configurado (`TIKTOK_CLIENT_KEY`/`SECRET`), YouTube com o do Google (`GOOGLE_CLIENT_ID`/`SECRET`), como os publishers; com `NODE_ENV=test`, o falso nas quatro.
+- Credenciais: `GrantTokensService.getCredentials` (já renova os tokens do TikTok e do Google para a publicação).
+- HTTP: o cliente de `integrations/social/http.ts` com o nome da operação (`tt_video_query`, `tt_user_stats`, `yt_video_stats`, `yt_channel_stats`, `yt_analytics_views`) para os logs, sem token.
+
+### 4.3 Dados
+
+Sem tabela nova. Migration `<timestamp>_metricas_tiktok_youtube`:
+- troca o índice parcial do sweep em `post_targets` (`published_at`) de `platform IN ('INSTAGRAM','FACEBOOK')` para as quatro redes (`DROP INDEX` + `CREATE INDEX`, sem perda de dado);
+- nada de RLS nem grant novo (`crm_system` já lê `platform` e `published_at`).
+
+`data-model.md`: a linha do índice e o Changelog.
+
+### 4.4 Consultas (`metrics.service.ts`, `metrics-csv.ts`, `best-times.service.ts`, PDF)
+
+- A CTE base ganha `base` (`CASE WHEN reach > 0 THEN reach WHEN views > 0 THEN views END`); `engagement_rate = engagement / base`; o total usa `sum(engagement) FILTER (WHERE base > 0)` e `sum(base)`. A linha de total e o KPI continuam saindo da mesma CTE (MET-07).
+- Melhor horário: `m.reach > 0` vira "base > 0" e a taxa usa `engagementRateOf(engagementOf(row), engagementBaseOf(row.reach, row.views))`.
+- PDF: rótulos das quatro redes; CSV: a coluna "Taxa de engajamento" segue a base (sem coluna nova).
+
+### 4.5 Web
+
+- Filtro de redes com as quatro (ícones já existentes do composer); "—" nas colunas nulas, como hoje.
+- Linha de destino encerrado sem nenhuma coleta: "Sem métricas na rede" no lugar de "Aguardando primeira coleta".
+- Tooltip da taxa e o rótulo "dia da rede" vindos do shared.
+
+### 4.6 Testes
+
+- Contrato dos adapters contra respostas gravadas (um teste por linha das tabelas da seção 2, inclusive erros e o TikTok privado).
+- Integração: sweep e coleta com contas TikTok e YouTube (adapter falso), base do engajamento e consistência KPI × tabela com as quatro redes, melhor horário com histórico TikTok, MET-NF2 estendida (MTY-NF3), isolamento com filtro `platforms=TIKTOK,YOUTUBE`.
+- Web: filtro com quatro redes, "Sem métricas na rede".
+
+## 5. Tarefas
+
+> Regras do modo entrega: cada tarefa cabe num agente, com testes e `graphify update .`, commit `feat(metricas): <resumo> [IDs]`. **Onda 1** em paralelo (três agentes); **onda 2** em paralelo, depois da 1; **onda 3** fecha. Os contratos de 4.2 são o acordo entre as tarefas paralelas: quem precisar mudá-los atualiza esta spec antes.
+
+### Onda 1 (em paralelo)
+- [ ] 1. **Shared e schema**
+  - `METRIC_PLATFORMS` com as quatro, `engagementBaseOf`/`engagementRateOf`, rótulos e tooltip (4.2); migration do índice (4.3) e `data-model.md`; testes do shared.
+  - _Requisitos: MTY-03.1, MTY-03.2_
+- [ ] 2. **Adapter do TikTok**
+  - `tiktok.insights.ts`, fixtures, testes de contrato (seção 2), TikTok privado sem chamada.
+  - _Requisitos: MTY-01.2, MTY-01.3, MTY-01.4, MTY-02.1, MTY-NF1, MTY-NF2_
+- [ ] 3. **Adapter do YouTube**
+  - `youtube.insights.ts` (Data API + Analytics), fixtures, testes de contrato (seção 2).
+  - _Requisitos: MTY-01.2, MTY-01.3, MTY-02.1, MTY-NF1, MTY-NF2_
+
+### Onda 2 (em paralelo, depois da 1)
+- [ ] 4. **Coleta e consultas no servidor**
+  - `INSIGHTS_PLATFORMS` e registro com as quatro, `dailyWindowDays` no `collect.service`, sweep, CTE com a base, CSV, PDF, melhor horário; testes de integração de 4.6.
+  - _Requisitos: MTY-01.1, MTY-01.4, MTY-02.1, MTY-02.2, MTY-03.1–03.4, MTY-04.1, MTY-NF3_
+- [ ] 5. **Web**
+  - Filtro com quatro redes, "Sem métricas na rede", tooltip e rótulo do shared; testes.
+  - _Requisitos: MTY-01.4, MTY-03.1, MTY-03.2_
+
+### Onda 3
+- [ ] 6. **Fechamento**
+  - Verificação completa, revisão de código, roteiro de sandbox de TikTok e YouTube em `docs/testes/metricas-sandbox.md`, status desta spec e do `README.md`.
+  - _Requisitos: MTY-NF1, MTY-NF3_
+- [ ] 7. **Validação em sandbox** (depende dos apps de teste do TikTok e do Google; não bloqueia o fechamento, como a tarefa 9 da spec 04)
+  - Conferir os itens ⚠ da seção 2 com uma conta de teste de cada rede.
+  - _Requisitos: MTY-01.2, MTY-02.1_
+
+## 6. Decisões para o dono aprovar
+
+1. **Escopo:** coleta de post e de conta do TikTok e do YouTube com as regras da spec 04, e as quatro redes em Estatísticas, CSV, PDF, visão da agência e melhor horário. Sem posts nativos, sem tempo de exibição, sem demografia.
+2. **Base do engajamento:** onde a rede não informa alcance (TikTok, YouTube), a taxa de engajamento usa as visualizações. Sem isso, as duas redes ficariam sempre com taxa "—" e sem melhor horário próprio. Instagram e Facebook continuam com o alcance.
+3. **YouTube só com a Data API por vídeo:** visualizações, curtidas e comentários; compartilhamentos ficam "—". A Analytics por vídeo daria compartilhamentos, mas com 1 a 3 dias de atraso e uma chamada a mais por marco.
+4. **Série diária:** TikTok só tem seguidores (a API não dá alcance nem visualizações diárias da conta); YouTube tem inscritos e visualizações diárias, no dia do Pacífico, rotulado "dia da rede", como a Meta.
+5. **TikTok privado:** vídeo publicado como "só eu" não tem métricas; aparece como "Sem métricas na rede".
+
+## Changelog
+
+| Data | Mudança |
+| --- | --- |
+| 15/12/2026 | Versão inicial em modo entrega (adapters TikTok e YouTube, quatro redes nas estatísticas, base do engajamento). |
+| 15/12/2026 | Aprovada pelo dono, com as cinco decisões da seção 6. |
