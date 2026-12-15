@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Building2,
   CalendarDays,
+  ClipboardCheck,
   ChartColumn,
   Images,
   LayoutDashboard,
@@ -22,6 +23,7 @@ export interface LocationSection {
 /** Seções dentro de uma sub-conta: `/l/:locationId/<segment>`. */
 export const LOCATION_SECTIONS: readonly LocationSection[] = [
   { segment: 'calendario', label: 'Calendário', icon: CalendarDays, permission: 'POSTS_VIEW' },
+  { segment: 'aprovacoes', label: 'Aprovações', icon: ClipboardCheck, permission: 'POSTS_VIEW' },
   { segment: 'estatisticas', label: 'Estatísticas', icon: ChartColumn, permission: 'METRICS_VIEW' },
   { segment: 'midia', label: 'Mídia', icon: Images, permission: 'MEDIA_VIEW' },
   { segment: 'contas', label: 'Contas', icon: Link2, permission: 'SOCIAL_ACCOUNTS_VIEW' },

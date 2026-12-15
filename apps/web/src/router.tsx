@@ -2,6 +2,7 @@ import { Navigate, type RouteObject } from 'react-router';
 import { RequireAuth, RequirePermission, TOTP_SETUP_PATH } from '@/components/guards';
 import { NotFound } from '@/components/not-found';
 import { PublicApprovalPage } from '@/features/approvals/public-approval-page';
+import { ApprovalLinksPage } from '@/features/approvals/approval-links-page';
 import { AccountsPage } from '@/features/connections/accounts-page';
 import { CalendarPage } from '@/features/posts/calendar/calendar-page';
 import { OAuthReturnPage } from '@/features/connections/oauth-return-page';
@@ -92,6 +93,14 @@ export const routes: RouteObject[] = [
                 element: (
                   <RequirePermission permission="POSTS_VIEW">
                     <CalendarPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'aprovacoes',
+                element: (
+                  <RequirePermission permission="POSTS_VIEW">
+                    <ApprovalLinksPage />
                   </RequirePermission>
                 ),
               },

@@ -2,9 +2,12 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ChevronDown, ChevronLeft, ChevronRight, Globe, Search, Upload, X } from 'lucide-react';
 import {
+  APPROVAL_FILTER_LABELS,
+  APPROVAL_FILTERS,
   PLATFORM_LABELS,
   POST_STATUSES,
   SOCIAL_PLATFORMS,
+  type ApprovalFilter,
   type PostStatus,
   type SocialAccountDto,
   type SocialPlatform,
@@ -15,6 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Select } from '@/components/ui/select';
 import { PlatformIcon } from '@/features/connections/platform-icon';
 import { useCurrentLocation } from '@/features/location/location-context';
+import { locationApprovalMode } from '@/features/approvals/location-mode';
 import { useCan } from '@/lib/permissions';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
@@ -60,6 +64,7 @@ export function CalendarToolbar({
 }) {
   const location = useCurrentLocation();
   const can = useCan();
+  const approvalEnabled = locationApprovalMode(location) !== 'NONE';
   return (
     <div className="space-y-3 border-b p-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -121,6 +126,25 @@ export function CalendarToolbar({
             ))}
           </Select>
         </div>
+        {(approvalEnabled || state.approval) && (
+          // Filtro de aprovação (APR-02.5): some na sub-conta sem aprovação, a menos que já esteja na URL.
+          <div className="w-full sm:w-52">
+            <Select
+              aria-label="Aprovação"
+              value={state.approval ?? ''}
+              onChange={(event) =>
+                onChange({ approval: (event.target.value || null) as ApprovalFilter | null })
+              }
+            >
+              <option value="">Qualquer aprovação</option>
+              {APPROVAL_FILTERS.map((filter) => (
+                <option key={filter} value={filter}>
+                  {APPROVAL_FILTER_LABELS[filter]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
         <Button variant="ghost" size="sm" disabled={!hasFilters(state)} onClick={onClear}>
           <X aria-hidden />
           Limpar filtros

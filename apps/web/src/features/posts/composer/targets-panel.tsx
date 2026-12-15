@@ -330,7 +330,7 @@ function TargetItem({
             STATUS_TONE_CLASS[TONE[target.status]],
           )}
         >
-          {TARGET_STATUS_LABEL[target.status]}
+          {hold === 'APPROVAL_PENDING' ? 'Aguardando aprovação' : TARGET_STATUS_LABEL[target.status]}
         </span>
       </div>
 

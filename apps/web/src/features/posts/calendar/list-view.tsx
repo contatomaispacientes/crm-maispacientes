@@ -7,6 +7,7 @@ import {
 } from '@crmsociais/shared';
 import { Table, TBody, Td, Th, THead } from '@/components/ui/table';
 import { PlatformIcon } from '@/features/connections/platform-icon';
+import { ApprovalBadge } from '@/features/approvals/approval-badge';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
 import { POST_STATUS_LABEL, STATUS_TONE_CLASS, TARGET_STATUS_LABEL } from '../post-labels';
@@ -160,16 +161,20 @@ function Caption({ post, className }: { post: PostSummary; className?: string })
   );
 }
 
+/** Status do post e, quando há, o selo de aprovação (APR-02.5). */
 function StatusBadge({ post }: { post: PostSummary }) {
   const status = POST_STATUS_LABEL[post.status];
   return (
-    <span
-      className={cn(
-        'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap',
-        STATUS_TONE_CLASS[status.tone],
-      )}
-    >
-      {status.label}
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <span
+        className={cn(
+          'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap',
+          STATUS_TONE_CLASS[status.tone],
+        )}
+      >
+        {status.label}
+      </span>
+      <ApprovalBadge status={post.approvalStatus} />
     </span>
   );
 }

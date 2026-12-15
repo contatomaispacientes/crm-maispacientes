@@ -21,6 +21,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { ApprovalBar } from '@/features/approvals/approval-bar';
 import { connectionsApi, connectionsKeys } from '@/features/connections/connections-api';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { ApiError } from '@/lib/http';
@@ -156,6 +157,7 @@ export function EditPostPage() {
           />
         )}
       />
+      <ApprovalBar locationId={locationId} post={post.data} />
       <TargetsPanel locationId={locationId} postId={postId} timeZone={location.timezone} />
     </>
   );
