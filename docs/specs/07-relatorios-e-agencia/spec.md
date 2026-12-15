@@ -154,7 +154,7 @@ Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`loca
 - [x] 1. **Contratos no shared + ADR-025**
   - `schemas/reports.ts`, `csv-export.ts` (com testes), `REPORTS_MANAGE`, limites `agency_overview`/`exports`/`reports`, códigos de erro e mensagens pt-BR, ações de auditoria com rótulos no web, `attachments` no `MailAdapter` (SMTP e falso), `REPORT_LOGO_PATH` no env. ADR-025 (pdfkit) e `pdfkit` no `apps/server`.
   - _Requisitos: REL-02.2, REL-02.5, REL-05.1, REL-05.3_
-- [ ] 2. **Schema com RLS**
+- [x] 2. **Schema com RLS**
   - `schema.prisma` + migration `<timestamp>_relatorios` (enums, `report_settings`, `report_deliveries`, CHECKs, único parcial, `ENABLE`/`FORCE`, políticas, grants por coluna para `crm_system`); `data-model.md` no mesmo commit.
   - _Requisitos: REL-04.1, REL-04.2, REL-05.2_
 
@@ -195,3 +195,4 @@ Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`loca
 | 15/12/2026 | Versão inicial em modo entrega (visão da agência, exportar CSV, relatório mensal em PDF com envio). `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
 | 15/12/2026 | Aprovada pelo dono, com as seis decisões da seção 5. |
 | 15/12/2026 | Tarefa 1: `MetricsExportQuery` mantém `sort` e `order` da tabela de posts (só a paginação sai); para isso `metrics.ts` exporta `metricsPostsTableShape` e `withMetricsRangeRules`. Constantes novas no shared: `EXPORT_MAX_ROWS`, `REPORT_MAX_MONTHS_BACK`, `REPORT_MAX_RECIPIENTS`, `AGENCY_OVERVIEW_PRESETS`. Não havia adapter de e-mail falso: o anexo é testado com o nodemailer simulado e no Mailpit. `REPORT_LOGO_PATH` entra em `apps/server/.env.example` e `infra/app.env.example` (as variáveis do server; `infra/.env.example` é só do Compose de dev). Mensagens pt-BR dos erros novos em `apps/web/src/features/metrics/report-errors.ts`. |
+| 15/12/2026 | Tarefa 2 (migration `20261217000000_relatorios`): `report_settings.recipients` virou `text[]` em minúsculas (CHECK `lower(recipients::text) = recipients::text`) no lugar de `citext[]`, porque o driver `pg` não converte arrays de `citext` e o Prisma recebia o texto cru; o zod já normaliza os e-mails para minúsculas. CHECKs a mais: `recipients_count >= 0` e `requested_by` só em `MANUAL`; `requested_by` com `ON DELETE SET NULL`. `crm_system` ganha grant explícito de `locations` (`id`, `agency_id`, `timezone`, `status`), que já lia pelo privilégio padrão. |

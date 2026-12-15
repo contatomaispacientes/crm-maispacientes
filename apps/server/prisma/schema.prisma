@@ -64,6 +64,9 @@ model Location {
   postSeries  PostSeries[]
   postImports PostImport[]
 
+  reportSettings   ReportSettings?
+  reportDeliveries ReportDelivery[]
+
   // Alvo da FK composta de location_users: garante que o vínculo é da mesma agência.
   @@unique([id, agencyId])
   @@index([agencyId, status])
@@ -118,6 +121,9 @@ model User {
 
   seriesCreated  PostSeries[]
   importsCreated PostImport[]
+
+  reportSettingsUpdated ReportSettings[]
+  reportsRequested      ReportDelivery[]
 
   @@index([agencyId])
   @@map("users")
@@ -804,4 +810,63 @@ model PostImport {
   @@unique([id, locationId])
   @@index([locationId, createdAt(sort: Desc)])
   @@map("post_imports")
+}
+
+// ───────── Spec 07: relatórios ─────────
+// CHECKs (destinos, tentativas, dia 1 do mês), único parcial (location_id, month) dos envios
+// automáticos e RLS na migration (Prisma não expressa).
+
+enum ReportDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+
+  @@map("report_delivery_status")
+}
+
+enum ReportDeliveryKind {
+  AUTO
+  MANUAL
+
+  @@map("report_delivery_kind")
+}
+
+/// Classe Tenant. Envio mensal do relatório da sub-conta (REL-04.1).
+model ReportSettings {
+  locationId String   @id @map("location_id") @db.Uuid
+  enabled    Boolean  @default(false)
+  /// 0 a 5 e-mails em minúsculas; com `enabled`, ao menos 1 (CHECKs na migration). text[] e não
+  /// citext[]: o driver pg não converte arrays de citext (OID dinâmico da extensão).
+  recipients String[] @default([])
+  updatedBy  String   @map("updated_by") @db.Uuid
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  location Location @relation(fields: [locationId], references: [id])
+  updater  User     @relation(fields: [updatedBy], references: [id])
+
+  @@map("report_settings")
+}
+
+/// Classe Tenant. Um envio do relatório de um mês (REL-04.2 a REL-04.5); os e-mails não são copiados.
+model ReportDelivery {
+  id              String               @id @default(uuid()) @db.Uuid
+  locationId      String               @map("location_id") @db.Uuid
+  /// Primeiro dia do mês do relatório.
+  month           DateTime             @db.Date
+  kind            ReportDeliveryKind
+  status          ReportDeliveryStatus
+  attempts        Int                  @default(0)
+  recipientsCount Int                  @map("recipients_count")
+  sentAt          DateTime?            @map("sent_at") @db.Timestamptz
+  failedAt        DateTime?            @map("failed_at") @db.Timestamptz
+  /// Nulo em AUTO.
+  requestedBy     String?              @map("requested_by") @db.Uuid
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+
+  location  Location @relation(fields: [locationId], references: [id])
+  requester User?    @relation(fields: [requestedBy], references: [id])
+
+  @@index([locationId, createdAt(sort: Desc)])
+  @@map("report_deliveries")
 }

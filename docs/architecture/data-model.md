@@ -406,6 +406,37 @@ Classe Tenant (`ENABLE` + `FORCE`, política por `app.location_id`), com FKs com
 
 Roles: `crm_app` com DML nas duas tabelas novas; `crm_system` lê só `post_series` (`id`, `location_id`, `materialized_until`, `until_on`, `ended_at`). Nada de `post_imports` nem das colunas novas de `posts`.
 
+## Tabelas da spec 07 (Relatórios) — spec aprovada
+
+Enums: `report_delivery_status` (`PENDING`, `SENT`, `FAILED`) · `report_delivery_kind` (`AUTO`, `MANUAL`).
+
+Classe Tenant (`ENABLE` + `FORCE`, política por `app.location_id`).
+
+### report_settings — classe Tenant · PK `location_id`
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| location_id | uuid FK → locations | |
+| enabled | boolean | Padrão `false` |
+| recipients | text[] | Padrão `{}`; não nulo, 0 a 5 e-mails, todos em minúsculas; com `enabled`, ao menos 1 (CHECKs). `text[]` e não `citext[]`: o driver `pg` não converte arrays de `citext`. Nunca vão para logs (REL-04.6) |
+| updated_by | uuid FK → users | |
+| updated_at | timestamptz | |
+
+### report_deliveries — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | |
+| location_id | uuid FK → locations | |
+| month | date | Primeiro dia do mês do relatório (CHECK dia = 1) |
+| kind | `report_delivery_kind` | |
+| status | `report_delivery_status` | |
+| attempts | int | Padrão 0; 0 a 3 (CHECK) |
+| recipients_count | int | Quantos destinos (os e-mails não são copiados); CHECK ≥ 0 |
+| sent_at, failed_at | timestamptz nulo | |
+| requested_by | uuid FK → users nulo | Nulo em `AUTO` (CHECK `kind = 'MANUAL' OR requested_by IS NULL`); `ON DELETE SET NULL` |
+| created_at, updated_at | timestamptz | Único parcial (`location_id`, `month`) onde `kind = 'AUTO'` (REL-04.2); índice (`location_id`, `created_at desc`) |
+
+Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`location_id`, `enabled`) e `report_deliveries` (`location_id`, `month`, `kind`), nunca os e-mails nem a situação dos envios. `locations` já era legível pelo `crm_system` (privilégio padrão da fundação); a migration acrescenta o grant explícito de (`id`, `agency_id`, `timezone`, `status`), as colunas da varredura.
+
 ## Changelog
 
 | Data | Mudança |
@@ -421,3 +452,4 @@ Roles: `crm_app` com DML nas duas tabelas novas; `crm_system` lê só `post_seri
 | 14/12/2026 | Spec 04, tarefa 2 (migration `20261215000000_metricas`): `post_metrics`, `post_metric_snapshots`, `account_metrics_daily`, `metric_syncs`, enums `metric_stage` e `metric_sync_error`, índices parciais de `published_at` em `post_targets`; CHECKs de contagens não negativas e de falhas (0 a 5); único (`target_id`, `location_id`) e (`account_id`, `location_id`) exigidos pelo Prisma nas relações 1:1; `crm_system` lê `post_targets.published_at` e `social_accounts.platform`. |
 | 14/12/2026 | Spec 06, tarefa 2 (migration `20261216000000_loop`): `post_series`, `post_imports`, enum `post_import_mode`, colunas de série e importação em `posts`, único parcial (`series_id`, `series_occurrence`), CHECKs (dias sem repetição por função imutável, minuto do dia, `until_on >= starts_on`, nome do arquivo, contagens); `template_post_id` com `ON DELETE CASCADE` e `import_id` com `ON DELETE RESTRICT` (a spec não fixava as ações); `crm_system` lê só ids e datas de `post_series`. |
 | 15/12/2026 | Spec 06, tarefa 4 (sem migration): regra de uso de `posts.series_occurrence` nas ocorrências apagadas. |
+| 15/12/2026 | Spec 07, tarefa 2 (migration `20261217000000_relatorios`): `report_settings`, `report_deliveries`, enums `report_delivery_status` e `report_delivery_kind`; `recipients` como `text[]` em minúsculas (CHECK) no lugar de `citext[]`, que o driver `pg` devolve como texto cru; CHECKs de destinos (0 a 5, ≥ 1 ligado, lista não nula), tentativas (0 a 3), `recipients_count >= 0`, mês pelo dia 1 e `requested_by` só em `MANUAL`; único parcial do envio `AUTO` por sub-conta e mês; `requested_by` com `ON DELETE SET NULL` (a spec não fixava a ação); `crm_system` lê só `report_settings` (`location_id`, `enabled`), `report_deliveries` (`location_id`, `month`, `kind`) e ganha o grant explícito de `locations` (`id`, `agency_id`, `timezone`, `status`). |
