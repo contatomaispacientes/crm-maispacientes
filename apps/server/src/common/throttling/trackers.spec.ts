@@ -27,6 +27,11 @@ describe('[FND-07.1] rastreadores do rate limit', () => {
     expect(trackerFor('imports', { ip: IP, userId: 'u1', locationId: 'l1' }, SECRET)).toBe('u1:l1');
   });
 
+  it('[NOT-05.3] notifications_read e notifications_write = usuário', () => {
+    expect(trackerFor('notifications_read', { ip: IP, userId: 'u1' }, SECRET)).toBe('u1');
+    expect(trackerFor('notifications_write', { ip: IP, userId: 'u1', locationId: 'l1' }, SECRET)).toBe('u1');
+  });
+
   it('[REL-05.3] agency_overview = usuário; exports e reports = usuário + sub-conta', () => {
     expect(trackerFor('agency_overview', { ip: IP, userId: 'u1' }, SECRET)).toBe('u1');
     expect(trackerFor('exports', { ip: IP, userId: 'u1', locationId: 'l1' }, SECRET)).toBe('u1:l1');

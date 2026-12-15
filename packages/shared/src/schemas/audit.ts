@@ -61,6 +61,8 @@ export const AUDIT_ACTIONS = [
   'location.approval_mode_changed',
   'approval_link.created',
   'approval_link.revoked',
+  // Spec 09 (seção 3.6).
+  'user.notification_preferences_updated',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

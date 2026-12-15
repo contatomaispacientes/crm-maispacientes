@@ -9,6 +9,7 @@ const MESSAGES: Record<string, string> = {
   FORBIDDEN: 'Você não tem permissão para fazer isso.',
   NOT_FOUND: 'Não encontramos este item. Atualize a lista.',
   RATE_LIMITED: 'Muitas tentativas seguidas. Aguarde um instante.',
+  NOTIFICATION_NOT_FOUND: 'Esta notificação não existe mais. Atualize a lista.',
 };
 
 /** Texto de um erro de ação da agência. Sem entrada própria, vale a mensagem da API. */
