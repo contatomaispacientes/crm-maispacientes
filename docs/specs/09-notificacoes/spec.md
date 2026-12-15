@@ -165,10 +165,10 @@ Sem linha = tudo ligado. Roles: `crm_app` com DML nas duas; `crm_system` sem ace
 > Regras do modo entrega: cada tarefa cabe num agente, com testes e `graphify update .`, commit `feat(notificacoes): <resumo> [IDs]`. **Onda 1** num agente (1 e 2); **onda 2** em paralelo, um agente por tarefa; **onda 3** fecha. Os contratos de 3.2–3.4 são o acordo entre as tarefas paralelas: quem precisar mudá-los atualiza esta spec antes.
 
 ### Onda 1
-- [ ] 1. **Contratos no shared**
+- [x] 1. **Contratos no shared**
   - `notifications.ts` (catálogo, grupos, rótulos, `notificationHref`), schemas, limites `notifications_read`/`notifications_write`, erro `NOTIFICATION_NOT_FOUND` com mensagem, ação de auditoria com rótulo no web.
   - _Requisitos: NOT-01.2, NOT-04.1, NOT-05.3, NOT-05.4_
-- [ ] 2. **Schema com RLS**
+- [x] 2. **Schema com RLS**
   - Migration `<timestamp>_notificacoes` (enums, duas tabelas, índices, único `(user_id, dedupe_key)`, FKs, `ENABLE`/`FORCE`, políticas, grants), `data-model.md`, `rls-coverage`.
   - _Requisitos: NOT-05.2, NOT-NF1_
 
@@ -203,3 +203,5 @@ Sem linha = tudo ligado. Roles: `crm_app` com DML nas duas; `crm_system` sem ace
 | --- | --- |
 | 15/12/2026 | Versão inicial em modo entrega (sino, e-mail de aprovação, retenção, relatório, avisos existentes no sino, preferências). |
 | 15/12/2026 | Aprovada pelo dono, com as seis decisões da seção 5. |
+| 15/12/2026 | Tarefa 1: `data` de cada tipo fixado em `NotificationDataByKind` (ids, `actorName`/`clientName`/`accountName`, `excerpt`, `days`, `count`, `month` `AAAA-MM`) com schema zod por tipo (`NotificationDataSchemas`, `parseNotificationData`: strict, uuid, sem texto com cara de e-mail); acréscimos ao catálogo: `notificationTitle`, `notificationDetail` (o trecho dos pedidos de ajuste) e `notificationExcerpt` (corta em 140). `NotificationDto` é tipo TS (união por `kind`), como as outras respostas; `unread` na query é `'true'`/`'false'`; cursor opaco `[A-Za-z0-9_-]{1,200}`. Mensagem web de `NOTIFICATION_NOT_FOUND` em `lib/agency-errors.ts`. |
+| 15/12/2026 | Tarefa 2 (migration `20261219000000_notificacoes`): além da seção 3.3, `email_disabled` não nulo no CHECK (o Prisma não marca listas como NOT NULL), função imutável `notification_groups_distinct`, `crm_system` com o privilégio padrão revogado nas duas tabelas (ele já lia `agencies.id`, nada novo para a limpeza); sem FK de `agency_id` para `agencies` (a FK composta com `locations` já amarra a agência da notificação; nas preferências vale o `WITH CHECK` do RLS). |
