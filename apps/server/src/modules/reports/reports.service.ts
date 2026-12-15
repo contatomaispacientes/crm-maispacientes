@@ -90,6 +90,7 @@ export class ReportsService {
       generatedAt: now,
       kpis: compareKpis(current, previous),
       dailyReach: daily.days.map((day) => ({ date: day.date, reach: day.accountReach })),
+      dailyViews: daily.days.map((day) => ({ date: day.date, views: day.accountViews })),
       topPosts: top.items.map((item) => ({
         publishedAt: item.publishedAt,
         platform: item.platform,

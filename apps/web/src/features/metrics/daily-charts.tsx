@@ -17,21 +17,29 @@ import { cn } from '@/lib/utils';
 import { formatCompact, formatCount, shortDate } from './metrics-format';
 
 type BarMetric = 'posts' | 'engagement';
-type LineMetric = 'followers' | 'accountReach';
+type LineMetric = 'followers' | 'accountReach' | 'accountViews';
 
 const BAR_LABEL: Record<BarMetric, string> = { posts: 'Publicações', engagement: 'Engajamento' };
-const LINE_LABEL: Record<LineMetric, string> = { followers: 'Seguidores', accountReach: 'Alcance da conta' };
-/** O alcance diário da conta vem no dia da rede, não no fuso da sub-conta (seção 2 das specs 04 e 10). */
+const LINE_LABEL: Record<LineMetric, string> = {
+  followers: 'Seguidores',
+  accountReach: 'Alcance da conta',
+  accountViews: 'Visualizações da conta',
+};
+/**
+ * O alcance e as visualizações diárias da conta vêm no dia da rede, não no fuso da sub-conta
+ * (seção 2 das specs 04 e 10).
+ */
 const LINE_NOTE: Partial<Record<LineMetric, string>> = {
   accountReach: METRIC_NETWORK_DAY_LABEL,
+  accountViews: METRIC_NETWORK_DAY_LABEL,
 };
 
 const AXIS = { fontSize: 11, fill: 'var(--muted-foreground)' };
 
 /**
  * Série diária (MET-05). Dois gráficos de uma escala cada, em vez de um com dois eixos: barras de
- * publicações ou engajamento por dia e linha de seguidores ou alcance da conta. Dia sem foto ou
- * sem alcance fica como lacuna, sem interpolar (MET-05.2).
+ * publicações ou engajamento por dia e linha de seguidores, alcance ou visualizações da conta. Dia
+ * sem foto, sem alcance ou sem visualizações fica como lacuna, sem interpolar (MET-05.2).
  */
 export function DailyCharts({ days }: { days: MetricsDay[] }) {
   const [bar, setBar] = useState<BarMetric>('posts');
@@ -227,8 +235,11 @@ function DailyTable({ days }: { days: MetricsDay[] }) {
               <th scope="col" className="py-1 pr-3 text-right font-medium">
                 Seguidores
               </th>
-              <th scope="col" className="py-1 text-right font-medium">
+              <th scope="col" className="py-1 pr-3 text-right font-medium">
                 Alcance da conta
+              </th>
+              <th scope="col" className="py-1 text-right font-medium">
+                Visualizações da conta
               </th>
             </tr>
           </thead>
@@ -239,13 +250,16 @@ function DailyTable({ days }: { days: MetricsDay[] }) {
                 <td className="py-1 pr-3 text-right">{formatCount(day.posts)}</td>
                 <td className="py-1 pr-3 text-right">{formatCount(day.engagement)}</td>
                 <td className="py-1 pr-3 text-right">{formatCount(day.followers)}</td>
-                <td className="py-1 text-right">{formatCount(day.accountReach)}</td>
+                <td className="py-1 pr-3 text-right">{formatCount(day.accountReach)}</td>
+                <td className="py-1 text-right">{formatCount(day.accountViews)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">Alcance da conta: {METRIC_NETWORK_DAY_LABEL}.</p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Alcance e visualizações da conta: {METRIC_NETWORK_DAY_LABEL}.
+      </p>
     </details>
   );
 }

@@ -41,11 +41,15 @@ export interface MonthlyReportData {
   kpis: Record<ReportKpi, ReportKpiValue>;
   /** Alcance da conta por dia do mês (nulo = sem dado). */
   dailyReach: Array<{ date: string; reach: number | null }>;
+  /** Visualizações da conta por dia do mês (nulo = sem dado; YouTube). */
+  dailyViews: Array<{ date: string; views: number | null }>;
   /** Até 5, do maior engajamento para o menor. */
   topPosts: ReportTopPost[];
 }
 
 export const NO_POSTS_TEXT = 'Nenhum post publicado neste mês';
+export const DAILY_TITLE = 'Alcance e visualizações diárias da conta';
+export const NO_DAILY_TEXT = 'Sem dados diários da conta neste mês';
 export const SOURCES_TEXT = 'dados de Instagram, Facebook, TikTok e YouTube';
 const NO_VALUE = '—';
 
@@ -88,6 +92,7 @@ const COLORS = {
   line: '#e5e7eb',
   box: '#f9fafb',
   bar: '#2563eb',
+  barAlt: '#93c5fd',
   up: '#15803d',
   down: '#b91c1c',
 };
@@ -203,17 +208,23 @@ function kpiGrid(doc: PDFKit.PDFDocument, data: MonthlyReportData, left: number,
   return top + boxHeight * 2 + gap;
 }
 
+/**
+ * Alcance e visualizações diárias da conta (MTY-02.1), em barras lado a lado na mesma escala. Dia
+ * sem valor fica sem barra, sem interpolar (MET-05.2); o texto de vazio só quando as duas faltam.
+ */
 function chart(doc: PDFKit.PDFDocument, data: MonthlyReportData, left: number, top: number, width: number) {
   doc.fillColor(COLORS.text).font('Helvetica-Bold').fontSize(12);
-  line(doc, 'Alcance diário', left, top, { width });
+  line(doc, DAILY_TITLE, left, top, { width });
+  legend(doc, left + width, top + 2);
   const chartTop = top + 22;
   const chartHeight = 140;
   const axisWidth = 44;
   const plotLeft = left + axisWidth;
   const plotWidth = width - axisWidth;
   const base = chartTop + chartHeight;
-  const days = data.dailyReach;
-  const max = Math.max(0, ...days.map((d) => d.reach ?? 0));
+  const views = new Map(data.dailyViews.map((d) => [d.date, d.views]));
+  const days = data.dailyReach.map((d) => ({ ...d, views: views.get(d.date) ?? null }));
+  const max = Math.max(0, ...days.map((d) => Math.max(d.reach ?? 0, d.views ?? 0)));
 
   doc.font('Helvetica').fontSize(8).fillColor(COLORS.muted);
   line(doc, formatCount(max), left, chartTop - 3, { width: axisWidth - 6, align: 'right' });
@@ -230,16 +241,19 @@ function chart(doc: PDFKit.PDFDocument, data: MonthlyReportData, left: number, t
   doc.strokeColor(COLORS.muted).stroke();
 
   const slot = days.length > 0 ? plotWidth / days.length : plotWidth;
-  const barWidth = Math.max(1, slot * 0.7);
+  const barWidth = Math.max(0.5, (slot * 0.8) / 2);
+  const bar = (value: number | null, x: number, color: string) => {
+    if (max === 0 || value === null || value <= 0) return;
+    const height = (value / max) * chartHeight;
+    doc
+      .rect(x, base - height, barWidth, height)
+      .fillColor(color)
+      .fill();
+  };
   days.forEach((day, index) => {
-    const x = plotLeft + index * slot + (slot - barWidth) / 2;
-    if (max > 0 && day.reach !== null && day.reach > 0) {
-      const height = (day.reach / max) * chartHeight;
-      doc
-        .rect(x, base - height, barWidth, height)
-        .fillColor(COLORS.bar)
-        .fill();
-    }
+    const x = plotLeft + index * slot + (slot - barWidth * 2) / 2;
+    bar(day.reach, x, COLORS.bar);
+    bar(day.views, x + barWidth, COLORS.barAlt);
     const dayOfMonth = Number(day.date.slice(8, 10));
     if (dayOfMonth === 1 || dayOfMonth % 5 === 0) {
       doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7);
@@ -251,12 +265,34 @@ function chart(doc: PDFKit.PDFDocument, data: MonthlyReportData, left: number, t
   });
   if (max === 0) {
     doc.fillColor(COLORS.muted).font('Helvetica').fontSize(9);
-    line(doc, 'Sem dados de alcance neste mês', plotLeft, chartTop + chartHeight / 2 - 5, {
+    line(doc, NO_DAILY_TEXT, plotLeft, chartTop + chartHeight / 2 - 5, {
       width: plotWidth,
       align: 'center',
     });
   }
   return base + 16;
+}
+
+/** Legenda das duas séries, alinhada à direita do título. */
+function legend(doc: PDFKit.PDFDocument, right: number, top: number) {
+  const items = [
+    { label: 'Alcance', color: COLORS.bar },
+    { label: 'Visualizações', color: COLORS.barAlt },
+  ];
+  doc.font('Helvetica').fontSize(8);
+  let x = right;
+  for (const item of [...items].reverse()) {
+    const textWidth = doc.widthOfString(item.label);
+    x -= textWidth;
+    doc.fillColor(COLORS.muted);
+    line(doc, item.label, x, top, { width: textWidth + 2 });
+    x -= 10;
+    doc
+      .rect(x, top + 1, 7, 7)
+      .fillColor(item.color)
+      .fill();
+    x -= 12;
+  }
 }
 
 function topPosts(

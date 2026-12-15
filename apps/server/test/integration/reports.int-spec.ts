@@ -19,6 +19,7 @@ import { MailAdapter, type MailMessage } from '../../src/integrations/mail/mail.
 import {
   formatCount,
   formatKpi,
+  NO_DAILY_TEXT,
   NO_POSTS_TEXT,
   SOURCES_TEXT,
 } from '../../src/modules/reports/monthly-report.pdf';
@@ -324,6 +325,38 @@ describe('PDF mensal', () => {
     const text = pdfText(res.body as Buffer);
     expect(text).toContain(NO_POSTS_TEXT);
     expect(text).toContain('0');
+  });
+
+  it('[MTY-02.1] visualizações diárias da conta do YouTube entram no PDF, sem o texto de vazio', async () => {
+    const month = addMonths(thisMonth(), -3);
+    const yt = await newAccount(ids.locationA1, 'YOUTUBE');
+    await db.accountMetricsDaily.createMany({
+      data: [
+        {
+          accountId: yt,
+          locationId: ids.locationA1,
+          date: new Date(`${month}-10`),
+          views: 7_654,
+          collectedAt: new Date(),
+        },
+        {
+          accountId: yt,
+          locationId: ids.locationA1,
+          date: new Date(`${month}-11`),
+          views: 1_000,
+          collectedAt: new Date(),
+        },
+      ],
+    });
+    const res = await (await as()).pdf(month);
+    expect(res.status).toBe(200);
+    const text = pdfText(res.body as Buffer);
+    expect(text).toContain('7.654');
+    expect(text).not.toContain(NO_DAILY_TEXT);
+    // Mês sem alcance nem visualizações da conta: o texto de vazio.
+    expect(pdfText((await (await as()).pdf(addMonths(thisMonth(), -6))).body as Buffer)).toContain(
+      NO_DAILY_TEXT,
+    );
   });
 
   it('[REL-03.1] mês fora da janela ou malformado → 400 VALIDATION_ERROR', async () => {
