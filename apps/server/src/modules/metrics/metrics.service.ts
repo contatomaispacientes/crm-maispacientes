@@ -67,7 +67,7 @@ interface TotalsRow {
   saves: number | null;
   engagement: number | null;
   rate_engagement: number | null;
-  rate_reach: number | null;
+  rate_base: number | null;
 }
 
 interface ItemRow {
@@ -81,6 +81,7 @@ interface ItemRow {
   permalink: string | null;
   stage: MetricStage | null;
   collected_at: Date | null;
+  done: boolean;
   views: number | null;
   reach: number | null;
   likes: number | null;
@@ -289,7 +290,7 @@ export class MetricsService {
         ${baseCte(scope, window)}
         SELECT b.target_id, b.post_id, b.account_id, b.platform::text AS platform, b.format::text AS format,
                b.published_at, b.caption, b.permalink, b.stage::text AS stage, b.collected_at,
-               b.views, b.reach, b.likes, b.comments, b.shares, b.saves,
+               b.done, b.views, b.reach, b.likes, b.comments, b.shares, b.saves,
                b.engagement::float8 AS engagement, b.engagement_rate,
                fm.kind::text AS media_kind, fm.storage_key AS media_key
         FROM base b
@@ -317,6 +318,7 @@ export class MetricsService {
         permalink: row.permalink,
         stage: row.stage,
         collectedAt: iso(row.collected_at),
+        done: row.done,
         views: row.views,
         reach: row.reach,
         likes: row.likes,
@@ -402,8 +404,10 @@ export class MetricsService {
 }
 
 /**
- * A base única (MET-07.1): destinos `PUBLISHED` de Instagram/Facebook publicados no período (fuso
+ * A base única (MET-07.1): destinos `PUBLISHED` das redes filtradas publicados no período (fuso
  * da sub-conta), de posts não apagados (MET-01.8), com o último valor coletado (MET-04.4).
+ * `base` é a base do engajamento (spec 10, seção 2): alcance quando > 0, senão visualizações
+ * quando > 0, senão nula (`engagementBaseOf` do shared); a taxa por post é `engagement ÷ base`.
  */
 function baseCte(scope: Scope, window: Window): Prisma.Sql {
   const accounts = scope.accountIds
@@ -413,10 +417,11 @@ function baseCte(scope: Scope, window: Window): Prisma.Sql {
     WITH base AS (
       SELECT t.id AS target_id, t.post_id, t.account_id, t.platform, t.format, t.published_at, t.permalink,
              coalesce(t.caption_override, p.caption) AS caption,
-             m.stage, m.collected_at, m.views, m.reach, m.likes, m.comments, m.shares, m.saves,
-             e.engagement,
-             CASE WHEN m.reach > 0 AND e.engagement IS NOT NULL
-                  THEN e.engagement::float8 / m.reach END AS engagement_rate
+             m.stage, m.collected_at, coalesce(m.done, false) AS done,
+             m.views, m.reach, m.likes, m.comments, m.shares, m.saves,
+             e.engagement, eb.base,
+             CASE WHEN eb.base IS NOT NULL AND e.engagement IS NOT NULL
+                  THEN e.engagement::float8 / eb.base END AS engagement_rate
       FROM post_targets t
       JOIN posts p ON p.id = t.post_id AND p.location_id = t.location_id
       LEFT JOIN post_metrics m ON m.target_id = t.id AND m.location_id = t.location_id
@@ -426,6 +431,9 @@ function baseCte(scope: Scope, window: Window): Prisma.Sql {
                     ELSE coalesce(m.likes, 0)::bigint + coalesce(m.comments, 0) + coalesce(m.shares, 0)
                          + coalesce(m.saves, 0) END AS engagement
       ) e
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN m.reach > 0 THEN m.reach WHEN m.views > 0 THEN m.views END AS base
+      ) eb
       WHERE t.location_id = ${scope.locationId}::uuid
         AND t.status = 'PUBLISHED'
         AND t.platform::text IN (${Prisma.join([...scope.platforms])})
@@ -448,11 +456,11 @@ async function totalsOf(tx: TenantTx, scope: Scope, window: Window): Promise<Met
            sum(b.shares)::float8 AS shares,
            sum(b.saves)::float8 AS saves,
            sum(b.engagement)::float8 AS engagement,
-           coalesce(sum(b.engagement) FILTER (WHERE b.reach > 0), 0)::float8 AS rate_engagement,
-           sum(b.reach) FILTER (WHERE b.reach > 0)::float8 AS rate_reach
+           coalesce(sum(b.engagement) FILTER (WHERE b.base > 0), 0)::float8 AS rate_engagement,
+           sum(b.base) FILTER (WHERE b.base > 0)::float8 AS rate_base
     FROM base b`;
   const r = row!;
-  const rateReach = num(r.rate_reach);
+  const rateBase = num(r.rate_base);
   return {
     posts: r.posts,
     views: num(r.views),
@@ -462,8 +470,8 @@ async function totalsOf(tx: TenantTx, scope: Scope, window: Window): Promise<Met
     shares: num(r.shares),
     saves: num(r.saves),
     engagement: num(r.engagement),
-    // Σ engajamento ÷ Σ alcance, só dos posts com alcance > 0 (seção 2).
-    engagementRate: rateReach && rateReach > 0 ? Number(r.rate_engagement) / rateReach : null,
+    // Σ engajamento ÷ Σ base, só dos posts com base > 0 (spec 10, seção 2; MTY-03.2).
+    engagementRate: rateBase && rateBase > 0 ? Number(r.rate_engagement) / rateBase : null,
   };
 }
 
@@ -514,7 +522,7 @@ async function followersOf(tx: TenantTx, scope: Scope, window: Window): Promise<
 }
 
 /**
- * Frescor (MET-03.1, MET-03.2): contas IG/FB do filtro; desconectadas só quando pedidas pelo id.
+ * Frescor (MET-03.1, MET-03.2, MTY-03.4): contas do filtro (as quatro redes); desconectadas só quando pedidas pelo id.
  * `oldestSuccessAt` = a sincronização bem-sucedida mais antiga entre as não desconectadas.
  */
 async function freshnessOf(tx: TenantTx, scope: Scope, explicitAccounts: boolean) {

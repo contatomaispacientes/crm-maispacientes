@@ -116,6 +116,20 @@ describe('monthly-report.pdf', () => {
     expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)?.length).toBe(1);
   });
 
+  it('[MTY-03.1] top posts com TikTok e YouTube trazem o nome da rede em pt-BR; rodapé cita as quatro', async () => {
+    const data = base();
+    data.topPosts = [
+      { ...data.topPosts[0]!, platform: 'TIKTOK', captionExcerpt: 'Vídeo do TikTok', reach: null },
+      { ...data.topPosts[1]!, platform: 'YOUTUBE', captionExcerpt: 'Vídeo do YouTube', reach: null },
+    ];
+    const text = pdfText(await renderMonthlyReport(data));
+    expect(text).toContain('TikTok');
+    expect(text).toContain('YouTube');
+    expect(text).not.toContain('TIKTOK');
+    expect(text).not.toContain('YOUTUBE');
+    expect(SOURCES_TEXT).toBe('dados de Instagram, Facebook, TikTok e YouTube');
+  });
+
   it('[REL-03.1] formatos pt-BR', () => {
     expect(monthLabel('2027-01')).toBe('janeiro de 2027');
     expect(formatDelta(-4)).toBe('-4,0%');

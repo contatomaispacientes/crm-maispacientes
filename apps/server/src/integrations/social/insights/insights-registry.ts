@@ -11,11 +11,14 @@ import {
   type InsightsPlatform,
   type SocialInsights,
 } from './social-insights';
+import { TikTokInsights } from './tiktok.insights';
+import { YouTubeInsights } from './youtube.insights';
 
 /**
  * Um adapter de métricas por rede (spec 04, seção 4.4). Com `NODE_ENV=test` todos são o falso:
- * teste nenhum chama a Meta (MET-NF4). Fora dos testes, Instagram e Facebook ganham o real quando
- * o app da Meta está configurado.
+ * teste nenhum chama a rede (MET-NF4, MTY-NF1). Fora dos testes, cada rede ganha o real quando o
+ * app dela está configurado, como os publishers: Instagram e Facebook com o da Meta, TikTok com o
+ * do TikTok e YouTube com o do Google (spec 10, seção 4.2).
  */
 @Injectable()
 export class InsightsRegistry {
@@ -37,9 +40,15 @@ export class InsightsRegistry {
       this.adapters.set('INSTAGRAM', new InstagramInsights(meta));
       this.adapters.set('FACEBOOK', new FacebookInsights(meta));
     }
+    if (env.TIKTOK_CLIENT_KEY && env.TIKTOK_CLIENT_SECRET) {
+      this.adapters.set('TIKTOK', new TikTokInsights());
+    }
+    if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
+      this.adapters.set('YOUTUBE', new YouTubeInsights());
+    }
   }
 
-  /** `true` para as redes com coleta nesta entrega (Instagram e Facebook). */
+  /** `true` para as redes com coleta (as quatro, spec 10). */
   supports(platform: SocialPlatform): platform is InsightsPlatform {
     return (INSIGHTS_PLATFORMS as readonly string[]).includes(platform);
   }

@@ -53,13 +53,15 @@ async function newAccount(locationId: string, platform: SocialPlatform) {
     data: {
       locationId,
       platform,
-      authProvider: platform === 'TIKTOK' ? 'TIKTOK' : 'META_FACEBOOK',
+      authProvider: platform === 'TIKTOK' ? 'TIKTOK' : platform === 'YOUTUBE' ? 'GOOGLE' : 'META_FACEBOOK',
       type:
         platform === 'FACEBOOK'
           ? 'FACEBOOK_PAGE'
           : platform === 'TIKTOK'
             ? 'TIKTOK_PROFILE'
-            : 'INSTAGRAM_BUSINESS',
+            : platform === 'YOUTUBE'
+              ? 'YOUTUBE_CHANNEL'
+              : 'INSTAGRAM_BUSINESS',
       externalId: randomUUID(),
       name: `Conta ${platform}`,
       status: 'ACTIVE',
@@ -84,6 +86,8 @@ interface Seed {
   at: Date;
   status?: 'PUBLISHED' | 'SCHEDULED' | 'FAILED' | 'CANCELED';
   reach?: number | null;
+  /** Rede sem alcance (TikTok, YouTube): grava só as visualizações, com o alcance nulo. */
+  views?: number;
   likes?: number;
   deleted?: boolean;
   template?: boolean;
@@ -115,14 +119,15 @@ async function seed(s: Seed) {
       publishedAt: status === 'PUBLISHED' ? s.at : null,
     },
   });
-  if (status === 'PUBLISHED' && s.reach !== null) {
+  if (status === 'PUBLISHED' && (s.reach !== null || s.views !== undefined)) {
     await db.postMetric.create({
       data: {
         targetId: target.id,
         locationId,
         stage: 'T24H',
         collectedAt: new Date(s.at.getTime() + 24 * HOUR),
-        reach: s.reach ?? 100,
+        reach: s.views !== undefined ? null : (s.reach ?? 100),
+        views: s.views ?? null,
         likes: s.likes ?? 10,
         comments: 1,
         shares: 0,
@@ -229,6 +234,31 @@ describe('[LOP-01] melhor horário', () => {
     ]);
     expect(body.slots).toHaveLength(3);
     expectValidSlots(body);
+  });
+
+  it('[MTY-03.3] TikTok e YouTube com histórico pelas visualizações → HISTORY; sem visualizações não conta', async () => {
+    const tiktok = await newAccount(ids.locationA1, 'TIKTOK');
+    const youtube = await newAccount(ids.locationA1, 'YOUTUBE');
+    for (let d = 1; d <= 24; d++)
+      await seed({ accountId: tiktok, at: localAt(d, 18), views: 200, likes: 40 });
+    for (let d = 1; d <= 6; d++) await seed({ accountId: tiktok, at: localAt(d, 8), views: 200, likes: 1 });
+    // Sem alcance nem visualizações: sem base, fora da amostra.
+    for (let d = 1; d <= 5; d++) await seed({ accountId: tiktok, at: localAt(d, 12), views: 0 });
+    // YouTube com poucos vídeos com base continua no padrão da rede.
+    for (let d = 1; d <= 5; d++) await seed({ accountId: youtube, at: localAt(d, 18), views: 50 });
+
+    const res = await (await as())([tiktok, youtube]);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const body = res.body as BestTimesResponse;
+    expect(body.accounts).toEqual([
+      { accountId: tiktok, source: 'HISTORY', postCount: 30 },
+      { accountId: youtube, source: 'DEFAULT', postCount: 5 },
+    ]);
+    expect(body.slots).toHaveLength(3);
+    expectValidSlots(body);
+
+    const only = (await (await as())([tiktok])).body as BestTimesResponse;
+    for (const { at } of only.slots) expect(local(at).hour).toBe(18);
   });
 
   it('[LOP-01.3] hora com post agendado de uma das contas sai; cancelado, apagado e conta não pedida não ocupam', async () => {

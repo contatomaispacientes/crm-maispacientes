@@ -13,7 +13,7 @@ export type { PublishCredentials };
 
 /** Redes com adapter de métricas (spec 04; TikTok e YouTube pela spec 10). */
 export type InsightsPlatform = 'INSTAGRAM' | 'FACEBOOK' | 'TIKTOK' | 'YOUTUBE';
-export const INSIGHTS_PLATFORMS: readonly InsightsPlatform[] = ['INSTAGRAM', 'FACEBOOK'];
+export const INSIGHTS_PLATFORMS: readonly InsightsPlatform[] = ['INSTAGRAM', 'FACEBOOK', 'TIKTOK', 'YOUTUBE'];
 
 /**
  * As seis métricas canônicas (seção 2). Valor que a rede não oferece fica `null`, nunca zero.

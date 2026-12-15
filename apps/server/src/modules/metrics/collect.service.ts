@@ -25,8 +25,6 @@ import { errorKind, publishCredentials } from '../posts/publish-target.loader';
 import type { CollectAccountJob, CollectPostJob } from './metrics-queue';
 
 const MINUTE_MS = 60_000;
-/** Dias completos da Meta pedidos na coleta diária da conta (MET-02.1). */
-export const ACCOUNT_METRIC_DAYS = 2;
 /** Hora local da próxima coleta diária (seção 4.5). */
 export const ACCOUNT_COLLECT_HOUR = 6;
 
@@ -150,10 +148,11 @@ export class MetricsCollectService {
 
     try {
       const credentials = await this.tokens.getCredentials(account.id, now);
-      const { since, until } = lastCompleteMetaDays(now, ACCOUNT_METRIC_DAYS);
-      const result = await this.insights
-        .get(account.platform)
-        .accountMetrics(publishCredentials(credentials), since, until);
+      const adapter = this.insights.get(account.platform);
+      // Dias completos da rede pedidos (spec 10, 4.2): Meta 2, YouTube 3, TikTok 0. Com 0 a janela
+      // fica vazia e a chamada traz só os seguidores (MTY-02.1).
+      const { since, until } = lastCompleteMetaDays(now, adapter.dailyWindowDays);
+      const result = await adapter.accountMetrics(publishCredentials(credentials), since, until);
       await this.prisma.tenantTransaction(async (tx) => {
         // Upsert por coluna (seção 4.2): a foto de seguidores não apaga o alcance do mesmo dia.
         const today = dbDate(localDate(now, timeZone));

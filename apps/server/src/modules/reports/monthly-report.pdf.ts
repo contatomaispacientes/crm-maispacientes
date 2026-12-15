@@ -1,4 +1,4 @@
-import { zonedParts } from '@crmsociais/shared';
+import { type MetricPlatform, PLATFORM_LABELS, zonedParts } from '@crmsociais/shared';
 import PDFDocument from 'pdfkit';
 
 /** KPIs do relatório mensal (REL-03.1), na ordem da grade. */
@@ -14,8 +14,6 @@ const KPI_LABELS: Record<ReportKpi, string> = {
   followers: 'Seguidores (fim do mês)',
 };
 
-const PLATFORM_LABELS: Record<string, string> = { INSTAGRAM: 'Instagram', FACEBOOK: 'Facebook' };
-
 export interface ReportKpiValue {
   value: number | null;
   /** Variação % contra o mês anterior; nulo sem base ("—"). */
@@ -24,7 +22,7 @@ export interface ReportKpiValue {
 
 export interface ReportTopPost {
   publishedAt: string;
-  platform: string;
+  platform: MetricPlatform;
   captionExcerpt: string;
   reach: number | null;
   engagement: number | null;
@@ -48,7 +46,7 @@ export interface MonthlyReportData {
 }
 
 export const NO_POSTS_TEXT = 'Nenhum post publicado neste mês';
-export const SOURCES_TEXT = 'dados de Instagram e Facebook';
+export const SOURCES_TEXT = 'dados de Instagram, Facebook, TikTok e YouTube';
 const NO_VALUE = '—';
 
 const integer = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
@@ -309,7 +307,7 @@ function topPosts(
     row(
       [
         `${pad(p.day)}/${pad(p.month)}/${p.year}`,
-        PLATFORM_LABELS[post.platform] ?? post.platform,
+        PLATFORM_LABELS[post.platform],
         // Uma linha só: quebras de linha da legenda viram espaço.
         post.captionExcerpt.replace(/\s+/g, ' ').trim() || NO_VALUE,
         formatCount(post.reach),
