@@ -44,14 +44,43 @@ Como chamar: Graph API Explorer com o token da Página (ou `curl` com `appsecret
 | 2 | Dia seguinte, depois das 06:00 locais | `account_metrics_daily` com seguidores de hoje e alcance/visualizações dos dois dias da Meta anteriores | | |
 | 3 | Logs do worker durante as coletas | Nenhum token, `appsecret_proof` nem URL completa (MET-NF3) | | |
 
-Consulta para o MET-NF2 em produção (destinos IG/FB publicados nos últimos 30 dias com a coleta T+1h feita até T+24h):
+Consulta para o MET-NF2 e o MTY-NF3 em produção (destinos publicados nos últimos 30 dias com a coleta T+1h feita até T+24h):
 
 ```sql
 select count(*) filter (where s.collected_at <= t.published_at + interval '24 hours')::float / nullif(count(*), 0)
 from post_targets t
 left join post_metric_snapshots s on s.target_id = t.id and s.stage = 'T1H'
-where t.status = 'PUBLISHED' and t.platform in ('INSTAGRAM', 'FACEBOOK')
+where t.status = 'PUBLISHED' and t.platform in ('INSTAGRAM', 'FACEBOOK', 'TIKTOK', 'YOUTUBE')
   and t.published_at between now() - interval '30 days' and now() - interval '24 hours';
 ```
 
 Se algum resultado divergir, parar e atualizar a seção 2 da spec 04 (e o Changelog), os nomes em `instagram.insights.ts`/`facebook.insights.ts` e o mapa `insightsErrorMap` de `social-insights.ts`. Trocar as fixtures `apps/server/test/fixtures/social/{instagram,facebook}/insights-*.json` pelas respostas reais, sem tokens nem ids de clientes.
+
+## TikTok (spec 10, tarefa 7)
+
+Conta de teste do TikTok autorizada no app de sandbox, com `video.list` e `user.info.stats`. Nunca contas de clientes.
+
+| # | Chamada | Esperado | Resultado | Data |
+| --- | --- | --- | --- | --- |
+| 1 | `POST /v2/video/query/?fields=id,view_count,like_count,comment_count,share_count` com `{"filters":{"video_ids":["<id>"]}}` num vídeo publicado pelo sistema | Um item em `data.videos` com os quatro contadores iguais aos do app | | |
+| 2 | A chamada 1 pedindo também `collect_count` | ⚠ Anotar se o campo existe (hoje `saves` fica nulo) | | |
+| 3 | A chamada 1 num vídeo apagado | `data.videos` vazio (o adapter encerra a coleta) | | |
+| 4 | Publicar como "Somente eu" (`SELF_ONLY`) e olhar o `external_id` gravado | O `publish_id` (não só dígitos); a tabela mostra "Sem métricas na rede" | | |
+| 5 | `GET /v2/user/info/?fields=follower_count` | Número igual ao do perfil | | |
+| 6 | A chamada 5 com um token sem `user.info.stats` | `scope_not_authorized` (vira alerta de permissão, a conta não vai para reconexão) | | |
+
+## YouTube (spec 10, tarefa 7)
+
+Canal de teste autorizado no projeto do Google, com `youtube.readonly` e `yt-analytics.readonly`.
+
+| # | Chamada | Esperado | Resultado | Data |
+| --- | --- | --- | --- | --- |
+| 1 | `GET youtube/v3/videos?part=statistics&id=<id>` num vídeo publicado pelo sistema | `viewCount`, `likeCount`, `commentCount` como texto, iguais aos do Studio | | |
+| 2 | A chamada 1 num vídeo privado ou não listado do canal | ⚠ Estatísticas presentes para o dono do token | | |
+| 3 | A chamada 1 num vídeo apagado | `items` vazio | | |
+| 4 | `GET youtube/v3/channels?part=statistics&id=<canal>` | ⚠ `subscriberCount` exato ou arredondado (3 algarismos)? Anotar; `hiddenSubscriberCount` num canal que oculta | | |
+| 5 | `GET youtubeanalytics/v2/reports?ids=channel==MINE&metrics=views&dimensions=day&startDate=&endDate=` (três últimos dias) | ⚠ Linhas por dia do Pacífico; anotar quantos dias de atraso até aparecer o dia | | |
+| 6 | Com uma conta de marca (vários canais no mesmo login) | ⚠ `channel==MINE` devolve o canal conectado | | |
+| 7 | Cota no console do Google depois de um dia de coleta | Poucas unidades (1 por vídeo e marco, 1 do canal) | | |
+
+Se algum resultado divergir, atualizar a seção 2 da spec 10 (e o Changelog), `tiktok.insights.ts`/`youtube.insights.ts` e as fixtures `apps/server/test/fixtures/social/{tiktok,youtube}/insights-*.json` com as respostas reais, sem tokens nem ids de clientes.
