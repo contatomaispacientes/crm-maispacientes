@@ -487,6 +487,37 @@ Classe Tenant (`ENABLE` + `FORCE`, política por `app.location_id`), com FKs com
 
 Roles: `crm_app` com DML nas duas tabelas e nas colunas novas; `crm_system` não lê nada novo (a trava fica no worker, com RLS): sem acesso às duas tabelas nem às colunas novas de `posts`; `locations` segue legível inteira pelo privilégio padrão da fundação.
 
+## Tabelas da spec 09 (Notificações) — spec aprovada
+
+Enums: `notification_kind` (`APPROVAL_REQUESTED`, `APPROVAL_APPROVED`, `APPROVAL_CHANGES_REQUESTED`, `CLIENT_APPROVED`, `CLIENT_CHANGES_REQUESTED`, `APPROVAL_HELD`, `POST_FAILED`, `ACCOUNT_NEEDS_REAUTH`, `ACCOUNT_EXPIRING`, `INVITE_ACCOUNTS_CONNECTED`, `REPORT_FAILED`) · `notification_group` (`APPROVAL`, `PUBLISHING`, `CONNECTIONS`, `REPORTS`). Função `notification_groups_distinct(notification_group[])` (imutável) usada no CHECK de `email_disabled`.
+
+Classe Agência (`ENABLE` + `FORCE`, política por `app.agency_id`). A política isola a agência; a pessoa é filtrada pelo service (`user_id` da sessão), como em `users` (NOT-05.1), e a lista respeita o acesso atual às sub-contas (NOT-01.6).
+
+### notifications — classe Agência
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | |
+| agency_id | uuid | |
+| user_id | uuid FK → users | `ON DELETE CASCADE` |
+| location_id | uuid | FK composta (`location_id`, `agency_id`) → locations (`id`, `agency_id`), `ON DELETE CASCADE` |
+| kind | `notification_kind` | |
+| data | jsonb | Só ids, nomes de exibição, trecho (≤ 140) e números (`NotificationDataSchemas` do shared); nunca e-mails nem tokens (NOT-05.4) |
+| dedupe_key | text | Chave do evento sufixada por pessoa (ex.: `approval-event:<eventId>`, `held:<targetId>:<runAt>`); único (`user_id`, `dedupe_key`) |
+| read_at | timestamptz nulo | |
+| created_at | timestamptz | Índices: (`user_id`, `created_at desc`); parcial (`user_id`) onde `read_at IS NULL` (NOT-NF1); (`created_at`) para a limpeza de 90 dias |
+
+### notification_preferences — classe Agência · PK `user_id`
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| user_id | uuid FK → users | `ON DELETE CASCADE` |
+| agency_id | uuid | |
+| email_disabled | `notification_group`[] | Padrão `{}`; não nulo e sem repetição (CHECK com a função acima) |
+| updated_at | timestamptz | |
+
+Sem linha = todos os e-mails ligados (NOT-04.1).
+
+Roles: `crm_app` com DML nas duas; `crm_system` sem acesso (`REVOKE` do privilégio padrão). A limpeza roda no worker, por agência, com RLS; o scheduler só lê `agencies.id`, que o `crm_system` já lia.
+
 ## Changelog
 
 | Data | Mudança |
@@ -504,3 +535,4 @@ Roles: `crm_app` com DML nas duas tabelas e nas colunas novas; `crm_system` não
 | 15/12/2026 | Spec 06, tarefa 4 (sem migration): regra de uso de `posts.series_occurrence` nas ocorrências apagadas. |
 | 15/12/2026 | Spec 07, tarefa 2 (migration `20261217000000_relatorios`): `report_settings`, `report_deliveries`, enums `report_delivery_status` e `report_delivery_kind`; `recipients` como `text[]` em minúsculas (CHECK) no lugar de `citext[]`, que o driver `pg` devolve como texto cru; CHECKs de destinos (0 a 5, ≥ 1 ligado, lista não nula), tentativas (0 a 3), `recipients_count >= 0`, mês pelo dia 1 e `requested_by` só em `MANUAL`; único parcial do envio `AUTO` por sub-conta e mês; `requested_by` com `ON DELETE SET NULL` (a spec não fixava a ação); `crm_system` lê só `report_settings` (`location_id`, `enabled`), `report_deliveries` (`location_id`, `month`, `kind`) e ganha o grant explícito de `locations` (`id`, `agency_id`, `timezone`, `status`). |
 | 15/12/2026 | Spec 08, tarefa 2 (migration `20261218000000_aprovacao`): `post_approval_events`, `approval_links`, enums `approval_mode`, `approval_status` e `approval_action`, `post_hold_reason` + `APPROVAL_PENDING`, `locations.approval_mode`, `posts.approval_status`/`approved_version` e índice parcial; além da seção 3.3: CHECK de link só (e sempre) nas ações do cliente e sem usuário nelas, `post_version >= 1`, `approved_version >= 1`, `token_hint` de 4 caracteres, nome do cliente não vazio; índice em `post_approval_events.link_id`; ações das FKs que a spec não fixava (`link_id` `RESTRICT`, `user_id` e `revoked_by` `SET NULL`); `crm_system` sem nada novo. |
+| 15/12/2026 | Spec 09, tarefa 2 (migration `20261219000000_notificacoes`): `notifications` e `notification_preferences` (classe Agência), enums `notification_kind` e `notification_group`; FK composta (`location_id`, `agency_id`) → locations e `user_id` → users, ambas `ON DELETE CASCADE`; único (`user_id`, `dedupe_key`); índices (`user_id`, `created_at desc`), parcial (`user_id`) das não lidas e (`created_at`); CHECK de `email_disabled` não nulo e sem repetição pela função imutável `notification_groups_distinct`; `crm_system` sem acesso às duas. |

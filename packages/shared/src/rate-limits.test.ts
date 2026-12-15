@@ -25,11 +25,19 @@ describe('[FND-07.1] limites de entrada', () => {
       reports: { limit: 10, ttlMs: 60_000, key: 'user+location' },
       // Spec 08 (APR-06.3).
       approval_public: { limit: 60, ttlMs: 60_000, key: 'ip+token' },
+      // Spec 09 (NOT-05.3).
+      notifications_read: { limit: 120, ttlMs: 60_000, key: 'user' },
+      notifications_write: { limit: 60, ttlMs: 60_000, key: 'user' },
     });
   });
 
   it('[APR-06.3] approval_public: 60 por minuto por IP e token do link', () => {
     expect(RATE_LIMITS.approval_public).toEqual({ limit: 60, ttlMs: 60_000, key: 'ip+token' });
+  });
+
+  it('[NOT-05.3] notifications_read 120/min e notifications_write 60/min, por usuário', () => {
+    expect(RATE_LIMITS.notifications_read).toEqual({ limit: 120, ttlMs: 60_000, key: 'user' });
+    expect(RATE_LIMITS.notifications_write).toEqual({ limit: 60, ttlMs: 60_000, key: 'user' });
   });
 
   it('[AGE-NF7] posts_write: 120 escritas por minuto por usuário e sub-conta', () => {

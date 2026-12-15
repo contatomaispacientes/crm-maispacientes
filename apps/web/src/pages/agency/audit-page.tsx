@@ -73,6 +73,7 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'location.approval_mode_changed': 'Modo de aprovação alterado',
   'approval_link.created': 'Link de aprovação criado',
   'approval_link.revoked': 'Link de aprovação revogado',
+  'user.notification_preferences_updated': 'Preferências de notificação alteradas',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 
