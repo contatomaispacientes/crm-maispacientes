@@ -23,3 +23,7 @@ export const cleanupDay = (now: Date) => localDayFrom(now, CLEANUP_HOUR);
 
 /** Dia da verificação das contas, a partir das 05:00 (CON-05.5). */
 export const socialHealthDay = (now: Date) => localDayFrom(now, SOCIAL_HEALTH_HOUR);
+
+/** Limpeza das notificações com mais de 90 dias, a partir das 03:00 (NOT-01.7). */
+const NOTIFICATIONS_CLEANUP_HOUR = 3;
+export const notificationsCleanupDay = (now: Date) => localDayFrom(now, NOTIFICATIONS_CLEANUP_HOUR);

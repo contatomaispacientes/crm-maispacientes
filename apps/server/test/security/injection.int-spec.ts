@@ -234,6 +234,8 @@ const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
   'GET /users': { path: () => '/users', fields: ['agencyRole', 'status', 'sort', 'page', 'pageSize'] },
   // Spec 07 (REL-05.2): o período é uma lista fechada.
   'GET /agency/overview': { path: () => '/agency/overview', fields: ['preset'] },
+  // Spec 09 (NOT-05.3): cursor opaco, limite e o filtro de não lidas.
+  'GET /me/notifications': { path: () => '/me/notifications', fields: ['cursor', 'limit', 'unread'] },
   'GET /audit-logs': {
     path: () => '/audit-logs',
     fields: ['locationId', 'userId', 'action', 'from', 'to', 'page', 'pageSize'],
@@ -328,6 +330,11 @@ describe('[FND-08.1] filtros, ordenação e paginação', () => {
 
 /** Cada id de rota, com os demais válidos. */
 const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => string; body?: object }> = [
+  {
+    route: 'POST /me/notifications/:id/read',
+    method: 'post',
+    path: (bad) => `/me/notifications/${bad}/read`,
+  },
   {
     route: 'POST /locations/:locationId/approval-links/:linkId/revoke',
     method: 'post',
@@ -806,6 +813,13 @@ const BODIES: Record<string, BodyCase> = {
     path: () => `/locations/${ids.locationA1}/reports/monthly/send`,
     valid: () => ({ month: '2026-11' }),
     strict: ['month'],
+  },
+  'PUT /me/notification-preferences': {
+    method: 'put',
+    path: () => '/me/notification-preferences',
+    valid: () => ({ emailDisabled: [] }),
+    strict: ['emailDisabled'],
+    listFields: ['emailDisabled'],
   },
   'POST /connect-invites/inspect': {
     method: 'post',

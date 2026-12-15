@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { runInTenant } from '../../common/tenant/tenant-context';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 
 export interface Recipient {
@@ -100,5 +101,75 @@ export class RecipientsService {
       });
     }
     return users.map((u) => ({ userId: u.id, name: u.name, email: u.email }));
+  }
+
+  /**
+   * Quem pode aprovar na sub-conta (spec 09, 3.4; NOT-02.1, NOT-03.2): MEMBERs ativos com `MANAGER`
+   * + OWNER/ADMIN ativos que já têm senha. Só ids: vão direto para `NotificationsService.notify`.
+   */
+  async approvers(agencyId: string, locationId: string): Promise<string[]> {
+    return runInTenant({ agencyId, locationId }, async () => {
+      const users = await this.prisma.db.user.findMany({
+        where: {
+          agencyId,
+          active: true,
+          OR: [
+            { agencyRole: { in: ['OWNER', 'ADMIN'] }, passwordHash: { not: null } },
+            { agencyRole: 'MEMBER', memberships: { some: { locationId, agencyId, role: 'MANAGER' } } },
+          ],
+        },
+        select: { id: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      return users.map((u) => u.id);
+    });
+  }
+
+  /**
+   * Interessados num post (NOT-02.2, NOT-02.4): o autor e quem fez o último `SUBMIT`, se ainda
+   * ativos e com acesso à sub-conta. Post de outra sub-conta ou apagado: ninguém.
+   */
+  async postStakeholders(agencyId: string, locationId: string, postId: string): Promise<string[]> {
+    return runInTenant({ agencyId, locationId }, async () => {
+      const post = await this.prisma.db.post.findFirst({
+        where: { id: postId, locationId, deletedAt: null },
+        select: { createdBy: true },
+      });
+      if (!post) return [];
+      const submit = await this.prisma.db.postApprovalEvent.findFirst({
+        where: { postId, locationId, action: 'SUBMIT', userId: { not: null } },
+        orderBy: { createdAt: 'desc' },
+        select: { userId: true },
+      });
+      const candidates = [post.createdBy, ...(submit?.userId ? [submit.userId] : [])];
+      return this.withAccess(agencyId, locationId, candidates);
+    });
+  }
+
+  /** Quem criou o link de aprovação (NOT-02.3), se ainda ativo e com acesso à sub-conta. */
+  async linkCreator(agencyId: string, locationId: string, linkId: string): Promise<string[]> {
+    return runInTenant({ agencyId, locationId }, async () => {
+      const link = await this.prisma.db.approvalLink.findFirst({
+        where: { id: linkId, locationId },
+        select: { createdBy: true },
+      });
+      return link ? this.withAccess(agencyId, locationId, [link.createdBy]) : [];
+    });
+  }
+
+  /** Os `ids` ativos que ainda alcançam a sub-conta (OWNER/ADMIN sempre; MEMBER com vínculo), na ordem dada. */
+  private async withAccess(agencyId: string, locationId: string, ids: string[]): Promise<string[]> {
+    const unique = [...new Set(ids)];
+    const users = await this.prisma.db.user.findMany({
+      where: {
+        id: { in: unique },
+        agencyId,
+        active: true,
+        OR: [{ agencyRole: { in: ['OWNER', 'ADMIN'] } }, { memberships: { some: { locationId, agencyId } } }],
+      },
+      select: { id: true },
+    });
+    const allowed = new Set(users.map((u) => u.id));
+    return unique.filter((id) => allowed.has(id));
   }
 }
