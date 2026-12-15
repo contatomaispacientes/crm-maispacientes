@@ -1,6 +1,6 @@
 # 07 — Relatórios e visão da agência (modo entrega) · Spec
 
-> Status: **Em revisão** (15/12/2026, modo entrega) · Prefixo: `REL` · Depende de: 04 (Métricas), 02 (Motor), 01 (Conexões) · Marco: M8 (primeira entrega)
+> Status: **Aprovado** (15/12/2026, modo entrega) · Prefixo: `REL` · Depende de: 04 (Métricas), 02 (Motor), 01 (Conexões) · Marco: M8 (primeira entrega)
 > Modo entrega: um documento só (requisitos + design + tarefas), aprovado uma vez. O escopo foi escolhido pelo dono em 15/12/2026: visão da agência, exportar CSV e relatório mensal em PDF. Metas por conta ficam para depois.
 
 ## 1. Contexto e escopo
@@ -193,3 +193,4 @@ Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`loca
 | Data | Mudança |
 | --- | --- |
 | 15/12/2026 | Versão inicial em modo entrega (visão da agência, exportar CSV, relatório mensal em PDF com envio). `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
+| 15/12/2026 | Aprovada pelo dono, com as seis decisões da seção 5. |
