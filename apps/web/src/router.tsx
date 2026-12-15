@@ -11,6 +11,7 @@ import {
 } from '@/features/connections/public-invite-pages';
 import { SelectAccountsPage } from '@/features/connections/select-accounts-page';
 import { DataDeletionPage, PrivacyPage, TermsPage } from '@/features/legal/legal-pages';
+import { ImportPage } from '@/features/imports/import-page';
 import { LocationRoute } from '@/features/location/location-context';
 import { StatisticsPage } from '@/features/metrics/statistics-page';
 import { EditPostPage, NewPostPage } from '@/features/posts/composer/composer-page';
@@ -85,6 +86,14 @@ export const routes: RouteObject[] = [
                 element: (
                   <RequirePermission permission="POSTS_VIEW">
                     <CalendarPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'importar',
+                element: (
+                  <RequirePermission permission="POSTS_EDIT">
+                    <ImportPage />
                   </RequirePermission>
                 ),
               },

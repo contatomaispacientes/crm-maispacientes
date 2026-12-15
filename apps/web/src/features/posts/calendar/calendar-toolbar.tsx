@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Globe, Search, X } from 'lucide-react';
+import { Link } from 'react-router';
+import { ChevronDown, ChevronLeft, ChevronRight, Globe, Search, Upload, X } from 'lucide-react';
 import {
   PLATFORM_LABELS,
   POST_STATUSES,
@@ -13,6 +14,8 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
 import { PlatformIcon } from '@/features/connections/platform-icon';
+import { useCurrentLocation } from '@/features/location/location-context';
+import { useCan } from '@/lib/permissions';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
 import { POST_STATUS_LABEL } from '../post-labels';
@@ -55,6 +58,8 @@ export function CalendarToolbar({
   onToday: () => void;
   onClear: () => void;
 }) {
+  const location = useCurrentLocation();
+  const can = useCan();
   return (
     <div className="space-y-3 border-b p-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -75,6 +80,15 @@ export function CalendarToolbar({
           {title}
         </h2>
         <ViewSwitcher value={state.view} onChange={(view) => onChange({ view })} />
+        {location && can('POSTS_EDIT') && (
+          // Importação CSV (LOP-04): só para quem cria rascunhos.
+          <Button asChild variant="outline" size="sm">
+            <Link to={`/l/${location.id}/importar`}>
+              <Upload aria-hidden />
+              Importar CSV
+            </Link>
+          </Button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

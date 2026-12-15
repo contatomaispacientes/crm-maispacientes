@@ -196,7 +196,7 @@ Roles: `crm_app` com DML nas duas tabelas novas; `crm_system` lê só `post_seri
 - [ ] 6. **Web: sugestões e recorrência**
   - Chips no `schedule-dialog`, seção "Repetir", escolha "Só esta / Esta e as próximas", "Encerrar repetição", ícone no cartão e na lista, testes de componente.
   - _Requisitos: LOP-01.3–01.5, LOP-02.1, LOP-02.6, LOP-03.1–03.3_
-- [ ] 7. **Web: importação CSV**
+- [x] 7. **Web: importação CSV**
   - Rota, botão na barra do calendário, leitura com fallback de codificação, revisão, modos, resultado, recentes com desfazer, "Baixar modelo", testes.
   - _Requisitos: LOP-04.1–04.7_
 
@@ -224,3 +224,4 @@ Roles: `crm_app` com DML nas duas tabelas novas; `crm_system` lê só `post_seri
 | 14/12/2026 | Aprovada pelo dono, com as sete decisões da seção 5. |
 | 14/12/2026 | Tarefa 1: contratos detalhados no shared sem mudar o acordo. `pickBestSlots` devolve as sugestões em ordem cronológica; a taxa usa `engagementOf`/`engagementRateOf` de `metrics.ts` (a mesma do dashboard). `csv.ts` ganha `readImportCsv` (arquivo → linhas cruas com as recusas de LOP-04.3), `parseImportFormat`, `parseImportDateTime`, `splitImportAccounts` e `IMPORT_TEMPLATE_CSV`; `recurrence.ts` ganha `repeatRuleProblem` (regras de LOP-02.5 para o service) e `describeRepeat` (resumo do modal). `ImportRow.line` ≥ 2 (o cabeçalho é a linha 1); `firstComment` e `format` opcionais (vazio). Lista de importações em `ImportListResponse { items }`. |
 | 14/12/2026 | Tarefa 2: ações das FKs que a seção 3.2 não fixava — `post_series.template_post_id` `ON DELETE CASCADE` (apagar o modelo de fato leva a série e solta as ocorrências) e `posts.import_id` `ON DELETE RESTRICT`; CHECK `until_on >= starts_on`; dias sem repetição conferidos por função imutável. `PostSummary.seriesId` e `PostDetail.series` já vêm das colunas novas. |
+| 15/12/2026 | Tarefa 7 (web da importação): "Baixar modelo" grava `IMPORT_TEMPLATE_CSV` com BOM UTF-8, para o Excel abrir os acentos (a leitura tira o BOM); o tamanho é conferido antes de ler o arquivo; a coluna "Contas" da revisão mostra o texto da célula (a prévia só devolve ids); o "link para o calendário" é a ação "Ver no calendário" do toast, no mês da data mais cedo entre as linhas válidas; o botão "Importar CSV" da barra lê a permissão `POSTS_EDIT` pelo `useCan` dentro da própria barra. |
