@@ -100,7 +100,7 @@ function Rail({ onNavigate }: { onNavigate?: () => void }) {
   const status = useLocationStatus();
   const can = useCan();
   const sections = location ? LOCATION_SECTIONS.filter((section) => can(section.permission)) : [];
-  const agencyItems = AGENCY_ITEMS.filter((item) => can(item.permission));
+  const agencyItems = AGENCY_ITEMS.filter((item) => !item.permission || can(item.permission));
 
   return (
     <div className="flex h-full flex-col">

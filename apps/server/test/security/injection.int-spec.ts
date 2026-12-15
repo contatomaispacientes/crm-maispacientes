@@ -232,6 +232,8 @@ describe('[FND-08.4] busca', () => {
 const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
   'GET /locations': { path: () => '/locations', fields: ['status', 'page', 'pageSize'] },
   'GET /users': { path: () => '/users', fields: ['agencyRole', 'status', 'sort', 'page', 'pageSize'] },
+  // Spec 07 (REL-05.2): o período é uma lista fechada.
+  'GET /agency/overview': { path: () => '/agency/overview', fields: ['preset'] },
   'GET /audit-logs': {
     path: () => '/audit-logs',
     fields: ['locationId', 'userId', 'action', 'from', 'to', 'page', 'pageSize'],

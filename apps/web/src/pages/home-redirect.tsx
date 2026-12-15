@@ -5,12 +5,12 @@ import type { LocationDto, Paginated } from '@crmsociais/shared';
 import { get } from '@/lib/api';
 import { getLastLocationId } from '@/lib/last-location';
 import { useCan } from '@/lib/permissions';
-import { locationPath } from '@/layouts/navigation';
+import { AGENCY_OVERVIEW_PATH, locationPath } from '@/layouts/navigation';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 
 /**
- * `/`: a última sub-conta usada; sem ela, a lista de sub-contas para quem gerencia, ou a primeira
- * sub-conta liberada para o membro (design da spec 00, Front).
+ * `/`: OWNER e ADMIN abrem a visão da agência (spec 07, decisão 4); o membro volta à última
+ * sub-conta usada ou, sem ela, à primeira liberada (design da spec 00, Front).
  */
 export function HomeRedirect() {
   const can = useCan();
@@ -24,8 +24,8 @@ export function HomeRedirect() {
     enabled: !last && !manages,
   });
 
+  if (manages) return <Navigate to={AGENCY_OVERVIEW_PATH} replace />;
   if (last) return <Navigate to={locationPath(last)} replace />;
-  if (manages) return <Navigate to="/agencia/sub-contas" replace />;
   if (first.isPending) return <LoadingState rows={3} />;
   if (first.isError) return <ErrorState error={first.error} onRetry={() => void first.refetch()} />;
 

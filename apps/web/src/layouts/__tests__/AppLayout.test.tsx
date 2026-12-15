@@ -28,6 +28,11 @@ function twoLocations(role: LocationRole = 'MANAGER') {
       } satisfies Paginated<LocationDto>);
     },
     'POST /auth/logout': () => new Response(null, { status: 204 }),
+    'GET /agency/overview': () =>
+      json({
+        range: { from: '2026-11-16', to: '2026-12-15', previousFrom: '2026-10-17', previousTo: '2026-11-15' },
+        items: [],
+      }),
   });
 }
 
@@ -40,7 +45,7 @@ const linkNames = (scope: Awaited<ReturnType<typeof menu>>) =>
   scope.queryAllByRole('link').map((link) => link.textContent);
 
 describe('AppLayout: menu por papel', () => {
-  it('[FND-11.5] OWNER vê as seções da sub-conta e da agência', async () => {
+  it('[FND-11.5][REL-01.1] OWNER vê as seções da sub-conta e da agência, com Visão geral primeiro', async () => {
     signIn('OWNER');
     twoLocations();
     renderApp(`/l/${LOCATION_A}/midia`);
@@ -53,6 +58,7 @@ describe('AppLayout: menu por papel', () => {
         'Mídia',
         'Contas',
         'Configurações',
+        'Visão geral',
         'Sub-contas',
         'Usuários',
         'Auditoria',
@@ -61,7 +67,7 @@ describe('AppLayout: menu por papel', () => {
   });
 
   it.each<LocationRole>(['MANAGER', 'EDITOR', 'VIEWER'])(
-    '[FND-11.5] MEMBER %s não vê a área da agência',
+    '[FND-11.5][REL-01.1] MEMBER %s vê da agência só a Visão geral',
     async (role) => {
       signIn('MEMBER');
       twoLocations(role);
@@ -69,9 +75,15 @@ describe('AppLayout: menu por papel', () => {
       const nav = await menu();
 
       await waitFor(() =>
-        expect(linkNames(nav)).toEqual(['Calendário', 'Estatísticas', 'Mídia', 'Contas', 'Configurações']),
+        expect(linkNames(nav)).toEqual([
+          'Calendário',
+          'Estatísticas',
+          'Mídia',
+          'Contas',
+          'Configurações',
+          'Visão geral',
+        ]),
       );
-      expect(nav.queryByRole('heading', { name: 'Agência' })).not.toBeInTheDocument();
     },
   );
 
@@ -203,8 +215,8 @@ describe('AppLayout: gaveta no celular', () => {
 });
 
 describe('início (/)', () => {
-  it('[FND-11.3] volta para a última sub-conta usada', async () => {
-    signIn('OWNER');
+  it('[FND-11.3] MEMBER volta para a última sub-conta usada', async () => {
+    signIn('MEMBER');
     twoLocations();
     localStorage.setItem('crmsociais:last-location', LOCATION_B);
 
@@ -213,14 +225,18 @@ describe('início (/)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/l/${LOCATION_B}/midia`));
   });
 
-  it('[FND-11.3] sem última, OWNER vai para a lista de sub-contas', async () => {
-    signIn('OWNER');
-    twoLocations();
+  it.each(['OWNER', 'ADMIN'] as const)(
+    '[REL-01.1] %s abre a Visão geral da agência, mesmo com uma sub-conta usada antes',
+    async (role) => {
+      signIn(role);
+      twoLocations();
+      localStorage.setItem('crmsociais:last-location', LOCATION_B);
 
-    const { router } = renderApp('/');
+      const { router } = renderApp('/');
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/agencia/sub-contas'));
-  });
+      await waitFor(() => expect(router.state.location.pathname).toBe('/agencia/visao-geral'));
+    },
+  );
 
   it('[FND-11.3] sem última, MEMBER vai para a primeira sub-conta liberada', async () => {
     signIn('MEMBER');

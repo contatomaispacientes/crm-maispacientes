@@ -86,7 +86,7 @@ function KpiCard({ kpi, value, extra }: { kpi: Kpi; value: KpiValue; extra: Reac
 }
 
 /** Verde para cima, vermelho para baixo, "—" sem base (MET-04.3). A seta repete o sinal. */
-function Delta({ value }: { value: number | null }) {
+export function Delta({ value }: { value: number | null }) {
   const arrow = value === null || value === 0 ? '' : value > 0 ? '↑ ' : '↓ ';
   return (
     <span
