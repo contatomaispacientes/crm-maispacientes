@@ -71,6 +71,7 @@ const video: PostSummary = {
 };
 
 const calendarItem: CalendarItem = {
+  seriesId: null,
   id: scheduled.id,
   status: 'SCHEDULED',
   at: scheduled.scheduledAt!,

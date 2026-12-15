@@ -490,6 +490,7 @@ describe('editar e encerrar uma série', () => {
 
 describe('ícone de post recorrente', () => {
   const calendarItem = (over: Partial<CalendarItem> = {}): CalendarItem => ({
+    seriesId: null,
     id: POST_ID,
     status: 'SCHEDULED',
     at: '2026-12-22T12:00:00.000Z',
