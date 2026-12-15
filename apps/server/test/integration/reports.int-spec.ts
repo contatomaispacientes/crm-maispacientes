@@ -148,21 +148,36 @@ const spInstant = (month: string, day: number, hour: number, minute = 0) =>
 
 const sent: MailMessage[] = [];
 let mailFailure: Error | null = null;
+/** Falha só para este destino (envio parcial). */
+let failFor: string | null = null;
 
 const jobsFor = async (locationIds: string[]) =>
   (await queue.getJobs(['waiting', 'delayed', 'completed', 'failed', 'active', 'prioritized'])).filter((j) =>
     locationIds.includes(j.data.locationId),
   );
 
-/** Roda o job como o worker faria, com a tentativa dada (o BullMQ real fica parado neste teste). */
-const runJob = (data: MonthlyReportJob, attemptsMade = 0) =>
-  worker.get(ReportsProcessor).process({
+/** Job em memória com o `updateData` do BullMQ: o progresso gravado vale nas tentativas seguintes. */
+function fakeJob(data: MonthlyReportJob) {
+  const job = {
     id: randomUUID(),
     name: MONTHLY_REPORT_JOB,
     data,
-    attemptsMade,
+    attemptsMade: 0,
     opts: { ...REPORT_JOB_OPTIONS },
-  } as unknown as Job<MonthlyReportJob>);
+    updateData: (next: MonthlyReportJob) => {
+      job.data = next;
+      return Promise.resolve();
+    },
+  };
+  return job;
+}
+
+/** Roda o job como o worker faria, com a tentativa dada (o BullMQ real fica parado neste teste). */
+const runFake = (job: ReturnType<typeof fakeJob>, attemptsMade = 0) => {
+  job.attemptsMade = attemptsMade;
+  return worker.get(ReportsProcessor).process(job as unknown as Job<MonthlyReportJob>);
+};
+const runJob = (data: MonthlyReportJob, attemptsMade = 0) => runFake(fakeJob(data), attemptsMade);
 
 async function enable(locationId: string, recipients: string[]) {
   await db.reportSettings.upsert({
@@ -192,6 +207,7 @@ beforeAll(async () => {
   queue = scheduler.get<Queue<MonthlyReportJob>>(getQueueToken(REPORTS_QUEUE));
   vi.spyOn(worker.get(MailAdapter), 'send').mockImplementation(async (message) => {
     if (mailFailure) throw mailFailure;
+    if (failFor === message.to) throw new Error('SMTP recusou');
     sent.push(message);
   });
 });
@@ -203,6 +219,7 @@ beforeEach(async () => {
   await queue.obliterate({ force: true });
   sent.length = 0;
   mailFailure = null;
+  failFor = null;
   ids = await seedTenants(db);
   userId = (await db.locationUser.findFirstOrThrow({ where: { locationId: ids.locationA1 } })).userId;
   userB = (await db.locationUser.findFirstOrThrow({ where: { locationId: ids.locationB1 } })).userId;
@@ -507,6 +524,65 @@ describe('envio automático', () => {
     mailFailure = null;
     await sweep(spInstant(thisMonth(), 2, 9));
     expect(await jobsFor([ids.locationA1])).toHaveLength(0);
+  });
+
+  it('[REL-04.3] nova tentativa pula os destinos que já receberam; o job guarda só posições', async () => {
+    await enable(ids.locationA1, ['um@clinica.example', 'dois@clinica.example', 'tres@clinica.example']);
+    failFor = 'dois@clinica.example';
+    const job = fakeJob({
+      agencyId: ids.agencyA,
+      locationId: ids.locationA1,
+      month: lastMonth(),
+      kind: 'AUTO',
+    });
+
+    await expect(runFake(job, 0)).rejects.toThrow('SMTP recusou');
+    expect(sent.map((m) => m.to)).toEqual(['um@clinica.example']);
+    expect(job.data.sent).toEqual({ digest: expect.stringMatching(/^[0-9a-f]{16}$/), indexes: [0] });
+    expect(JSON.stringify(job.data)).not.toContain('@');
+
+    failFor = null;
+    expect(await runFake(job, 1)).toBe('SENT');
+    expect(sent.map((m) => m.to)).toEqual([
+      'um@clinica.example',
+      'dois@clinica.example',
+      'tres@clinica.example',
+    ]);
+    expect(job.data.sent!.indexes).toEqual([0, 1, 2]);
+    const row = await db.reportDelivery.findFirstOrThrow({ where: { locationId: ids.locationA1 } });
+    expect(row).toMatchObject({ status: 'SENT', attempts: 1, recipientsCount: 3 });
+  });
+
+  it('[REL-04.3] lista de destinos mudada entre as tentativas: envia a todos da lista nova', async () => {
+    await enable(ids.locationA1, ['um@clinica.example', 'dois@clinica.example']);
+    failFor = 'dois@clinica.example';
+    const job = fakeJob({
+      agencyId: ids.agencyA,
+      locationId: ids.locationA1,
+      month: lastMonth(),
+      kind: 'AUTO',
+    });
+    await expect(runFake(job, 0)).rejects.toThrow('SMTP recusou');
+
+    failFor = null;
+    await enable(ids.locationA1, ['novo@clinica.example', 'dois@clinica.example']);
+    sent.length = 0;
+    expect(await runFake(job, 1)).toBe('SENT');
+    expect(sent.map((m) => m.to)).toEqual(['novo@clinica.example', 'dois@clinica.example']);
+  });
+
+  it('[REL-04.2] envio ligado no meio do mês não manda o mês anterior; atraso até o dia 3 ainda manda', async () => {
+    const month = thisMonth();
+    await enable(ids.locationA1, ['cliente@clinica.example']);
+    await sweep(spInstant(month, 15, 10));
+    await sweep(spInstant(month, 4, 0, 5));
+    expect(await jobsFor([ids.locationA1])).toHaveLength(0);
+
+    await sweep(spInstant(month, 3, 23, 30));
+    const jobs = await jobsFor([ids.locationA1]);
+    expect(jobs.map((j) => j.data)).toEqual([
+      { agencyId: ids.agencyA, locationId: ids.locationA1, month: addMonths(month, -1), kind: 'AUTO' },
+    ]);
   });
 
   it('[REL-04.2] desligado depois de enfileirar: o worker não envia', async () => {

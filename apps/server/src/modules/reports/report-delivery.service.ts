@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { MailAdapter } from '../../integrations/mail/mail.adapter';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { monthlyReportEmail } from './report-email';
 import { monthValue } from './report-month';
-import { REPORT_RETRY_DELAYS_MS, type MonthlyReportJob } from './reports-queue';
+import { REPORT_RETRY_DELAYS_MS, type MonthlyReportJob, type ReportSentProgress } from './reports-queue';
 import { ReportsService } from './reports.service';
 
 export type DeliveryOutcome = 'SENT' | 'ALREADY_DONE' | 'SKIPPED' | 'FAILED';
@@ -13,7 +14,13 @@ export type DeliveryOutcome = 'SENT' | 'ALREADY_DONE' | 'SKIPPED' | 'FAILED';
 export interface DeliveryAttempt {
   number: number;
   last: boolean;
+  /** Grava no job os destinos já enviados (REL-04.3); sem ele, nada é lembrado entre tentativas. */
+  recordSent?: (sent: ReportSentProgress) => Promise<void>;
 }
+
+/** Resumo da lista de destinos (ordem incluída): o progresso só vale para a mesma lista. */
+export const recipientsDigest = (recipients: readonly string[]) =>
+  createHash('sha256').update(recipients.join('\n')).digest('hex').slice(0, 16);
 
 /** Gerar o PDF e mandar os e-mails cabe aqui com folga (REL-03.4: até 10 s para o PDF). */
 const LOCK_TX = { maxWait: 10_000, timeout: 120_000 } as const;
@@ -73,9 +80,13 @@ export class ReportDeliveryService {
         return 'FAILED';
       }
 
+      // REL-04.3: a nova tentativa pula quem já recebeu, se a lista não mudou desde então.
+      const digest = recipientsDigest(recipients);
+      const done = new Set(job.sent?.digest === digest ? job.sent.indexes : []);
       try {
         const report = await this.reports.build(locationId, month, now);
-        for (const to of recipients) {
+        for (const [index, to] of recipients.entries()) {
+          if (done.has(index)) continue;
           await this.mail
             .send(monthlyReportEmail(to, report.data, report.pdf, report.fileName))
             .catch((error: unknown) => {
@@ -83,6 +94,8 @@ export class ReportDeliveryService {
               this.logger.warn({ msg: 'report_mail_failed', deliveryId, locationId, domain: domainOf(to) });
               throw error;
             });
+          done.add(index);
+          await attempt.recordSent?.({ digest, indexes: [...done].sort((a, b) => a - b) });
         }
       } catch (error) {
         failure = error;
