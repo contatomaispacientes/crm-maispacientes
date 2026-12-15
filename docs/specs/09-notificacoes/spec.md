@@ -179,7 +179,7 @@ Sem linha = tudo ligado. Roles: `crm_app` com DML nas duas; `crm_system` sem ace
 - [ ] 4. **Ganchos dos eventos e digest**
   - Ganchos de 3.4 (aprovação, retenção, falha, avisos de conta, convite, relatório), digest do cliente, e-mails existentes respeitando preferências; testes por evento. Contra o contrato de `notify` (até a tarefa 3 chegar ao main, um stub com a mesma assinatura em `modules/notifications/notifications.service.ts`, trocado no merge).
   - _Requisitos: NOT-02.1–02.5, NOT-03.1, NOT-03.2, NOT-04.2, NOT-04.3_
-- [ ] 5. **Web**
+- [x] 5. **Web**
   - Sino, página, preferências em "Minha conta"; testes com `fetch-mock`.
   - _Requisitos: NOT-01.1–01.6, NOT-04.1_
 
@@ -205,3 +205,4 @@ Sem linha = tudo ligado. Roles: `crm_app` com DML nas duas; `crm_system` sem ace
 | 15/12/2026 | Aprovada pelo dono, com as seis decisões da seção 5. |
 | 15/12/2026 | Tarefa 1: `data` de cada tipo fixado em `NotificationDataByKind` (ids, `actorName`/`clientName`/`accountName`, `excerpt`, `days`, `count`, `month` `AAAA-MM`) com schema zod por tipo (`NotificationDataSchemas`, `parseNotificationData`: strict, uuid, sem texto com cara de e-mail); acréscimos ao catálogo: `notificationTitle`, `notificationDetail` (o trecho dos pedidos de ajuste) e `notificationExcerpt` (corta em 140). `NotificationDto` é tipo TS (união por `kind`), como as outras respostas; `unread` na query é `'true'`/`'false'`; cursor opaco `[A-Za-z0-9_-]{1,200}`. Mensagem web de `NOTIFICATION_NOT_FOUND` em `lib/agency-errors.ts`. |
 | 15/12/2026 | Tarefa 2 (migration `20261219000000_notificacoes`): além da seção 3.3, `email_disabled` não nulo no CHECK (o Prisma não marca listas como NOT NULL), função imutável `notification_groups_distinct`, `crm_system` com o privilégio padrão revogado nas duas tabelas (ele já lia `agencies.id`, nada novo para a limpeza); sem FK de `agency_id` para `agencies` (a FK composta com `locations` já amarra a agência da notificação; nas preferências vale o `WITH CHECK` do RLS). |
+| 15/12/2026 | Tarefa 5 (web): no desktop o sino fica numa barra fina no topo da coluna do conteúdo (o menu da conta está no pé do trilho, longe do topo); no celular, na barra superior; um só sino por vez. Preferências salvam a cada interruptor (otimista, desfaz no erro), sem botão "Salvar". O filtro "Só não lidas" fica na URL (`?nao-lidas=1`). O item mostra o trecho do pedido de ajuste (`notificationDetail`) e a lista anda com as setas além do Tab. |

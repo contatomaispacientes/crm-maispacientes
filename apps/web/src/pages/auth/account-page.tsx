@@ -6,6 +6,7 @@ import type { MeResponse } from '@crmsociais/shared';
 import { TotpCodeForm } from '@/components/auth/totp-code-form';
 import { TOTP_SETUP_PATH } from '@/components/guards';
 import { PageHeader } from '@/components/page-header';
+import { EmailPreferences } from '@/features/notifications/email-preferences';
 import { QueryStates } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { logout } from '@/lib/auth';
@@ -29,6 +30,7 @@ export function AccountPage() {
             </>
           )}
         </QueryStates>
+        <EmailPreferences />
         <Button
           variant="outline"
           onClick={() => void logout().finally(() => navigate('/login', { replace: true }))}
