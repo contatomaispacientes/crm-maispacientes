@@ -437,6 +437,56 @@ Classe Tenant (`ENABLE` + `FORCE`, política por `app.location_id`).
 
 Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`location_id`, `enabled`) e `report_deliveries` (`location_id`, `month`, `kind`), nunca os e-mails nem a situação dos envios. `locations` já era legível pelo `crm_system` (privilégio padrão da fundação); a migration acrescenta o grant explícito de (`id`, `agency_id`, `timezone`, `status`), as colunas da varredura.
 
+## Tabelas da spec 08 (Aprovação) — spec aprovada
+
+Enums novos: `approval_mode` (`NONE`, `INTERNAL`, `CLIENT`, `INTERNAL_AND_CLIENT`) · `approval_status` (`NONE`, `PENDING_INTERNAL`, `PENDING_CLIENT`, `CHANGES_REQUESTED`, `APPROVED`) · `approval_action` (`SUBMIT`, `APPROVE`, `REQUEST_CHANGES`, `SEND_TO_CLIENT`, `CLIENT_APPROVE`, `CLIENT_REQUEST_CHANGES`, `AUTO_APPROVE`, `RESET`). `post_hold_reason` ganha `APPROVAL_PENDING` (trava no envio, ADR-026).
+
+### locations — coluna nova
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| approval_mode | `approval_mode` | Padrão `NONE` (APR-01.1) |
+
+### posts — colunas novas
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| approval_status | `approval_status` | Padrão `NONE`; do post inteiro (todas as redes) |
+| approved_version | int nulo | Versão do post na última aprovação; CHECK `>= 1` |
+
+Índice novo: (`location_id`, `approval_status`) parcial onde `approval_status <> 'NONE' AND deleted_at IS NULL`.
+
+Classe Tenant (`ENABLE` + `FORCE`, política por `app.location_id`), com FKs compostas com `location_id` (ADR-018).
+
+### post_approval_events — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | |
+| post_id, location_id | uuid | FK composta → posts (`id`, `location_id`), `ON DELETE CASCADE` |
+| action | `approval_action` | |
+| from_status, to_status | `approval_status` | |
+| post_version | int | CHECK `>= 1` |
+| user_id | uuid FK → users nulo | Nulo nas ações do cliente e do sistema; `ON DELETE SET NULL` |
+| link_id | uuid nulo | FK composta (`link_id`, `location_id`) → approval_links, `ON DELETE RESTRICT`; preenchido exatamente nas ações `CLIENT_*`, que não têm `user_id` (CHECK) |
+| comment | text nulo | ≤ 2.000 (CHECK); não vazio em `REQUEST_CHANGES` e `CLIENT_REQUEST_CHANGES` (CHECK) |
+| created_at | timestamptz | Índices (`post_id`, `created_at`), (`link_id`) |
+
+### approval_links — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | Único (`id`, `location_id`), alvo da FK de `post_approval_events.link_id` |
+| location_id | uuid FK → locations | |
+| token_hash | text único | SHA-256 do segredo (formato de token do ADR-017) |
+| token_hint | text | Últimos 4 caracteres (CHECK de tamanho 4) |
+| client_name | text nulo | 1 a 120 caracteres (CHECK) |
+| from_date, to_date | date | Dias locais; `to_date - from_date` entre 0 e 61 (CHECK) |
+| expires_at | timestamptz | Criação + 1 a 30 dias (conferido pelo service) |
+| revoked_at | timestamptz nulo | |
+| revoked_by | uuid FK → users nulo | `ON DELETE SET NULL` |
+| last_viewed_at | timestamptz nulo | |
+| created_by | uuid FK → users | |
+| created_at | timestamptz | Índice (`location_id`, `created_at desc`) |
+
+Roles: `crm_app` com DML nas duas tabelas e nas colunas novas; `crm_system` não lê nada novo (a trava fica no worker, com RLS): sem acesso às duas tabelas nem às colunas novas de `posts`; `locations` segue legível inteira pelo privilégio padrão da fundação.
+
 ## Changelog
 
 | Data | Mudança |
@@ -453,3 +503,4 @@ Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`loca
 | 14/12/2026 | Spec 06, tarefa 2 (migration `20261216000000_loop`): `post_series`, `post_imports`, enum `post_import_mode`, colunas de série e importação em `posts`, único parcial (`series_id`, `series_occurrence`), CHECKs (dias sem repetição por função imutável, minuto do dia, `until_on >= starts_on`, nome do arquivo, contagens); `template_post_id` com `ON DELETE CASCADE` e `import_id` com `ON DELETE RESTRICT` (a spec não fixava as ações); `crm_system` lê só ids e datas de `post_series`. |
 | 15/12/2026 | Spec 06, tarefa 4 (sem migration): regra de uso de `posts.series_occurrence` nas ocorrências apagadas. |
 | 15/12/2026 | Spec 07, tarefa 2 (migration `20261217000000_relatorios`): `report_settings`, `report_deliveries`, enums `report_delivery_status` e `report_delivery_kind`; `recipients` como `text[]` em minúsculas (CHECK) no lugar de `citext[]`, que o driver `pg` devolve como texto cru; CHECKs de destinos (0 a 5, ≥ 1 ligado, lista não nula), tentativas (0 a 3), `recipients_count >= 0`, mês pelo dia 1 e `requested_by` só em `MANUAL`; único parcial do envio `AUTO` por sub-conta e mês; `requested_by` com `ON DELETE SET NULL` (a spec não fixava a ação); `crm_system` lê só `report_settings` (`location_id`, `enabled`), `report_deliveries` (`location_id`, `month`, `kind`) e ganha o grant explícito de `locations` (`id`, `agency_id`, `timezone`, `status`). |
+| 15/12/2026 | Spec 08, tarefa 2 (migration `20261218000000_aprovacao`): `post_approval_events`, `approval_links`, enums `approval_mode`, `approval_status` e `approval_action`, `post_hold_reason` + `APPROVAL_PENDING`, `locations.approval_mode`, `posts.approval_status`/`approved_version` e índice parcial; além da seção 3.3: CHECK de link só (e sempre) nas ações do cliente e sem usuário nelas, `post_version >= 1`, `approved_version >= 1`, `token_hint` de 4 caracteres, nome do cliente não vazio; índice em `post_approval_events.link_id`; ações das FKs que a spec não fixava (`link_id` `RESTRICT`, `user_id` e `revoked_by` `SET NULL`); `crm_system` sem nada novo. |

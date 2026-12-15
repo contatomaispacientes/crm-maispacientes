@@ -35,13 +35,15 @@ model Agency {
 /// Sub-conta = um cliente. Classe Agência (RLS por agency_id).
 /// Nome único entre as ativas da agência: índice parcial na migration (Prisma não expressa).
 model Location {
-  id        String         @id @default(uuid()) @db.Uuid
-  agencyId  String         @map("agency_id") @db.Uuid
-  name      String
-  timezone  String         @default("America/Sao_Paulo")
-  status    LocationStatus @default(ACTIVE)
-  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  id           String         @id @default(uuid()) @db.Uuid
+  agencyId     String         @map("agency_id") @db.Uuid
+  name         String
+  timezone     String         @default("America/Sao_Paulo")
+  status       LocationStatus @default(ACTIVE)
+  /// Modo de aprovação da sub-conta (spec 08, APR-01.1).
+  approvalMode ApprovalMode   @default(NONE) @map("approval_mode")
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
   agency  Agency         @relation(fields: [agencyId], references: [id])
   members LocationUser[]
@@ -66,6 +68,9 @@ model Location {
 
   reportSettings   ReportSettings?
   reportDeliveries ReportDelivery[]
+
+  approvalEvents PostApprovalEvent[]
+  approvalLinks  ApprovalLink[]
 
   // Alvo da FK composta de location_users: garante que o vínculo é da mesma agência.
   @@unique([id, agencyId])
@@ -124,6 +129,10 @@ model User {
 
   reportSettingsUpdated ReportSettings[]
   reportsRequested      ReportDelivery[]
+
+  approvalEvents       PostApprovalEvent[]
+  approvalLinksCreated ApprovalLink[]      @relation("ApprovalLinkCreatedBy")
+  approvalLinksRevoked ApprovalLink[]      @relation("ApprovalLinkRevokedBy")
 
   @@index([agencyId])
   @@map("users")
@@ -502,6 +511,7 @@ enum PostHoldReason {
   ACCOUNT_NEEDS_REAUTH
   ACCOUNT_DISCONNECTED
   OVERDUE
+  APPROVAL_PENDING
 
   @@map("post_hold_reason")
 }
@@ -518,41 +528,45 @@ enum PostCommentStatus {
 
 /// Classe Tenant. Apagar é lógico (deleted_at).
 model Post {
-  id               String     @id @default(uuid()) @db.Uuid
-  locationId       String     @map("location_id") @db.Uuid
+  id               String         @id @default(uuid()) @db.Uuid
+  locationId       String         @map("location_id") @db.Uuid
   caption          String
-  version          Int        @default(1)
-  status           PostStatus @default(DRAFT)
-  scheduledAt      DateTime?  @map("scheduled_at") @db.Timestamptz
+  version          Int            @default(1)
+  status           PostStatus     @default(DRAFT)
+  scheduledAt      DateTime?      @map("scheduled_at") @db.Timestamptz
   /// Primeiro comentário-base (Instagram e Facebook, spec 03).
-  firstComment     String?    @map("first_comment")
+  firstComment     String?        @map("first_comment")
   /// Dia e hora pretendidos do rascunho; o calendário usa coalesce(scheduled_at, planned_at).
-  plannedAt        DateTime?  @map("planned_at") @db.Timestamptz
+  plannedAt        DateTime?      @map("planned_at") @db.Timestamptz
   /// Legenda e ajustes normalizados (normalizeSearch), gravados pelo service; índice trigram.
-  searchText       String     @default("") @map("search_text")
+  searchText       String         @default("") @map("search_text")
   /// Série de repetição (spec 06); o instante previsto da ocorrência fica em series_occurrence.
-  seriesId         String?    @map("series_id") @db.Uuid
-  seriesOccurrence DateTime?  @map("series_occurrence") @db.Timestamptz
+  seriesId         String?        @map("series_id") @db.Uuid
+  seriesOccurrence DateTime?      @map("series_occurrence") @db.Timestamptz
   /// Post-modelo oculto da série: fora de listas, calendário, busca e métricas; destinos sempre DRAFT.
-  isSeriesTemplate Boolean    @default(false) @map("is_series_template")
+  isSeriesTemplate Boolean        @default(false) @map("is_series_template")
   /// Importação CSV de origem (spec 06).
-  importId         String?    @map("import_id") @db.Uuid
-  createdBy        String     @map("created_by") @db.Uuid
-  updatedBy        String?    @map("updated_by") @db.Uuid
-  deletedAt        DateTime?  @map("deleted_at") @db.Timestamptz
-  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  importId         String?        @map("import_id") @db.Uuid
+  /// Status de aprovação do post inteiro (spec 08) e versão na última aprovação.
+  approvalStatus   ApprovalStatus @default(NONE) @map("approval_status")
+  approvedVersion  Int?           @map("approved_version")
+  createdBy        String         @map("created_by") @db.Uuid
+  updatedBy        String?        @map("updated_by") @db.Uuid
+  deletedAt        DateTime?      @map("deleted_at") @db.Timestamptz
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
-  location   Location     @relation(fields: [locationId], references: [id])
-  creator    User         @relation("PostCreatedBy", fields: [createdBy], references: [id])
-  updater    User?        @relation("PostUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
-  media      PostMedia[]
-  targets    PostTarget[]
+  location       Location            @relation(fields: [locationId], references: [id])
+  creator        User                @relation("PostCreatedBy", fields: [createdBy], references: [id])
+  updater        User?               @relation("PostUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+  media          PostMedia[]
+  targets        PostTarget[]
   // No banco é ON DELETE SET NULL (series_id): só a coluna da série é anulada, e o Prisma não
   // expressa a lista de colunas. Não deixe um `migrate diff` trocar a ação desta FK.
-  series     PostSeries?  @relation("SeriesOccurrences", fields: [seriesId, locationId], references: [id, locationId], onDelete: NoAction)
-  templateOf PostSeries?  @relation("SeriesTemplate")
-  import     PostImport?  @relation(fields: [importId, locationId], references: [id, locationId], onDelete: Restrict)
+  series         PostSeries?         @relation("SeriesOccurrences", fields: [seriesId, locationId], references: [id, locationId], onDelete: NoAction)
+  templateOf     PostSeries?         @relation("SeriesTemplate")
+  import         PostImport?         @relation(fields: [importId, locationId], references: [id, locationId], onDelete: Restrict)
+  approvalEvents PostApprovalEvent[]
 
   @@unique([id, locationId])
   @@index([locationId, status])
@@ -869,4 +883,92 @@ model ReportDelivery {
 
   @@index([locationId, createdAt(sort: Desc)])
   @@map("report_deliveries")
+}
+
+// ─────────────────────────── Aprovação (spec 08) ───────────────────────────
+
+enum ApprovalMode {
+  NONE
+  INTERNAL
+  CLIENT
+  INTERNAL_AND_CLIENT
+
+  @@map("approval_mode")
+}
+
+enum ApprovalStatus {
+  NONE
+  PENDING_INTERNAL
+  PENDING_CLIENT
+  CHANGES_REQUESTED
+  APPROVED
+
+  @@map("approval_status")
+}
+
+enum ApprovalAction {
+  SUBMIT
+  APPROVE
+  REQUEST_CHANGES
+  SEND_TO_CLIENT
+  CLIENT_APPROVE
+  CLIENT_REQUEST_CHANGES
+  AUTO_APPROVE
+  RESET
+
+  @@map("approval_action")
+}
+
+/// Histórico de aprovação do post (APR-02.4, APR-06.4). Classe Tenant.
+model PostApprovalEvent {
+  id          String         @id @default(uuid()) @db.Uuid
+  postId      String         @map("post_id") @db.Uuid
+  locationId  String         @map("location_id") @db.Uuid
+  action      ApprovalAction
+  fromStatus  ApprovalStatus @map("from_status")
+  toStatus    ApprovalStatus @map("to_status")
+  postVersion Int            @map("post_version")
+  /// Nulo nas ações do cliente e do sistema.
+  userId      String?        @map("user_id") @db.Uuid
+  /// Link de origem, nas ações do cliente.
+  linkId      String?        @map("link_id") @db.Uuid
+  comment     String?
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  location Location      @relation(fields: [locationId], references: [id])
+  post     Post          @relation(fields: [postId, locationId], references: [id, locationId], onDelete: Cascade)
+  user     User?         @relation(fields: [userId], references: [id])
+  link     ApprovalLink? @relation(fields: [linkId, locationId], references: [id, locationId], onDelete: Restrict)
+
+  @@index([postId, createdAt])
+  @@index([linkId])
+  @@map("post_approval_events")
+}
+
+/// Link público de aprovação do cliente (APR-03). Classe Tenant.
+model ApprovalLink {
+  id           String    @id @default(uuid()) @db.Uuid
+  locationId   String    @map("location_id") @db.Uuid
+  /// SHA-256 do segredo (formato de token do ADR-017).
+  tokenHash    String    @unique @map("token_hash")
+  /// Últimos 4 caracteres do token, para a lista.
+  tokenHint    String    @map("token_hint")
+  clientName   String?   @map("client_name")
+  fromDate     DateTime  @map("from_date") @db.Date
+  toDate       DateTime  @map("to_date") @db.Date
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz
+  revokedBy    String?   @map("revoked_by") @db.Uuid
+  lastViewedAt DateTime? @map("last_viewed_at") @db.Timestamptz
+  createdBy    String    @map("created_by") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  location Location            @relation(fields: [locationId], references: [id])
+  creator  User                @relation("ApprovalLinkCreatedBy", fields: [createdBy], references: [id])
+  revoker  User?               @relation("ApprovalLinkRevokedBy", fields: [revokedBy], references: [id])
+  events   PostApprovalEvent[]
+
+  @@unique([id, locationId])
+  @@index([locationId, createdAt(sort: Desc)])
+  @@map("approval_links")
 }

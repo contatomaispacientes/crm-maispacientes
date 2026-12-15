@@ -178,10 +178,10 @@ Roles: `crm_app` com DML nas tabelas e colunas novas; `crm_system` não lê nada
 
 ### Onda 1
 
-- [ ] 1. **Contratos no shared + ADR-026**
+- [x] 1. **Contratos no shared + ADR-026**
   - `approval.ts` (`approvalTransition`, rótulos pt-BR) com testes, schemas (`ApprovalActionBody`, `ApprovalModeBody`, `ApprovalLinkCreateBody`, respostas, `ApprovalPostView`, `ApprovalInspectBody`, `ApprovalDecisionBody`), `approvalStatus`/`approvalMode` em `PostSummary`/`PostDetail`/`CalendarItem`, filtro `approval`, `APPROVAL_PENDING` nos motivos de retenção (rótulo), limite `approval_public`, erros e mensagens, ações de auditoria com rótulos no web. ADR-026 (aprovação como trava no envio, não no agendamento).
   - _Requisitos: APR-01.1, APR-02.1–02.3, APR-03.7, APR-04.1, APR-06.3_
-- [ ] 2. **Schema com RLS**
+- [x] 2. **Schema com RLS**
   - Migration `<timestamp>_aprovacao` (enums, colunas em `locations` e `posts`, valor novo em `post_hold_reason`, `post_approval_events`, `approval_links`, CHECKs, índices, `ENABLE`/`FORCE`, políticas, grants); `data-model.md`; `post-view`/`calendar` devolvendo `approvalStatus` (lido de verdade).
   - _Requisitos: APR-01.1, APR-06.2, APR-06.4_
 
@@ -222,3 +222,5 @@ Roles: `crm_app` com DML nas tabelas e colunas novas; `crm_system` não lê nada
 | --- | --- |
 | 15/12/2026 | Versão inicial em modo entrega (aprovação interna e link do cliente). `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
 | 15/12/2026 | Aprovada pelo dono, com as sete decisões da seção 5. |
+| 15/12/2026 | Tarefa 1: `packages/shared/src/approval.ts` (`approvalTransition`, `allowedApprovalActions`, `approvalActorFor`, rótulos) e `schemas/approvals.ts`. Desvios: `POST_CHANGED` não foi criado — reusa `POST_VERSION_CONFLICT` (409) do motor, como a seção 3.7 prevê (`postChanged` em `approvals.errors.ts` é alias de `postVersionConflict`); as linhas de 3.2 sem modo (`REQUEST_CHANGES`, `CLIENT_APPROVE`, `CLIENT_REQUEST_CHANGES`) valem em qualquer modo diferente de `NONE`, para um post que ficou numa etapa depois de o modo mudar (APR-01.3) poder ser decidido; ator sem direito à ação também responde `APPROVAL_INVALID_TRANSITION` (a api já recusa antes com 403); `RESET` recebe o papel de quem editou (`EDITOR`/`MANAGER`); comentário obrigatório conferido no zod (400 `VALIDATION_ERROR`) e, no server, por `APPROVAL_COMMENT_REQUIRED`. O filtro `approval` entra só no contrato; aplicá-lo na lista e no calendário é da tarefa 3. |
+| 15/12/2026 | Tarefa 2: migration `20261218000000_aprovacao`; `post-view` e `calendar` devolvem `approvalStatus` (e `approvalMode` no detalhe) lidos do banco. CHECKs além de 3.3 registrados no `data-model.md`. Os campos `approvalStatus`/`approvalMode` do shared e o motivo `APPROVAL_PENDING` dependem do enum do Prisma: o server só compila com as duas tarefas juntas. |
