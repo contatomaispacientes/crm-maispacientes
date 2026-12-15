@@ -33,7 +33,7 @@ Os cenários Gherkin de `docs/reference/spec-gestao-marketing-crm.md` (seções 
 | 02 | [Motor de agendamento](02-motor-de-agendamento/) | AGE | Implementado | Aprovado | Aprovado · 18/18 | M3 |
 | 03 | [Composer e calendário](03-composer-e-calendario/) | CMP | Aprovado | Aprovado | Aprovado · 18/19 | M4 |
 | 04+05 | [Métricas e dashboard](04-metricas-e-dashboard/) (spec enxuta, modo entrega) | MET | Aprovado (spec.md única) | Aprovado | Aprovado · 8/9 | M5 + M6 |
-| 06 | [Loop inteligente](06-loop-inteligente/) (spec enxuta, modo entrega: melhor horário, recorrência, CSV) | LOP | Em revisão (spec.md única) | Em revisão | Em revisão · 0/8 | M7 |
+| 06 | [Loop inteligente](06-loop-inteligente/) (spec enxuta, modo entrega: melhor horário, recorrência, CSV) | LOP | Aprovado (spec.md única) | Aprovado | Aprovado · 0/8 | M7 |
 | 07 | Relatórios e visão da agência | REL | — | — | — | M8 |
 | 08 | Aprovação e notificações | APR | — | — | — | M9 |
 

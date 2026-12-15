@@ -1,6 +1,6 @@
 # 06 — Loop inteligente (modo entrega) · Spec
 
-> Status: **Em revisão** (14/12/2026, modo entrega) · Prefixo: `LOP` · Depende de: 02 (Motor), 03 (Composer e calendário), 04 (Métricas) · Marco: M7 (primeira entrega)
+> Status: **Aprovado** (14/12/2026, modo entrega) · Prefixo: `LOP` · Depende de: 02 (Motor), 03 (Composer e calendário), 04 (Métricas) · Marco: M7 (primeira entrega)
 > Modo entrega: um documento só (requisitos + design + tarefas), aprovado uma vez. O escopo foi escolhido pelo dono em 14/12/2026: melhor horário, recorrência e importação CSV. A fila evergreen fica para uma spec própria.
 
 ## 1. Contexto e escopo
@@ -221,3 +221,4 @@ Roles: `crm_app` com DML nas duas tabelas novas; `crm_system` lê só `post_seri
 | Data | Mudança |
 | --- | --- |
 | 14/12/2026 | Versão inicial em modo entrega (melhor horário, recorrência semanal, importação CSV). `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
+| 14/12/2026 | Aprovada pelo dono, com as sete decisões da seção 5. |
