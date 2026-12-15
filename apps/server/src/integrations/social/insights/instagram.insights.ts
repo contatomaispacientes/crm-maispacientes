@@ -37,6 +37,7 @@ const logger = new Logger('InstagramInsights');
 
 export class InstagramInsights implements SocialInsights {
   readonly platform = 'INSTAGRAM' as const;
+  readonly dailyWindowDays = 2;
   private readonly graph: MetaGraph;
 
   constructor(config: MetaAppConfig) {

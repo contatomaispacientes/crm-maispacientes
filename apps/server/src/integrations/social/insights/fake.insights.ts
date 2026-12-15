@@ -33,6 +33,13 @@ export interface FakeAccountCall {
   until: Date;
 }
 
+const FAKE_DAILY_WINDOW_DAYS: Record<InsightsPlatform, number> = {
+  INSTAGRAM: 2,
+  FACEBOOK: 2,
+  TIKTOK: 0,
+  YOUTUBE: 3,
+};
+
 const DEFAULT_POST: MetricValues = { views: 100, reach: 80, likes: 10, comments: 2, shares: 1, saves: 3 };
 
 /**
@@ -53,7 +60,12 @@ export class FakeInsights implements SocialInsights {
   private postScript: FakeInsightsOutcome[] = [];
   private accountScript: FakeInsightsOutcome[] = [];
 
-  constructor(readonly platform: InsightsPlatform) {}
+  /** A mesma janela do adapter real da rede (Meta 2, YouTube 3, TikTok 0). */
+  readonly dailyWindowDays: number;
+
+  constructor(readonly platform: InsightsPlatform) {
+    this.dailyWindowDays = FAKE_DAILY_WINDOW_DAYS[platform];
+  }
 
   /** Próximos resultados de `postMetrics`, em ordem. */
   willPost(...outcomes: FakeInsightsOutcome[]): this {

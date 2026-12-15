@@ -11,3 +11,14 @@ conferência em sandbox (`docs/testes/publicacao-sandbox.md`, tarefa 15) troca o
 A abertura da sessão responde `200` sem corpo e com o cabeçalho `Location`; as partes do meio e a
 consulta de sessão incompleta respondem `308` com `Range: bytes=0-N` (sem `Range` quando nada
 chegou); sessão vencida responde `404`.
+
+# Respostas da YouTube Data API v3 e da YouTube Analytics API v2 (métricas, spec 10)
+
+Também montadas a partir da documentação do Google (`videos.list`, `channels.list`,
+`reports.query`), com ids fictícios; a conferência em sandbox é a tarefa 7 da spec 10.
+
+- `insights-video.json`: `videos?part=statistics` com os três contadores, com curtidas e
+  comentários ocultos (campos ausentes) e com o vídeo sumido (`items` vazio).
+- `insights-channel.json`: `channels?part=statistics` (inscritos visíveis e ocultos) e o relatório
+  diário `reports?metrics=views&dimensions=day` (completo e com dias ainda não processados).
+- `insights-errors.json`: um corpo de erro por `error.errors[].reason` das chamadas de métricas.

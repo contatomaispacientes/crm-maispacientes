@@ -1,0 +1,39 @@
+{
+  "full": {
+    "kind": "youtube#videoListResponse",
+    "etag": "etag-exemplo",
+    "items": [
+      {
+        "kind": "youtube#video",
+        "etag": "etag-video",
+        "id": "dQw4w9WgXcQ",
+        "statistics": {
+          "viewCount": "15230",
+          "likeCount": "842",
+          "favoriteCount": "0",
+          "commentCount": "57"
+        }
+      }
+    ],
+    "pageInfo": { "totalResults": 1, "resultsPerPage": 1 }
+  },
+  "hiddenCounts": {
+    "kind": "youtube#videoListResponse",
+    "etag": "etag-exemplo",
+    "items": [
+      {
+        "kind": "youtube#video",
+        "etag": "etag-video",
+        "id": "dQw4w9WgXcQ",
+        "statistics": { "viewCount": "980", "favoriteCount": "0" }
+      }
+    ],
+    "pageInfo": { "totalResults": 1, "resultsPerPage": 1 }
+  },
+  "gone": {
+    "kind": "youtube#videoListResponse",
+    "etag": "etag-exemplo",
+    "items": [],
+    "pageInfo": { "totalResults": 0, "resultsPerPage": 0 }
+  }
+}
