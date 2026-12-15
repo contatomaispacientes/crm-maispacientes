@@ -13,6 +13,7 @@ import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service
 import { AuditService } from '../audit/audit.service';
 import { PostDispatcher } from '../posts/post-dispatcher';
 import { forbidden, postNotFound } from '../posts/posts.errors';
+import { ApprovalNotifier } from './approval-notifier';
 import {
   type ApprovalActorRef,
   applyApprovalStep,
@@ -74,6 +75,7 @@ export class ApprovalService {
     private readonly prisma: AppPrismaService,
     private readonly audit: AuditService,
     private readonly dispatcher: PostDispatcher,
+    private readonly notifier: ApprovalNotifier,
   ) {}
 
   /** APR-02.1–02.3, APR-03.5, APR-03.6, APR-05.2, APR-06.1, APR-06.4. */
@@ -88,7 +90,7 @@ export class ApprovalService {
     if (approvalCommentRequired(action) && !input.comment?.trim()) throw approvalCommentMissing();
 
     const now = new Date();
-    const { result, released } = await this.prisma.tenantTransaction(async (tx) => {
+    const { result, released, eventId } = await this.prisma.tenantTransaction(async (tx) => {
       const post = await lockForApproval(tx, locationId, postId);
       if (post.version !== input.version) throw postChanged();
       const mode = await approvalModeOf(tx, locationId);
@@ -104,9 +106,27 @@ export class ApprovalService {
         comment: input.comment,
       });
       if (!step.ok) throw approvalTransitionError(step.error);
-      return { result: { status: step.to, version: post.version }, released: step.released };
+      return {
+        result: { status: step.to, version: post.version },
+        released: step.released,
+        eventId: step.eventId,
+      };
     });
     await this.kickReleased(locationId, released, now);
+    // Spec 09: depois do commit; falhar aqui não desfaz a decisão (NOT-NF2).
+    const { agencyId } = tenantContext.get();
+    if (agencyId) {
+      await this.notifier.stepDone({
+        agencyId,
+        locationId,
+        postId,
+        eventId,
+        action,
+        to: result.status,
+        by: actor,
+        comment: input.comment,
+      });
+    }
     return result;
   }
 

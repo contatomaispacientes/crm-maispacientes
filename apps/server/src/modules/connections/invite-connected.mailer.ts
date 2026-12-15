@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
 import { PLATFORM_LABELS, type SocialPlatform } from '@crmsociais/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import { MailAdapter, type MailMessage } from '../../integrations/mail/mail.adapter';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { withPreferencesFooter } from '../notifications/preferences-footer';
 import { escapeHtml } from '../users/invite-email';
 import type { InviteAccountsConnectedJob } from '../users/mail-queue';
 import { RecipientsService } from '../users/recipients.service';
@@ -42,6 +45,7 @@ export class InviteConnectedMailer {
     private readonly recipients: RecipientsService,
     private readonly mail: MailAdapter,
     @Inject(ENV) private readonly env: Env,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async send(job: InviteAccountsConnectedJob): Promise<void> {
@@ -62,8 +66,25 @@ export class InviteConnectedMailer {
       accounts,
       link: accountsLink(this.env.APP_URL, locationId),
     };
-    for (const to of await this.recipients.inviteAccountsConnected(agencyId, locationId, invite.createdBy)) {
-      await this.mail.send(inviteConnectedEmail({ ...base, to: to.email, name: to.name }));
+    const recipients = await this.recipients.inviteAccountsConnected(agencyId, locationId, invite.createdBy);
+    // Spec 09 (NOT-03.1): o sino para as mesmas pessoas, uma vez por confirmação (as contas do job).
+    const batch = createHash('sha256')
+      .update([...accountIds].sort().join(','))
+      .digest('hex')
+      .slice(0, 16);
+    await this.notifications.notify({
+      agencyId,
+      locationId,
+      kind: 'INVITE_ACCOUNTS_CONNECTED',
+      recipients: recipients.map((r) => r.userId),
+      dedupeKey: `invite-connected:${inviteId}:${batch}`,
+      data: { inviteId, count: accounts.length },
+    });
+    for (const to of recipients) {
+      // NOT-04.2: e-mail de Conexões desligado não sai; o sino fica.
+      if (!(await this.notifications.emailEnabled(agencyId, to.userId, 'CONNECTIONS'))) continue;
+      const message = inviteConnectedEmail({ ...base, to: to.email, name: to.name });
+      await this.mail.send(withPreferencesFooter(message, this.env.APP_URL));
     }
   }
 }

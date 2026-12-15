@@ -1,6 +1,12 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { ClientDecisionsDigestQueue } from '../notifications/client-decisions-digest';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { PostsModule } from '../posts/posts.module';
 import { TenancyModule } from '../tenancy/tenancy.module';
+import { MAIL_QUEUE } from '../users/mail-queue';
+import { RecipientsService } from '../users/recipients.service';
+import { ApprovalNotifier } from './approval-notifier';
 import { ApprovalService } from './approval.service';
 import { ApprovalsController } from './approvals.controller';
 
@@ -10,9 +16,10 @@ import { ApprovalsController } from './approvals.controller';
  * (`PublishService`), sem depender deste módulo.
  */
 @Module({
-  imports: [PostsModule, TenancyModule],
+  imports: [PostsModule, TenancyModule, NotificationsModule, BullModule.registerQueue({ name: MAIL_QUEUE })],
   controllers: [ApprovalsController],
-  providers: [ApprovalService],
+  // Spec 09: as notificações de cada passo, depois do commit (NOT-02.1–02.3).
+  providers: [ApprovalService, ApprovalNotifier, RecipientsService, ClientDecisionsDigestQueue],
   exports: [ApprovalService],
 })
 export class ApprovalsModule {}
