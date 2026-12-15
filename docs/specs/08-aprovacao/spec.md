@@ -196,7 +196,7 @@ Roles: `crm_app` com DML nas tabelas e colunas novas; `crm_system` não lê nada
 - [ ] 5. **Web da equipe**
   - Configurações, faixa e histórico no composer, selos e filtros no calendário, página de links; testes.
   - _Requisitos: APR-01.1, APR-02.4, APR-02.5, APR-03.1–03.3, APR-03.8_
-- [ ] 6. **Página do cliente**
+- [x] 6. **Página do cliente**
   - Rota pública `/aprovar`, prévia por destino, decisões, link inválido, 375 px; testes.
   - _Requisitos: APR-03.4–03.7, APR-03.9_
 
@@ -224,3 +224,4 @@ Roles: `crm_app` com DML nas tabelas e colunas novas; `crm_system` não lê nada
 | 15/12/2026 | Aprovada pelo dono, com as sete decisões da seção 5. |
 | 15/12/2026 | Tarefa 1: `packages/shared/src/approval.ts` (`approvalTransition`, `allowedApprovalActions`, `approvalActorFor`, rótulos) e `schemas/approvals.ts`. Desvios: `POST_CHANGED` não foi criado — reusa `POST_VERSION_CONFLICT` (409) do motor, como a seção 3.7 prevê (`postChanged` em `approvals.errors.ts` é alias de `postVersionConflict`); as linhas de 3.2 sem modo (`REQUEST_CHANGES`, `CLIENT_APPROVE`, `CLIENT_REQUEST_CHANGES`) valem em qualquer modo diferente de `NONE`, para um post que ficou numa etapa depois de o modo mudar (APR-01.3) poder ser decidido; ator sem direito à ação também responde `APPROVAL_INVALID_TRANSITION` (a api já recusa antes com 403); `RESET` recebe o papel de quem editou (`EDITOR`/`MANAGER`); comentário obrigatório conferido no zod (400 `VALIDATION_ERROR`) e, no server, por `APPROVAL_COMMENT_REQUIRED`. O filtro `approval` entra só no contrato; aplicá-lo na lista e no calendário é da tarefa 3. |
 | 15/12/2026 | Tarefa 2: migration `20261218000000_aprovacao`; `post-view` e `calendar` devolvem `approvalStatus` (e `approvalMode` no detalhe) lidos do banco. CHECKs além de 3.3 registrados no `data-model.md`. Os campos `approvalStatus`/`approvalMode` do shared e o motivo `APPROVAL_PENDING` dependem do enum do Prisma: o server só compila com as duas tarefas juntas. |
+| 15/12/2026 | Tarefa 6: página `/aprovar` em `apps/web/src/features/approvals/public-approval-*`. Desvios: a decisão recusada por versão chega como `POST_VERSION_CONFLICT` (409, ver tarefa 1) e a página mostra o texto próprio do cliente "Este post mudou. Veja a versão nova." (não a mensagem da equipe) e recarrega o inspect; o token é lido de `#<token>` e também de `#token=<token>` (formato do convite da spec 01); o progresso "N de M aprovados" é contado dos posts carregados (fica certo logo após cada decisão, sem novo inspect); status com rótulos próprios para o cliente ("Aguardando sua aprovação", "Aprovado", "Ajuste pedido"). |
