@@ -25,6 +25,9 @@ const DESIGN_PUBLIC_ROUTES = [
   'POST /connect-invites/oauth/start',
   'POST /connect-invites/grants/:grantId/candidates',
   'POST /connect-invites/grants/:grantId/confirm',
+  // Spec 08 (seção 3.5): página do cliente do link de aprovação.
+  'POST /approval-links/inspect',
+  'POST /approval-links/decisions',
 ];
 
 /** As da lista que já existem. Cada tarefa que criar uma das outras a acrescenta aqui. */
@@ -42,6 +45,8 @@ const IMPLEMENTED_PUBLIC_ROUTES = [
   'POST /connect-invites/oauth/start',
   'POST /connect-invites/grants/:grantId/candidates',
   'POST /connect-invites/grants/:grantId/confirm',
+  'POST /approval-links/inspect',
+  'POST /approval-links/decisions',
 ];
 
 /** Lista fechada do design (Regra 1): o que o token de configuração das 2 etapas alcança. */

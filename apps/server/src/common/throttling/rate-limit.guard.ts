@@ -22,6 +22,7 @@ const FAIL_CLOSED: ReadonlySet<string> = new Set<RateLimitName>([
   'invite',
   'oauth',
   'connect_invite',
+  'approval_public',
 ]);
 
 /** Chave no Redis: um contador por limite e rastreador, comum a todas as rotas. */
