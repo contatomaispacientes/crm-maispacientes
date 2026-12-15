@@ -11,7 +11,7 @@
  * falsas ACTIVE (as quatro redes na principal, só o Facebook nas outras; sem grant nem token: o
  * publisher é o falso, com `NODE_ENV=test`).
  * A cada execução apaga os posts, as importações, os links de aprovação e o envio mensal das
- * sub-contas E2E, volta o modo de aprovação a `NONE` (os outros E2E assumem sem aprovação) e recria
+ * sub-contas E2E, as notificações e as preferências de e-mail da Agência E2E, volta o modo de aprovação a `NONE` (os outros E2E assumem sem aprovação) e recria
  * os posts de base.
  * Nunca escreve senha nem e-mail na saída.
  */
@@ -165,6 +165,9 @@ async function main() {
             },
           });
         }
+        // Spec 09: o sino e as preferências de e-mail das pessoas E2E começam vazios a cada execução.
+        await tx.notification.deleteMany({ where: { agencyId: E2E.agencyId } });
+        await tx.notificationPreference.deleteMany({ where: { agencyId: E2E.agencyId } });
         return { users };
       }),
     );
@@ -262,6 +265,14 @@ async function main() {
       accountIds[E2E.approvalLocationId]!['FACEBOOK']!,
       approvalCaptions.map((caption, i) => ({ caption, runAt: at(monthA, 3 + i, 10) })),
     );
+    // Notificações (NOT-02.3): 1 post agendado no mês B, levado ao cliente por um link só desse mês.
+    const notifyCaption = 'E2E cliente pede ajuste (notificação)';
+    const [notifyId] = await seedPosts(
+      E2E.approvalLocationId,
+      data.users['approver']!,
+      accountIds[E2E.approvalLocationId]!['FACEBOOK']!,
+      [{ caption: notifyCaption, runAt: at(monthB, 10, 10) }],
+    );
 
     writeFileSync(
       out,
@@ -274,6 +285,7 @@ async function main() {
             approve: { id: approveId, caption: approvalCaptions[0] },
             changes: { id: changesId, caption: approvalCaptions[1] },
           },
+          notifyPost: { id: notifyId, caption: notifyCaption },
         },
         null,
         2,
