@@ -272,6 +272,10 @@ const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
     path: () => `/locations/${ids.locationA1}/metrics/posts`,
     fields: ['from', 'to', 'accountIds', 'platforms', 'sort', 'order', 'page', 'pageSize'],
   },
+  'GET /locations/:locationId/best-times': {
+    path: () => `/locations/${ids.locationA1}/best-times`,
+    fields: ['accountIds'],
+  },
 };
 
 describe('[FND-08.1] filtros, ordenação e paginação', () => {
@@ -435,6 +439,7 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['post', '/imports/preview'],
   ['post', '/imports'],
   ['get', '/imports'],
+  ['get', '/best-times'],
 ];
 
 /**
