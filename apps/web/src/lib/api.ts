@@ -9,6 +9,14 @@ export { ApiError } from './http';
  * guardando a rota.
  */
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return parse<T>(await authorizedFetch(path, options));
+}
+
+/**
+ * A resposta crua, com a mesma renovação de sessão do `api` (para arquivos: CSV, PDF). Quem chama
+ * confere `ok` e, em erro, usa `parse` para ter o `ApiError`.
+ */
+export async function authorizedFetch(path: string, options: RequestOptions = {}): Promise<Response> {
   const tokenUsed = session.getAccessToken();
   let res = await send(path, options, tokenUsed);
 
@@ -20,7 +28,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
     if (!renewed || (await isSessionRefused(res))) expireSession();
   }
 
-  return parse<T>(res);
+  return res;
 }
 
 /**

@@ -1,4 +1,6 @@
 import {
+  MetricsExportQuery,
+  type MetricsExportQueryInput,
   type MetricsDailyResponse,
   MetricsFilter,
   type MetricsFilterInput,
@@ -8,11 +10,12 @@ import {
   type MetricsPostsResponse,
   UuidSchema,
 } from '@crmsociais/shared';
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query, StreamableFile } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Requires } from '../../common/auth/requires.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { RateLimit } from '../../common/throttling/rate-limit.decorator';
+import { metricsCsv, metricsCsvFileName } from './metrics-csv';
 import { MetricsService } from './metrics.service';
 
 const uuid = new ZodValidationPipe(UuidSchema);
@@ -56,5 +59,25 @@ export class MetricsController {
     @Query(new ZodValidationPipe(MetricsPostsQuery)) query: MetricsPostsQueryInput,
   ): Promise<MetricsPostsResponse> {
     return this.metrics.posts(locationId, query);
+  }
+
+  /**
+   * REL-02.1–02.5: CSV da tabela de posts com os mesmos filtros, sem paginação. O conteúdo nunca
+   * vai para o log (só o tamanho, pelo log de acesso).
+   */
+  @Requires('METRICS_VIEW')
+  @RateLimit('exports')
+  @Get('posts.csv')
+  @ApiOperation({ summary: 'Exporta a tabela de posts do período em CSV (Excel pt-BR)' })
+  async exportPosts(
+    @Param('locationId', uuid) locationId: string,
+    @Query(new ZodValidationPipe(MetricsExportQuery)) query: MetricsExportQueryInput,
+  ): Promise<StreamableFile> {
+    const data = await this.metrics.exportRows(locationId, query);
+    const fileName = metricsCsvFileName(data.locationName, query.from, query.to);
+    return new StreamableFile(Buffer.from(metricsCsv(data), 'utf8'), {
+      type: 'text/csv; charset=utf-8',
+      disposition: `attachment; filename="${fileName}"`,
+    });
   }
 }
