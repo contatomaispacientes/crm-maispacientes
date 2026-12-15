@@ -70,6 +70,15 @@ export const ISOLATION_CASES: IsolationCase[] = [
   { method: 'GET', path: '/locations/:locationId/metrics/posts' },
   { method: 'GET', path: '/locations/:locationId/metrics/posts.csv' },
   { method: 'GET', path: '/locations/:locationId/best-times' },
+  // Spec 07 (REL-05.2): relatório mensal e envio.
+  { method: 'GET', path: '/locations/:locationId/reports/monthly' },
+  { method: 'POST', path: '/locations/:locationId/reports/monthly/send', body: { month: '2026-11' } },
+  { method: 'GET', path: '/locations/:locationId/report-settings' },
+  {
+    method: 'PUT',
+    path: '/locations/:locationId/report-settings',
+    body: { enabled: true, recipients: ['invasao@clinica.example'] },
+  },
   {
     method: 'POST',
     path: '/locations/:locationId/posts/bulk',

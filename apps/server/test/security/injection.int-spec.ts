@@ -282,6 +282,10 @@ const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
     path: () => `/locations/${ids.locationA1}/best-times`,
     fields: ['accountIds'],
   },
+  'GET /locations/:locationId/reports/monthly': {
+    path: () => `/locations/${ids.locationA1}/reports/monthly`,
+    fields: ['month'],
+  },
 };
 
 describe('[FND-08.1] filtros, ordenação e paginação', () => {
@@ -459,6 +463,10 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['post', '/imports'],
   ['get', '/imports'],
   ['get', '/best-times'],
+  ['get', '/reports/monthly'],
+  ['post', '/reports/monthly/send'],
+  ['get', '/report-settings'],
+  ['put', '/report-settings'],
 ];
 
 /**
@@ -723,6 +731,21 @@ const BODIES: Record<string, BodyCase> = {
     // Um id de conta bem formado chega ao serviço, e o grant sorteado não existe.
     literal: { externalIds: [[404, 'NOT_FOUND']] },
     listFields: ['externalIds'],
+  },
+  'PUT /locations/:locationId/report-settings': {
+    method: 'put',
+    path: () => `/locations/${ids.locationA1}/report-settings`,
+    valid: () => ({ enabled: false, recipients: [] }),
+    // `enabled` é booleano: `true` (da lista de tipos errados) é um valor válido, e a recusa com a
+    // lista vazia aponta `recipients` (REL-04.1). O tipo do campo já é conferido pelo schema.
+    strict: ['recipients'],
+    listFields: ['recipients'],
+  },
+  'POST /locations/:locationId/reports/monthly/send': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/reports/monthly/send`,
+    valid: () => ({ month: '2026-11' }),
+    strict: ['month'],
   },
   'POST /connect-invites/inspect': {
     method: 'post',

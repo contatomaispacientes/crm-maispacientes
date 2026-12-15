@@ -10,6 +10,8 @@ export const socialHealthKey = (day: string) => `scheduler:social-health:${day}`
 export const metricsSweepKey = (bucket: number) => `scheduler:metrics-sweep:${bucket}`;
 /** Varredura das séries uma vez por hora (spec 06, 3.4); `hour` = horas desde a época, em UTC. */
 export const seriesSweepKey = (hour: number) => `scheduler:series-sweep:${hour}`;
+/** Varredura do envio mensal dos relatórios uma vez por hora (spec 07, 3.6); `hour` como acima. */
+export const reportsSweepKey = (hour: number) => `scheduler:reports-sweep:${hour}`;
 
 export const LOCK_TTL_MS = 60_000;
 /** Com a trava: renova e grava o heartbeat (FND-12.3 pede no máximo 30 s). */
