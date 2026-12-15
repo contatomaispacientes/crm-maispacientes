@@ -37,7 +37,13 @@ export const POST_FAILURE_REASONS = [
 ] as const;
 export type PostFailureReason = (typeof POST_FAILURE_REASONS)[number];
 
-export const POST_HOLD_REASONS = ['ACCOUNT_NEEDS_REAUTH', 'ACCOUNT_DISCONNECTED', 'OVERDUE'] as const;
+export const POST_HOLD_REASONS = [
+  'ACCOUNT_NEEDS_REAUTH',
+  'ACCOUNT_DISCONNECTED',
+  'OVERDUE',
+  // Spec 08 (APR-05.1).
+  'APPROVAL_PENDING',
+] as const;
 export type PostHoldReason = (typeof POST_HOLD_REASONS)[number];
 
 /** Problemas da validação por rede (AGE-02.2). */
@@ -94,6 +100,15 @@ export const POST_HOLD_MESSAGES: Readonly<Record<PostHoldReason, string>> = Obje
   ACCOUNT_NEEDS_REAUTH: 'A conta precisa ser reconectada para publicar.',
   ACCOUNT_DISCONNECTED: 'A conta foi desconectada. Escolha outra conta ou reconecte.',
   OVERDUE: 'O horário passou há mais de 30 minutos. Publique agora, reagende ou cancele.',
+  APPROVAL_PENDING: 'Aguardando aprovação. O post sai sozinho se for aprovado antes do horário.',
+});
+
+/** Rótulo curto do motivo da retenção, para selos e listas (APR-05.1). */
+export const POST_HOLD_LABELS: Readonly<Record<PostHoldReason, string>> = Object.freeze({
+  ACCOUNT_NEEDS_REAUTH: 'Reconectar conta',
+  ACCOUNT_DISCONNECTED: 'Conta desconectada',
+  OVERDUE: 'Horário passou',
+  APPROVAL_PENDING: 'Aguardando aprovação',
 });
 
 const IN_FLIGHT: ReadonlySet<PostTargetStatus> = new Set(['QUEUED', 'PUBLISHING', 'RETRYING']);

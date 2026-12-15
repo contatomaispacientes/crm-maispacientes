@@ -90,6 +90,8 @@ const post = (over: Partial<PostDetail> = {}): PostDetail => ({
   updatedAt: '2026-12-10T12:00:00.000Z',
   seriesId: null,
   series: null,
+  approvalMode: 'NONE',
+  approvalStatus: 'NONE',
   version: 3,
   caption: 'Legenda salva do post',
   firstComment: null,
@@ -544,6 +546,7 @@ describe('editar e encerrar uma série', () => {
 describe('ícone de post recorrente', () => {
   const calendarItem = (over: Partial<CalendarItem> = {}): CalendarItem => ({
     seriesId: null,
+    approvalStatus: 'NONE',
     id: POST_ID,
     status: 'SCHEDULED',
     at: '2026-12-22T12:00:00.000Z',
@@ -569,6 +572,7 @@ describe('ícone de post recorrente', () => {
     createdBy: { id: 'u1', name: 'Ana Souza' },
     updatedAt: '2026-12-10T12:00:00.000Z',
     seriesId: null,
+    approvalStatus: 'NONE',
     ...over,
   });
   const names = new Map<string, { name: string }>();

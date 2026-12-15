@@ -56,8 +56,10 @@ export function cardProblems(item: CalendarItem): string[] {
   const failed = item.targets.filter((target) => target.status === 'FAILED').length;
   if (failed > 0) problems.push(failed === 1 ? '1 falhou' : `${failed} falharam`);
   const held = item.targets.filter((target) => target.status === 'ON_HOLD');
-  if (held.some((target) => target.holdReason !== 'OVERDUE')) problems.push('Retido: reconectar');
+  const isAccountHold = (reason: string | null) => reason !== 'OVERDUE' && reason !== 'APPROVAL_PENDING';
+  if (held.some((target) => isAccountHold(target.holdReason))) problems.push('Retido: reconectar');
   if (held.some((target) => target.holdReason === 'OVERDUE')) problems.push('Retido: horário passou');
+  if (held.some((target) => target.holdReason === 'APPROVAL_PENDING')) problems.push('Retido: aguardando aprovação');
   if (item.conflict) problems.push('Conflito de horário');
   return problems;
 }

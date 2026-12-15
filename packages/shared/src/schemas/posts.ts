@@ -1,3 +1,4 @@
+import { APPROVAL_FILTERS, type ApprovalMode, type ApprovalStatus } from '../approval.js';
 import {
   BULK_MAX_POSTS,
   type BulkFailureCode,
@@ -23,6 +24,8 @@ export const PostStatusEnum = z.enum(POST_STATUSES);
 export const PostTargetStatusEnum = z.enum(POST_TARGET_STATUSES);
 export const PostFailureReasonEnum = z.enum(POST_FAILURE_REASONS);
 export const PostHoldReasonEnum = z.enum(POST_HOLD_REASONS);
+/** Filtro de aprovação (APR-02.5): `PENDING` = interna ou do cliente. */
+const ApprovalFilter = z.enum(APPROVAL_FILTERS);
 
 /** O limite de cada rede é da validação (AGE-02); aqui só o teto do banco e o byte nulo. */
 const Caption = z
@@ -185,6 +188,7 @@ export const ListPostsQuery = z
     platform: SocialPlatformEnum.optional(),
     /** Busca na legenda e nos ajustes, sem acento nem maiúsculas (CMP-03.2). */
     q: SearchTerm.optional(),
+    approval: ApprovalFilter.optional(),
     ...paginationShape,
     pageSize: z.coerce.number().int().min(1).max(100).default(50),
   })
@@ -242,6 +246,8 @@ export interface PostSummary {
   updatedAt: string;
   /** Série de repetição do post (LOP-02.6); `null` fora de série. */
   seriesId: string | null;
+  /** Status de aprovação do post inteiro (APR-02.5). */
+  approvalStatus: ApprovalStatus;
 }
 
 /** Regra da série vista de uma ocorrência (seção 3.4). */
@@ -261,6 +267,8 @@ export interface PostDetail extends Omit<PostSummary, 'targets' | 'captionPrevie
   mediaAssetIds: string[];
   targets: PostTargetView[];
   series: PostSeriesInfo | null;
+  /** Modo de aprovação da sub-conta, para a faixa do composer (APR-02.4). */
+  approvalMode: ApprovalMode;
 }
 
 /** Detalhe do 422 `POST_VALIDATION_FAILED` (AGE-02.2). */
@@ -288,6 +296,7 @@ export const CalendarQuery = z
     accountIds: accountIdList.optional(),
     platform: SocialPlatformEnum.optional(),
     q: SearchTerm.optional(),
+    approval: ApprovalFilter.optional(),
   })
   .refine((q) => q.from <= q.to, {
     error: 'A data inicial precisa ser anterior ou igual à final',
@@ -319,6 +328,8 @@ export interface CalendarItem {
   reschedulable: boolean;
   /** Série de repetição do post (LOP-02.6), para o ícone do cartão. */
   seriesId: string | null;
+  /** Selo de aprovação do cartão (APR-02.5). */
+  approvalStatus: ApprovalStatus;
 }
 
 export interface CalendarResponse {
