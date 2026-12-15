@@ -60,6 +60,9 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'post_target.overdue_resolved': 'Decisão sobre post vencido',
   'post_comment.published': 'Primeiro comentário publicado',
   'post_comment.failed': 'Primeiro comentário falhou',
+  'report.settings_updated': 'Envio do relatório mensal configurado',
+  'report.sent': 'Relatório mensal enviado',
+  'report.failed': 'Envio do relatório mensal falhou',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 

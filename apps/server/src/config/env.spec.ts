@@ -143,6 +143,14 @@ describe('[FND-01.4] variáveis de ambiente', () => {
     expect(problemsOf({ ...VALID, SENTRY_DSN: 'nao-e-url' }).map((p) => p.name)).toEqual(['SENTRY_DSN']);
   });
 
+  it('[REL-03.1] REPORT_LOGO_PATH é opcional: ausente ou vazio = sem logo', () => {
+    expect(parseEnv(VALID).REPORT_LOGO_PATH).toBeUndefined();
+    expect(parseEnv({ ...VALID, REPORT_LOGO_PATH: '' }).REPORT_LOGO_PATH).toBeUndefined();
+    expect(parseEnv({ ...VALID, REPORT_LOGO_PATH: '/app/branding/logo.png' }).REPORT_LOGO_PATH).toBe(
+      '/app/branding/logo.png',
+    );
+  });
+
   it('[FND-01.4] a mensagem de erro nunca mostra o valor recebido', () => {
     const problems = problemsOf({ DATABASE_URL: 'senha-vazada-123', REDIS_URL: 'outro-segredo-456' });
     const text = new EnvValidationError(problems).message;

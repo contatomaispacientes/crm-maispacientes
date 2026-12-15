@@ -22,6 +22,8 @@ const MATRIX: Record<Permission, [boolean, boolean, boolean, boolean, boolean]> 
   POSTS_PUBLISH: [true, true, true, false, false],
   // Spec 04 (MET-08.1).
   METRICS_VIEW: [true, true, true, true, true],
+  // Spec 07 (REL-05.1).
+  REPORTS_MANAGE: [true, true, true, false, false],
 };
 
 describe('[AGE-03.5] permissões de posts', () => {
@@ -90,5 +92,18 @@ describe('[CON-04.5] permissões das contas conectadas', () => {
       expect(can(subject, 'SOCIAL_ACCOUNTS_VIEW'), name).toBe(true);
       expect(can(subject, 'SOCIAL_ACCOUNTS_MANAGE'), name).toBe(['OWNER', 'ADMIN', 'MANAGER'].includes(name));
     }
+  });
+});
+
+describe('[REL-05.1] permissões dos relatórios', () => {
+  it('[REL-05.1] todos os papéis veem as estatísticas; só MANAGER, OWNER e ADMIN configuram e enviam', () => {
+    for (const { name, subject } of SUBJECTS) {
+      expect(can(subject, 'METRICS_VIEW'), name).toBe(true);
+      expect(can(subject, 'REPORTS_MANAGE'), name).toBe(['OWNER', 'ADMIN', 'MANAGER'].includes(name));
+    }
+  });
+
+  it('[REL-05.1] MEMBER sem vínculo não configura o relatório', () => {
+    expect(can({ agencyRole: 'MEMBER' }, 'REPORTS_MANAGE')).toBe(false);
   });
 });

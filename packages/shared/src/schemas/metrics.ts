@@ -45,7 +45,7 @@ const filterShape = {
 };
 
 /** Período invertido ou maior que 93 dias inclusivos → 400 `VALIDATION_ERROR` (seção 4.3). */
-function withRangeRules<T extends z.ZodType<{ from: string; to: string }>>(schema: T) {
+export function withMetricsRangeRules<T extends z.ZodType<{ from: string; to: string }>>(schema: T) {
   return schema
     .refine((q) => q.from <= q.to, {
       error: 'A data inicial precisa ser anterior ou igual à final',
@@ -58,17 +58,19 @@ function withRangeRules<T extends z.ZodType<{ from: string; to: string }>>(schem
 }
 
 /** Filtro comum de `overview` e `daily` (MET-04.1). */
-export const MetricsFilter = withRangeRules(z.strictObject(filterShape));
+export const MetricsFilter = withMetricsRangeRules(z.strictObject(filterShape));
 export type MetricsFilterInput = z.infer<typeof MetricsFilter>;
 
+/** Filtros e ordenação da tabela de posts, sem paginação (também a base do CSV da spec 07). */
+export const metricsPostsTableShape = {
+  ...filterShape,
+  sort: MetricsSortEnum.default('publishedAt'),
+  order: z.enum(['asc', 'desc']).default('desc'),
+};
+
 /** Tabela de posts (MET-06.2); o ranking é `sort=engagement&order=desc&pageSize=5` (MET-06.3). */
-export const MetricsPostsQuery = withRangeRules(
-  z.strictObject({
-    ...filterShape,
-    sort: MetricsSortEnum.default('publishedAt'),
-    order: z.enum(['asc', 'desc']).default('desc'),
-    ...paginationShape,
-  }),
+export const MetricsPostsQuery = withMetricsRangeRules(
+  z.strictObject({ ...metricsPostsTableShape, ...paginationShape }),
 );
 export type MetricsPostsQueryInput = z.infer<typeof MetricsPostsQuery>;
 

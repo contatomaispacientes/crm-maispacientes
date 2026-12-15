@@ -47,6 +47,9 @@ export const AUDIT_ACTIONS = [
   'post_target.overdue_resolved',
   'post_comment.published',
   'post_comment.failed',
+  'report.settings_updated',
+  'report.sent',
+  'report.failed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

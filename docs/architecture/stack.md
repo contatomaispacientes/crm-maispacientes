@@ -42,6 +42,7 @@ Monorepo com **pnpm workspaces**, sem Turborepo (ADR-001).
 | Auth | JWT de acesso 15 min + refresh rotativo em cookie httpOnly; argon2id; TOTP | Portado do SisteminhaFinanceiro |
 | Storage | S3 API: Cloudflare R2 em produção, RustFS em dev e testes | Upload direto por URL pré-assinada (ADR-006, ADR-013) |
 | E-mail | Nodemailer (SMTP); Mailpit em dev | Convites e notificações |
+| PDF | `pdfkit` | Relatório mensal da spec 07, sem navegador no servidor (ADR-025) |
 | Logs | `nestjs-pino`, JSON com `requestId`, `locationId`, `userId` | Mascarar e-mail, tokens, segredos |
 | Segurança HTTP | helmet, CORS só para `APP_URL` | |
 | Docs da API | `@nestjs/swagger` em `/api/docs` fora de produção | |

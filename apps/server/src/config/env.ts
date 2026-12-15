@@ -148,6 +148,14 @@ const envShape = z.object({
   METRICS_CONCURRENCY: publishConcurrency(4),
   /** Limitador da fila `metrics`: coletas por minuto no app inteiro (spec 04, seção 4.5). */
   METRICS_QUEUE_RATE: publishQueueRate(120),
+  /**
+   * Logo da agência no relatório mensal em PDF (spec 07, decisão 2): caminho de um PNG ou JPEG no
+   * contêiner. Vazio ou ausente = só o nome da agência em texto.
+   */
+  REPORT_LOGO_PATH: z.preprocess(
+    emptyAsUnset,
+    z.string(required('um caminho de arquivo')).min(1, { error: 'não pode ficar vazia' }).optional(),
+  ),
 });
 
 export const envSchema = envShape

@@ -19,6 +19,10 @@ describe('[FND-07.1] limites de entrada', () => {
       metrics_read: { limit: 120, ttlMs: 60_000, key: 'user+location' },
       // Spec 06 (LOP-05.3).
       imports: { limit: 10, ttlMs: 60_000, key: 'user+location' },
+      // Spec 07 (REL-05.3).
+      agency_overview: { limit: 30, ttlMs: 60_000, key: 'user' },
+      exports: { limit: 10, ttlMs: 60_000, key: 'user+location' },
+      reports: { limit: 10, ttlMs: 60_000, key: 'user+location' },
     });
   });
 
@@ -28,6 +32,12 @@ describe('[FND-07.1] limites de entrada', () => {
 
   it('[LOP-05.3] imports: 10 importações por minuto por usuário e sub-conta', () => {
     expect(RATE_LIMITS.imports).toEqual({ limit: 10, ttlMs: 60_000, key: 'user+location' });
+  });
+
+  it('[REL-05.3] agency_overview por usuário; exports e reports por usuário e sub-conta', () => {
+    expect(RATE_LIMITS.agency_overview).toEqual({ limit: 30, ttlMs: 60_000, key: 'user' });
+    expect(RATE_LIMITS.exports).toEqual({ limit: 10, ttlMs: 60_000, key: 'user+location' });
+    expect(RATE_LIMITS.reports).toEqual({ limit: 10, ttlMs: 60_000, key: 'user+location' });
   });
 
   it('[FND-07.1] os limites não podem ser alterados em tempo de execução', () => {

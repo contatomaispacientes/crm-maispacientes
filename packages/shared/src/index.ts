@@ -16,4 +16,5 @@ export * from './search.js';
 export * from './best-time.js';
 export * from './recurrence.js';
 export * from './csv.js';
+export * from './csv-export.js';
 export * from './schemas/index.js';

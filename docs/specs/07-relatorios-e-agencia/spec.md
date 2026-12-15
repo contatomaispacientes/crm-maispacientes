@@ -151,7 +151,7 @@ Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`loca
 
 ### Onda 1
 
-- [ ] 1. **Contratos no shared + ADR-025**
+- [x] 1. **Contratos no shared + ADR-025**
   - `schemas/reports.ts`, `csv-export.ts` (com testes), `REPORTS_MANAGE`, limites `agency_overview`/`exports`/`reports`, códigos de erro e mensagens pt-BR, ações de auditoria com rótulos no web, `attachments` no `MailAdapter` (SMTP e falso), `REPORT_LOGO_PATH` no env. ADR-025 (pdfkit) e `pdfkit` no `apps/server`.
   - _Requisitos: REL-02.2, REL-02.5, REL-05.1, REL-05.3_
 - [ ] 2. **Schema com RLS**
@@ -194,3 +194,4 @@ Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`loca
 | --- | --- |
 | 15/12/2026 | Versão inicial em modo entrega (visão da agência, exportar CSV, relatório mensal em PDF com envio). `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
 | 15/12/2026 | Aprovada pelo dono, com as seis decisões da seção 5. |
+| 15/12/2026 | Tarefa 1: `MetricsExportQuery` mantém `sort` e `order` da tabela de posts (só a paginação sai); para isso `metrics.ts` exporta `metricsPostsTableShape` e `withMetricsRangeRules`. Constantes novas no shared: `EXPORT_MAX_ROWS`, `REPORT_MAX_MONTHS_BACK`, `REPORT_MAX_RECIPIENTS`, `AGENCY_OVERVIEW_PRESETS`. Não havia adapter de e-mail falso: o anexo é testado com o nodemailer simulado e no Mailpit. `REPORT_LOGO_PATH` entra em `apps/server/.env.example` e `infra/app.env.example` (as variáveis do server; `infra/.env.example` é só do Compose de dev). Mensagens pt-BR dos erros novos em `apps/web/src/features/metrics/report-errors.ts`. |

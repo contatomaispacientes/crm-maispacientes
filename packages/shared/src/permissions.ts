@@ -23,6 +23,8 @@ export const PERMISSIONS = Object.freeze({
   POSTS_PUBLISH: { scope: 'location', roles: ['MANAGER'] },
   // Spec 04 (MET-08.1): mesmos papéis de POSTS_VIEW, separada para a spec 07.
   METRICS_VIEW: { scope: 'location', roles: ['MANAGER', 'EDITOR', 'VIEWER'] },
+  // Spec 07 (REL-05.1): configurar o envio mensal e "Enviar agora". OWNER e ADMIN atuam como MANAGER.
+  REPORTS_MANAGE: { scope: 'location', roles: ['MANAGER'] },
 } as const satisfies Record<
   string,
   { scope: 'agency'; roles: readonly AgencyRole[] } | { scope: 'location'; roles: readonly LocationRole[] }

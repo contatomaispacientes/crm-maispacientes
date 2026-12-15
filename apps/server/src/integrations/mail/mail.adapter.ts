@@ -1,8 +1,16 @@
+/** Anexo em memória (o relatório mensal em PDF da spec 07); nunca um caminho de arquivo ou URL. */
+export interface MailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+}
+
 export interface MailMessage {
   to: string;
   subject: string;
   text: string;
   html: string;
+  attachments?: MailAttachment[];
 }
 
 /**

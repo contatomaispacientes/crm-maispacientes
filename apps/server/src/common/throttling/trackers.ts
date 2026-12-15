@@ -27,12 +27,15 @@ export function trackerFor(name: RateLimitName, input: TrackerInput, secret: str
     case 'oauth':
       return input.userId ? `${ip}:${input.userId}` : ip;
     case 'authenticated':
+    case 'agency_overview':
       return input.userId ?? ip;
     case 'upload':
     case 'posts_write':
     case 'posts_bulk':
     case 'metrics_read':
     case 'imports':
+    case 'exports':
+    case 'reports':
       return `${input.userId ?? ip}:${input.locationId ?? ''}`;
     case 'auth': {
       const email = bodyText(input.body, 'email')?.toLowerCase();

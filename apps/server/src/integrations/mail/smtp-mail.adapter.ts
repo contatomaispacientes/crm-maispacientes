@@ -26,7 +26,21 @@ export class SmtpMailAdapter extends MailAdapter implements OnModuleDestroy {
 
   async send(message: MailMessage): Promise<void> {
     try {
-      await this.transport.sendMail({ from: this.env.MAIL_FROM, ...message });
+      const { attachments, ...rest } = message;
+      await this.transport.sendMail({
+        from: this.env.MAIL_FROM,
+        ...rest,
+        // Só os campos conhecidos: o conteúdo é sempre o Buffer em memória (disableFileAccess).
+        ...(attachments?.length
+          ? {
+              attachments: attachments.map(({ filename, content, contentType }) => ({
+                filename,
+                content,
+                contentType,
+              })),
+            }
+          : {}),
+      });
     } catch (error) {
       const { code, responseCode } = error as { code?: string; responseCode?: number };
       throw new MailDeliveryError(code ?? 'DESCONHECIDO', responseCode);
