@@ -10,11 +10,7 @@ export { postVersionConflict as postChanged } from '../posts/posts.errors';
 
 /** Modo `NONE` na sub-conta (APR-01.2). */
 export const approvalDisabled = () =>
-  new DomainException(
-    'APPROVAL_DISABLED',
-    'A aprovação está desligada nesta sub-conta',
-    HttpStatus.CONFLICT,
-  );
+  new DomainException('APPROVAL_DISABLED', 'A aprovação está desligada nesta sub-conta', HttpStatus.CONFLICT);
 
 /** Ação fora da tabela da seção 3.2 para o status, o modo ou o papel. */
 export const approvalInvalidTransition = () =>

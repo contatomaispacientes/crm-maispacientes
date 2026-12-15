@@ -252,15 +252,15 @@ const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
   },
   'GET /locations/:locationId/posts': {
     path: () => `/locations/${ids.locationA1}/posts`,
-    fields: ['from', 'to', 'status', 'accountIds', 'platform', 'page', 'pageSize'],
+    fields: ['from', 'to', 'status', 'accountIds', 'platform', 'approval', 'page', 'pageSize'],
   },
   'GET /locations/:locationId/posts/ids': {
     path: () => `/locations/${ids.locationA1}/posts/ids`,
-    fields: ['from', 'to', 'status', 'accountIds', 'platform'],
+    fields: ['from', 'to', 'status', 'accountIds', 'platform', 'approval'],
   },
   'GET /locations/:locationId/posts/calendar': {
     path: () => `/locations/${ids.locationA1}/posts/calendar`,
-    fields: ['from', 'to', 'status', 'accountIds', 'platform'],
+    fields: ['from', 'to', 'status', 'accountIds', 'platform', 'approval'],
   },
   'GET /locations/:locationId/posts/conflicts': {
     path: () => `/locations/${ids.locationA1}/posts/conflicts`,
@@ -430,6 +430,17 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
     body: { fromPostId: randomUUID() },
   },
   {
+    route: 'POST /locations/:locationId/posts/:postId/approval',
+    method: 'post',
+    path: (bad) => `/locations/${ids.locationA1}/posts/${bad}/approval`,
+    body: { action: 'SUBMIT', version: 1 },
+  },
+  {
+    route: 'GET /locations/:locationId/posts/:postId/approval-events',
+    method: 'get',
+    path: (bad) => `/locations/${ids.locationA1}/posts/${bad}/approval-events`,
+  },
+  {
     route: 'POST /locations/:locationId/series/:seriesId/end',
     method: 'post',
     path: (bad) => `/locations/${ids.locationA1}/series/${bad}/end`,
@@ -478,6 +489,7 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['post', '/reports/monthly/send'],
   ['get', '/report-settings'],
   ['put', '/report-settings'],
+  ['put', '/approval-mode'],
 ];
 
 /**
@@ -689,6 +701,20 @@ const BODIES: Record<string, BodyCase> = {
     strict: ['version', 'mediaAssetIds', 'targets'],
     literal: { caption: [[404, 'POST_NOT_FOUND']] },
     listFields: ['mediaAssetIds', 'targets'],
+  },
+  'POST /locations/:locationId/posts/:postId/approval': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/posts/${randomUUID()}/approval`,
+    valid: () => ({ action: 'REQUEST_CHANGES', version: 1, comment: 'Ajuste' }),
+    strict: ['action', 'version'],
+    // O comentário é texto livre: chega ao domínio, que não acha o post (APR-06.2).
+    literal: { comment: [[404, 'POST_NOT_FOUND']] },
+  },
+  'PUT /locations/:locationId/approval-mode': {
+    method: 'put',
+    path: () => `/locations/${ids.locationA1}/approval-mode`,
+    valid: () => ({ mode: 'NONE' }),
+    strict: ['mode'],
   },
   'POST /locations/:locationId/posts/:postId/schedule': {
     method: 'post',

@@ -6,5 +6,7 @@ import { MembersService } from './members.service';
 @Module({
   controllers: [LocationsController],
   providers: [LocationsService, MembersService],
+  // A aprovação (spec 08) devolve a sub-conta com o modo novo.
+  exports: [LocationsService],
 })
 export class TenancyModule {}

@@ -72,7 +72,8 @@ export class LocationsController {
   @Get(':locationId')
   @ApiOperation({ summary: 'Uma sub-conta, com o papel de quem pede' })
   async get(@Param('locationId', uuid) id: string): Promise<LocationDetailDto> {
-    return { ...(await this.locations.get(id)), myRole: tenantContext.get().locationRole! };
+    const { approvalMode, ...location } = await this.locations.getDetail(id);
+    return { ...location, approvalMode, myRole: tenantContext.get().locationRole! };
   }
 
   @Requires('LOCATIONS_MANAGE')

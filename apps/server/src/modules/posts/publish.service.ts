@@ -22,6 +22,7 @@ import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service
 import { AuditService } from '../audit/audit.service';
 import { AccountNotUsableError, GrantTokensService } from '../connections/grant-tokens.service';
 import { CommentService } from './comment.service';
+import { type HeldRow, recordTransitions } from './holds.service';
 import { PostFailedNotifier } from './post-failed-mail';
 import type { PublishJob } from './publish-queue';
 import { errorKind, lockPostOf, PublishTargetLoader, publishCredentials } from './publish-target.loader';
@@ -94,7 +95,7 @@ export class PublishService {
   async publish(job: PublishJob): Promise<void> {
     const target = await this.reserve(job);
     if (!target) {
-      // Job antigo (outra tentativa) ou repetido (outro worker já reservou): nada a fazer.
+      // Job antigo (outra tentativa), repetido (outro worker já reservou) ou retido pela aprovação.
       this.logger.log({
         msg: 'publish_skipped',
         locationId: job.locationId,
@@ -397,6 +398,7 @@ export class PublishService {
   private async reserve(job: PublishJob): Promise<Reserved | null> {
     const rows = await this.prisma.tenantTransaction(async (tx) => {
       await lockPostOf(tx, job.targetId);
+      if (await this.holdForApproval(tx, job)) return [];
       return tx.$queryRaw<ReservedRow[]>`
         UPDATE post_targets
            SET status = 'PUBLISHING', status_changed_at = now(), updated_at = now(),
@@ -436,6 +438,36 @@ export class PublishService {
       stateEnc: row.publish_state_enc,
       attempt: job.attempt,
     };
+  }
+
+  /**
+   * Trava da aprovação (spec 08, APR-05.1, APR-NF2): antes do ponto sem volta, na transação que
+   * reserva e com o post já travado (aprovar espera ou é esperado), com aprovação exigida e o post
+   * fora de `APPROVED`, o destino fica `ON_HOLD` com `APPROVAL_PENDING` e nada é enviado. A
+   * aprovação o libera (APR-05.2).
+   */
+  private async holdForApproval(tx: TenantTx, job: PublishJob): Promise<boolean> {
+    const [gate] = await tx.$queryRaw<{ mode: string; status: string }[]>`
+      SELECT l.approval_mode::text AS mode, p.approval_status::text AS status
+        FROM post_targets t
+        JOIN posts p ON p.id = t.post_id
+        JOIN locations l ON l.id = p.location_id
+       WHERE t.id = ${job.targetId}::uuid AND t.status = 'QUEUED' AND t.attempt = ${job.attempt}`;
+    if (!gate || gate.mode === 'NONE' || gate.status === 'APPROVED') return false;
+    const held = await tx.$queryRaw<HeldRow[]>`
+      UPDATE post_targets
+         SET status = 'ON_HOLD', hold_reason = 'APPROVAL_PENDING', next_attempt_at = null,
+             lease_until = null, status_changed_at = now(), updated_at = now()
+       WHERE id = ${job.targetId}::uuid AND status = 'QUEUED' AND attempt = ${job.attempt}
+      RETURNING id, post_id, account_id, hold_reason::text AS hold_reason`;
+    await recordTransitions(this.audit, tx, 'post_target.held', held);
+    this.logger.log({
+      msg: 'publish_held_approval',
+      locationId: job.locationId,
+      targetId: job.targetId,
+      attempt: job.attempt,
+    });
+    return true;
   }
 
   /**
