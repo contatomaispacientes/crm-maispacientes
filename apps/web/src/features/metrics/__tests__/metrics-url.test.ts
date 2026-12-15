@@ -48,7 +48,7 @@ describe('estatísticas: URL ⇄ estado', () => {
     expect(readMetricsUrl(new URLSearchParams('de=2026-09-02&ate=2026-12-03'), TODAY).from).toBe(
       '2026-09-02',
     );
-    const state = readMetricsUrl(new URLSearchParams('contas=x&redes=TIKTOK&ordem=hack&pagina=-1'), TODAY);
+    const state = readMetricsUrl(new URLSearchParams('contas=x&redes=LINKEDIN&ordem=hack&pagina=-1'), TODAY);
     expect(state).toMatchObject({ accountIds: [], platforms: [], sort: 'publishedAt', page: 1 });
   });
 });

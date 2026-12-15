@@ -24,7 +24,7 @@ export interface BestTimeSample {
   weekday: number;
   /** 0 a 23. */
   hour: number;
-  /** Taxa de engajamento (fração): `engagementRateOf(engagementOf(m), m.reach)` de `metrics.ts`. */
+  /** Taxa de engajamento (fração): `engagementRateOf(engagementOf(m), engagementBaseOf(m.reach, m.views))` de `metrics.ts`. */
   rate: number;
   publishedAt: Date | string | number;
 }

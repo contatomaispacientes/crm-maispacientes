@@ -240,7 +240,7 @@ describe('Estatísticas: filtros na URL', () => {
     await waitFor(() => expect(lastQuery(calls, 'overview').platforms).toBe('INSTAGRAM,FACEBOOK'));
   });
 
-  it('[MET-04.1] o filtro de contas só lista Instagram e Facebook', async () => {
+  it('[MTY-03.1] o filtro de contas lista as quatro redes com métricas', async () => {
     const user = userEvent.setup();
     setup();
     renderApp(PAGE);
@@ -248,7 +248,7 @@ describe('Estatísticas: filtros na URL', () => {
     const popover = screen.getByRole('dialog', { name: 'Filtrar por contas' });
     expect(within(popover).getByText('Dra. Alfa')).toBeInTheDocument();
     expect(within(popover).getByText('Página Alfa')).toBeInTheDocument();
-    expect(within(popover).queryByText('Alfa no TikTok')).not.toBeInTheDocument();
+    expect(within(popover).getByText('Alfa no TikTok')).toBeInTheDocument();
   });
 
   it('[MET-04.1] período personalizado acima de 93 dias não é aplicado', async () => {
@@ -423,8 +423,8 @@ describe('Estatísticas: série, Top 5 e tabela', () => {
 });
 
 describe('Estatísticas: estados', () => {
-  it('sem contas Instagram ou Facebook, convida a conectar e não consulta métricas', async () => {
-    const { calls } = setup({ socialAccounts: [accounts[2]!] });
+  it('sem contas conectadas, convida a conectar e não consulta métricas', async () => {
+    const { calls } = setup({ socialAccounts: [] });
     renderApp(PAGE);
     expect(
       await screen.findByRole('heading', { name: 'Conecte Instagram ou Facebook para ver estatísticas' }),

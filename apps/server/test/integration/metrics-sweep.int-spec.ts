@@ -227,7 +227,7 @@ describe('metrics-sweep: destinos publicados', () => {
     expect(job!.id).toBe(`post-metrics-${retry.id}-T1H-${retryAt.getTime()}`);
   });
 
-  it('[MET-01.1] TikTok, YouTube e destinos não publicados ficam de fora', async () => {
+  it('[MET-01.1][MTY-03.1] TikTok e YouTube entram; destinos não publicados ficam de fora', async () => {
     const now = cycleNow();
     const at = new Date(now.getTime() - 2 * HOUR);
     const tiktok = await seedPublished(await seedAccount('TIKTOK'), at);
@@ -238,7 +238,10 @@ describe('metrics-sweep: destinos publicados', () => {
 
     await sweep(now);
 
-    expect(await stagesFor([tiktok.id, youtube.id, failed.id])).toEqual({});
+    expect(await stagesFor([tiktok.id, youtube.id, failed.id])).toEqual({
+      [tiktok.id]: 'T1H',
+      [youtube.id]: 'T1H',
+    });
   });
 
   it('[MET-01.5] conta fora de ACTIVE não é coletada', async () => {
@@ -282,7 +285,7 @@ describe('metrics-sweep: destinos publicados', () => {
 });
 
 describe('metrics-sweep: contas', () => {
-  it('[MET-02.1] contas IG/FB ACTIVE sem sincronização ou com next_run_at vencido, com o tenant', async () => {
+  it('[MET-02.1][MTY-03.1] contas ACTIVE das quatro redes sem sincronização ou com next_run_at vencido, com o tenant', async () => {
     const now = cycleNow();
     const noSync = await seedAccount('INSTAGRAM');
     const due = await seedAccount('FACEBOOK', { locationId: ids.locationB1 });
@@ -302,15 +305,21 @@ describe('metrics-sweep: contas', () => {
     const jobs = (await jobsOf(COLLECT_ACCOUNT_JOB)).filter((j) =>
       mine.includes((j.data as { accountId: string }).accountId),
     );
-    expect(jobs.map((j) => j.data).sort((x, y) => x.locationId!.localeCompare(y.locationId!))).toEqual(
+    expect(
+      jobs
+        .map((j) => j.data as { locationId: string; accountId: string })
+        .sort((x, y) => x.locationId.localeCompare(y.locationId) || x.accountId.localeCompare(y.accountId)),
+    ).toEqual(
       [
         { agencyId: ids.agencyA, locationId: ids.locationA1, accountId: noSync.id },
         { agencyId: ids.agencyB, locationId: ids.locationB1, accountId: due.id },
-      ].sort((x, y) => x.locationId.localeCompare(y.locationId)),
+        { agencyId: ids.agencyA, locationId: ids.locationA1, accountId: tiktok.id },
+        { agencyId: ids.agencyA, locationId: ids.locationA1, accountId: youtube.id },
+      ].sort((x, y) => x.locationId.localeCompare(y.locationId) || x.accountId.localeCompare(y.accountId)),
     );
     const hour = now.toISOString().slice(0, 13).replace(/[-T]/g, '');
     expect(jobs.map((j) => j.id).sort()).toEqual(
-      [`account-metrics-${noSync.id}-${hour}`, `account-metrics-${due.id}-${hour}`].sort(),
+      [noSync.id, due.id, tiktok.id, youtube.id].map((id) => `account-metrics-${id}-${hour}`).sort(),
     );
   });
 });

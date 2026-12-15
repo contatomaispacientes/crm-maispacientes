@@ -140,7 +140,7 @@ Sem tabela nova. Migration `<timestamp>_metricas_tiktok_youtube`:
 > Regras do modo entrega: cada tarefa cabe num agente, com testes e `graphify update .`, commit `feat(metricas): <resumo> [IDs]`. **Onda 1** em paralelo (três agentes); **onda 2** em paralelo, depois da 1; **onda 3** fecha. Os contratos de 4.2 são o acordo entre as tarefas paralelas: quem precisar mudá-los atualiza esta spec antes.
 
 ### Onda 1 (em paralelo)
-- [ ] 1. **Shared e schema**
+- [x] 1. **Shared e schema**
   - `METRIC_PLATFORMS` com as quatro, `engagementBaseOf`/`engagementRateOf`, rótulos e tooltip (4.2); migration do índice (4.3) e `data-model.md`; testes do shared.
   - _Requisitos: MTY-03.1, MTY-03.2_
 - [x] 2. **Adapter do TikTok**
@@ -183,3 +183,4 @@ Sem tabela nova. Migration `<timestamp>_metricas_tiktok_youtube`:
 | 15/12/2026 | Tarefa 2 (adapter do TikTok): `dailyWindowDays` no contrato `SocialInsights` (Meta 2, TikTok 0; o falso segue a rede); HTTP 401 sem código conhecido vira `ProviderAuthError` `AUTH_ERROR` e outros 4xx sem código, temporário (a seção 2 não fixava); vídeo fora da resposta inclui vídeo de outro perfil (o TikTok só devolve vídeos do dono do token). |
 | 15/12/2026 | Tarefa 3 (adapter do YouTube): `dailyWindowDays` no contrato (Meta 2 nos adapters e no falso, que segue a rede: YouTube 3, TikTok 0); 401 vira `ProviderAuthError` (`AUTH_ERROR`) como na seção 2, embora a publicação e a conexão tratem 401 do Google como temporário; além da seção 2: canal ausente de `items` vira `ProviderAuthError` (`ACCOUNT_UNAVAILABLE`, como na conexão), relatório da Analytics recusado com 400 mantém os inscritos com os dias vazios (regra do Facebook para métrica recusada), e dia ainda sem linha na Analytics fica fora da resposta (a próxima coleta completa). |
 | 15/12/2026 | Merge das tarefas 2 e 3: o 401 do YouTube na coleta passa a temporário (`ProviderTemporaryError`), como na publicação e na verificação da spec 01; a reconexão fica com a renovação do token (`invalid_grant`). Tabela de erros da seção 2 ajustada. |
+| 15/12/2026 | Tarefa 1: além de 4.2, o shared exporta `METRIC_NETWORK_DAY_LABEL` ("Dia da rede (horário do Pacífico)") para o rótulo do dia da rede, que hoje fica só no web; o melhor horário já usa a base (`m.views` no SELECT e `reach > 0 OR views > 0`), mudança mínima para compilar. |
