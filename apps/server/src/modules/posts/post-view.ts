@@ -14,6 +14,7 @@ const FIRST_MEDIA = {
 
 export const POST_DETAIL_INCLUDE = {
   creator: { select: { id: true, name: true } },
+  series: { select: { weekdays: true, untilOn: true, endedAt: true } },
   media: {
     orderBy: { position: 'asc' },
     select: { assetId: true, asset: { select: { kind: true, storageKey: true } } },
@@ -69,9 +70,12 @@ export function toPostDetail(post: PostWithDetail, mediaPublicUrl: string): Post
     caption: post.caption,
     firstComment: post.firstComment,
     mediaAssetIds: post.media.map((media) => media.assetId),
-    // Spec 06: preenchidos a partir da tarefa 2 (colunas de série).
-    seriesId: null,
-    series: null,
+    seriesId: post.seriesId,
+    series: post.series && {
+      weekdays: post.series.weekdays,
+      until: post.series.untilOn?.toISOString().slice(0, 10) ?? null,
+      endedAt: iso(post.series.endedAt),
+    },
     targets: post.targets.map((target) => ({
       id: target.id,
       accountId: target.accountId,
@@ -108,6 +112,6 @@ export function toPostSummary(post: PostWithSummary, mediaPublicUrl: string): Po
     targets: post.targets,
     createdBy: post.creator,
     updatedAt: post.updatedAt.toISOString(),
-    seriesId: null,
+    seriesId: post.seriesId,
   };
 }

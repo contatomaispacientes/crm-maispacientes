@@ -178,7 +178,7 @@ Roles: `crm_app` com DML nas duas tabelas novas; `crm_system` lê só `post_seri
 - [x] 1. **Contratos no shared + ADR-024**
   - `best-time.ts`, `recurrence.ts`, `csv.ts` (com testes), schemas (`RepeatRule`, `repeat` em `ScheduleInput`, `BestTimesQuery/Response`, `ImportRow`, `ImportPreviewBody`, `ImportCommitBody` e respostas, `SeriesUpdateBody`, `SeriesEndBody`), `seriesId`/`series` em `PostSummary`/`PostDetail`, limite `imports`, códigos de erro e mensagens pt-BR. ADR-024 (recorrência materializada com post-modelo oculto; CSV e RRULE sem biblioteca).
   - _Requisitos: LOP-01.1, LOP-01.2, LOP-02.3, LOP-02.5, LOP-04.1, LOP-05.3_
-- [ ] 2. **Schema com RLS**
+- [x] 2. **Schema com RLS**
   - `schema.prisma` + migration `<timestamp>_loop` (enum, `post_series`, `post_imports`, colunas de `posts`, FKs compostas, CHECKs, índice único parcial, `ENABLE`/`FORCE`, políticas, grants por coluna para `crm_system`); `data-model.md` no mesmo commit.
   - _Requisitos: LOP-02.2, LOP-05.2, LOP-NF3_
 
@@ -223,3 +223,4 @@ Roles: `crm_app` com DML nas duas tabelas novas; `crm_system` lê só `post_seri
 | 14/12/2026 | Versão inicial em modo entrega (melhor horário, recorrência semanal, importação CSV). `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
 | 14/12/2026 | Aprovada pelo dono, com as sete decisões da seção 5. |
 | 14/12/2026 | Tarefa 1: contratos detalhados no shared sem mudar o acordo. `pickBestSlots` devolve as sugestões em ordem cronológica; a taxa usa `engagementOf`/`engagementRateOf` de `metrics.ts` (a mesma do dashboard). `csv.ts` ganha `readImportCsv` (arquivo → linhas cruas com as recusas de LOP-04.3), `parseImportFormat`, `parseImportDateTime`, `splitImportAccounts` e `IMPORT_TEMPLATE_CSV`; `recurrence.ts` ganha `repeatRuleProblem` (regras de LOP-02.5 para o service) e `describeRepeat` (resumo do modal). `ImportRow.line` ≥ 2 (o cabeçalho é a linha 1); `firstComment` e `format` opcionais (vazio). Lista de importações em `ImportListResponse { items }`. |
+| 14/12/2026 | Tarefa 2: ações das FKs que a seção 3.2 não fixava — `post_series.template_post_id` `ON DELETE CASCADE` (apagar o modelo de fato leva a série e solta as ocorrências) e `posts.import_id` `ON DELETE RESTRICT`; CHECK `until_on >= starts_on`; dias sem repetição conferidos por função imutável. `PostSummary.seriesId` e `PostDetail.series` já vêm das colunas novas. |

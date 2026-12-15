@@ -363,6 +363,49 @@ Parcial (`location_id`, `published_at`) onde `status = 'PUBLISHED'` (dashboard) 
 
 Roles: `crm_app` com DML nas quatro; `crm_system` lê só `post_metrics` (`target_id`, `location_id`, `stage`, `next_attempt_at`, `done`), `metric_syncs` (`account_id`, `location_id`, `next_run_at`), e ganha `post_targets.published_at` e `social_accounts.platform`. Nada de valores de métricas, snapshots, linhas diárias nem `posts`.
 
+## Tabelas da spec 06 (Loop inteligente) — spec aprovada
+
+Enum novo: `post_import_mode` (`DRAFTS`, `SCHEDULE_READY`). Função `post_series_weekdays_valid(smallint[])` (imutável) usada no CHECK de `weekdays`.
+
+Classe Tenant (`ENABLE` + `FORCE`, política por `app.location_id`), com FKs compostas com `location_id` (ADR-018). Recorrência materializada com post-modelo oculto (ADR-024).
+
+### post_series — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | Único (`id`, `location_id`), alvo da FK de `posts.series_id` |
+| location_id | uuid FK → locations | |
+| template_post_id | uuid | FK composta (`template_post_id`, `location_id`) → posts, `ON DELETE CASCADE`; único (e único (`template_post_id`, `location_id`), exigido pelo Prisma na relação 1:1). O post-modelo oculto |
+| weekdays | smallint[] | ISO 1 (seg) a 7 (dom), sem repetição, 1 a 7 itens (CHECK com a função acima) |
+| minute_of_day | smallint | 0 a 1439 (CHECK): o horário local |
+| starts_on | date | Dia local do primeiro horário |
+| until_on | date nulo | Último dia local; nulo = sem fim; CHECK `until_on >= starts_on` |
+| materialized_until | date | Último dia local já materializado |
+| ended_at | timestamptz nulo | Série encerrada |
+| created_by | uuid FK → users | Autor das ocorrências materializadas |
+| created_at, updated_at | timestamptz | Índice parcial `materialized_until` onde `ended_at IS NULL` |
+
+### post_imports — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | Único (`id`, `location_id`) |
+| location_id | uuid FK → locations | |
+| file_name | text | Sanitizado; 1 a 200 caracteres (CHECK) |
+| mode | `post_import_mode` | |
+| row_count, created_count, scheduled_count | int | CHECK ≥ 0 |
+| created_by | uuid FK → users | |
+| undone_at | timestamptz nulo | |
+| created_at | timestamptz | Índice (`location_id`, `created_at desc`) |
+
+### posts — colunas novas
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| series_id | uuid nulo | FK composta (`series_id`, `location_id`) → post_series, `ON DELETE SET NULL (series_id)` (no Prisma aparece como `NoAction`) |
+| series_occurrence | timestamptz nulo | Instante previsto da ocorrência; único (`series_id`, `series_occurrence`) parcial onde `deleted_at IS NULL AND NOT is_series_template` (LOP-NF3) |
+| is_series_template | boolean | Padrão `false`; o modelo oculto nunca aparece em listas, calendário, busca, conflitos, ações em massa nem estatísticas, e seus destinos ficam sempre `DRAFT` |
+| import_id | uuid nulo | FK composta (`import_id`, `location_id`) → post_imports, `ON DELETE RESTRICT`; índice (`import_id`) |
+
+Roles: `crm_app` com DML nas duas tabelas novas; `crm_system` lê só `post_series` (`id`, `location_id`, `materialized_until`, `until_on`, `ended_at`). Nada de `post_imports` nem das colunas novas de `posts`.
+
 ## Changelog
 
 | Data | Mudança |
@@ -376,3 +419,4 @@ Roles: `crm_app` com DML nas quatro; `crm_system` lê só `post_metrics` (`targe
 | 14/12/2026 | Spec 03 (design em revisão): `posts.first_comment`, `planned_at`, `search_text` (extensão `pg_trgm`), `post_targets.first_comment_override`, único (`id`, `location_id`) em `post_targets`, tabela `post_comments` e enum `post_comment_status`. A migration entra na tarefa de schema da spec 03, depois da aprovação. |
 | 14/12/2026 | Spec 03, tarefa 2 (migration `20261214000000_composer`): extensão `pg_trgm`; único (`target_id`, `location_id`) em `post_comments` (o Prisma exige na relação 1:1 com FK composta); CHECK `attempt >= 0` em `post_comments`; `search_text` dos posts existentes preenchido na migration com `translate` das letras acentuadas e `lower` (sem `unaccent`), e pelo service dali em diante. |
 | 14/12/2026 | Spec 04, tarefa 2 (migration `20261215000000_metricas`): `post_metrics`, `post_metric_snapshots`, `account_metrics_daily`, `metric_syncs`, enums `metric_stage` e `metric_sync_error`, índices parciais de `published_at` em `post_targets`; CHECKs de contagens não negativas e de falhas (0 a 5); único (`target_id`, `location_id`) e (`account_id`, `location_id`) exigidos pelo Prisma nas relações 1:1; `crm_system` lê `post_targets.published_at` e `social_accounts.platform`. |
+| 14/12/2026 | Spec 06, tarefa 2 (migration `20261216000000_loop`): `post_series`, `post_imports`, enum `post_import_mode`, colunas de série e importação em `posts`, único parcial (`series_id`, `series_occurrence`), CHECKs (dias sem repetição por função imutável, minuto do dia, `until_on >= starts_on`, nome do arquivo, contagens); `template_post_id` com `ON DELETE CASCADE` e `import_id` com `ON DELETE RESTRICT` (a spec não fixava as ações); `crm_system` lê só ids e datas de `post_series`. |
