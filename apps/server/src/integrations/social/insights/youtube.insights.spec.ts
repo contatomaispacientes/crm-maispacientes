@@ -114,10 +114,12 @@ describe('YouTubeInsights.postMetrics', () => {
     },
   );
 
-  it('[MTY-01.2] token recusado (401) vira ProviderAuthError', async () => {
+  it('[MTY-01.2] 401 é temporário: a renovação do token decide a reconexão', async () => {
     google(fail('authError'));
 
-    await expect(insights.postMetrics(credentials, VIDEO, 'VIDEO')).rejects.toBeInstanceOf(ProviderAuthError);
+    const error = await insights.postMetrics(credentials, VIDEO, 'VIDEO').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderTemporaryError);
+    expect(error).not.toBeInstanceOf(ProviderAuthError);
   });
 
   it.each(['quotaExceeded', 'rateLimitExceeded', 'userRateLimitExceeded'])(
@@ -230,10 +232,10 @@ describe('YouTubeInsights.accountMetrics', () => {
     );
   });
 
-  it('[MTY-02.1] token recusado (401) e cota esgotada na conta', async () => {
+  it('[MTY-02.1] 401 (temporário) e cota esgotada na conta', async () => {
     google(fail('authError'));
     await expect(insights.accountMetrics(credentials, since, until)).rejects.toBeInstanceOf(
-      ProviderAuthError,
+      ProviderTemporaryError,
     );
 
     google(ok(channel.statistics), fail('quotaExceeded'));

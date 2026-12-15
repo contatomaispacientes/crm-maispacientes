@@ -83,12 +83,13 @@ const PERMISSION_REASONS = new Set(['insufficientPermissions', 'forbidden']);
 class ReportUnavailableError extends Error {}
 
 /**
- * Erros da seção 2 da spec 10. 401 → `ProviderAuthError` (token recusado depois da renovação feita
- * pela conexão); 429, 5xx e cota já saíram de `socialRequest` como `ProviderTemporaryError`.
+ * Erros da seção 2 da spec 10. 401 é temporário, como na publicação e na verificação da spec 01: pode
+ * ser só o acesso vencido antes da hora, e a renovação seguinte decide a reconexão pelo `invalid_grant`.
+ * 429, 5xx e cota já saíram de `socialRequest` como `ProviderTemporaryError`.
  */
 function apiError(response: SocialResponse, scope: 'video' | 'channel' | 'report'): Error {
   const reasons = reasonsOf(response.body);
-  if (response.status === 401) return new ProviderAuthError('AUTH_ERROR');
+  if (response.status === 401) return new ProviderTemporaryError('BAD_RESPONSE');
   if (response.status === 403 && reasons.some((reason) => PERMISSION_REASONS.has(reason))) {
     return new InsightsPermissionError();
   }
