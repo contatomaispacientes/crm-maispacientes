@@ -22,6 +22,7 @@ import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service
 import { AuditService } from '../audit/audit.service';
 import { AccountNotUsableError, GrantTokensService } from '../connections/grant-tokens.service';
 import { CommentService } from './comment.service';
+import { type ApprovalHeld, ApprovalHeldNotifier } from './approval-held-notifier';
 import { type HeldRow, recordTransitions } from './holds.service';
 import { PostFailedNotifier } from './post-failed-mail';
 import type { PublishJob } from './publish-queue';
@@ -90,6 +91,7 @@ export class PublishService {
     private readonly audit: AuditService,
     private readonly failedMail: PostFailedNotifier,
     private readonly comments: CommentService,
+    private readonly heldNotifier: ApprovalHeldNotifier,
   ) {}
 
   async publish(job: PublishJob): Promise<void> {
@@ -396,9 +398,11 @@ export class PublishService {
    * o envio faz o caminho completo (Regra 6.4).
    */
   private async reserve(job: PublishJob): Promise<Reserved | null> {
+    let held: ApprovalHeld | null = null;
     const rows = await this.prisma.tenantTransaction(async (tx) => {
       await lockPostOf(tx, job.targetId);
-      if (await this.holdForApproval(tx, job)) return [];
+      held = await this.holdForApproval(tx, job);
+      if (held) return [];
       return tx.$queryRaw<ReservedRow[]>`
         UPDATE post_targets
            SET status = 'PUBLISHING', status_changed_at = now(), updated_at = now(),
@@ -414,6 +418,9 @@ export class PublishService {
                   caption_override, options, auto_retries, publish_state_enc, send_started_at,
                   (extract(epoch FROM (now() - coalesce(next_attempt_at, run_at))) * 1000)::float8 AS lag_ms`;
     });
+    // Spec 09 (NOT-02.4): depois do commit; o aviso nunca desfaz a retenção.
+    const retained = held as ApprovalHeld | null;
+    if (retained) await this.heldNotifier.held(job.locationId, retained);
     const row = rows[0];
     if (!row) return null;
     // AGE-05.4, AGE-NF1: atraso do início em relação ao horário previsto.
@@ -446,7 +453,7 @@ export class PublishService {
    * fora de `APPROVED`, o destino fica `ON_HOLD` com `APPROVAL_PENDING` e nada é enviado. A
    * aprovação o libera (APR-05.2).
    */
-  private async holdForApproval(tx: TenantTx, job: PublishJob): Promise<boolean> {
+  private async holdForApproval(tx: TenantTx, job: PublishJob): Promise<ApprovalHeld | null> {
     // Falha fechada: sem a sub-conta visível (modo nulo), o destino também fica retido.
     const [gate] = await tx.$queryRaw<{ mode: string | null; status: string }[]>`
       SELECT l.approval_mode::text AS mode, p.approval_status::text AS status
@@ -454,13 +461,13 @@ export class PublishService {
         JOIN posts p ON p.id = t.post_id
         LEFT JOIN locations l ON l.id = p.location_id
        WHERE t.id = ${job.targetId}::uuid AND t.status = 'QUEUED' AND t.attempt = ${job.attempt}`;
-    if (!gate || gate.mode === 'NONE' || gate.status === 'APPROVED') return false;
-    const held = await tx.$queryRaw<HeldRow[]>`
+    if (!gate || gate.mode === 'NONE' || gate.status === 'APPROVED') return null;
+    const held = await tx.$queryRaw<(HeldRow & { run_at: Date | null })[]>`
       UPDATE post_targets
          SET status = 'ON_HOLD', hold_reason = 'APPROVAL_PENDING', next_attempt_at = null,
              lease_until = null, status_changed_at = now(), updated_at = now()
        WHERE id = ${job.targetId}::uuid AND status = 'QUEUED' AND attempt = ${job.attempt}
-      RETURNING id, post_id, account_id, hold_reason::text AS hold_reason`;
+      RETURNING id, post_id, account_id, hold_reason::text AS hold_reason, run_at`;
     await recordTransitions(this.audit, tx, 'post_target.held', held);
     this.logger.log({
       msg: 'publish_held_approval',
@@ -468,7 +475,8 @@ export class PublishService {
       targetId: job.targetId,
       attempt: job.attempt,
     });
-    return true;
+    const row = held[0];
+    return row ? { postId: row.post_id, targetId: row.id, runAt: row.run_at } : null;
   }
 
   /**

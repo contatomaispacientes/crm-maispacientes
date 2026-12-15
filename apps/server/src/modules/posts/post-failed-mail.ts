@@ -7,6 +7,8 @@ import { ENV } from '../../config/env.module';
 import { REDIS, whenRedisReady } from '../../infra/redis/redis.module';
 import { MailAdapter, type MailMessage } from '../../integrations/mail/mail.adapter';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { withPreferencesFooter } from '../notifications/preferences-footer';
 import { escapeHtml } from '../users/invite-email';
 import { MailQueue, type PostFailedJob } from '../users/mail-queue';
 import { RecipientsService } from '../users/recipients.service';
@@ -78,6 +80,7 @@ export class PostFailedMailer {
     private readonly recipients: RecipientsService,
     private readonly mail: MailAdapter,
     @Inject(ENV) private readonly env: Env,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async send(job: PostFailedJob): Promise<void> {
@@ -89,8 +92,14 @@ export class PostFailedMailer {
         location: { select: { name: true } },
         targets: {
           where: { status: 'FAILED' },
-          select: { platform: true, failureMessage: true, account: { select: { name: true } } },
-          orderBy: { statusChangedAt: 'asc' },
+          select: {
+            id: true,
+            attempt: true,
+            platform: true,
+            failureMessage: true,
+            account: { select: { name: true } },
+          },
+          orderBy: [{ statusChangedAt: 'asc' }, { id: 'asc' }],
         },
       },
     });
@@ -106,8 +115,22 @@ export class PostFailedMailer {
       })),
       link: postLink(this.env.APP_URL, locationId, postId),
     };
-    for (const to of await this.recipients.postFailed(agencyId, locationId, post.createdBy)) {
-      await this.mail.send(postFailedEmail({ ...base, to: to.email, name: to.name }));
+    const recipients = await this.recipients.postFailed(agencyId, locationId, post.createdBy);
+    // Spec 09 (NOT-03.1): o sino para as mesmas pessoas, uma vez por falha (a última do post).
+    const last = post.targets[post.targets.length - 1]!;
+    await this.notifications.notify({
+      agencyId,
+      locationId,
+      kind: 'POST_FAILED',
+      recipients: recipients.map((r) => r.userId),
+      dedupeKey: `post-failed:${last.id}:${last.attempt}`,
+      data: { postId, targetId: last.id, accountName: last.account.name },
+    });
+    for (const to of recipients) {
+      // NOT-04.2: e-mail de Publicação desligado não sai; o sino fica.
+      if (!(await this.notifications.emailEnabled(agencyId, to.userId, 'PUBLISHING'))) continue;
+      const message = postFailedEmail({ ...base, to: to.email, name: to.name });
+      await this.mail.send(withPreferencesFooter(message, this.env.APP_URL));
     }
   }
 }

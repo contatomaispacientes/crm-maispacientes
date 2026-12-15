@@ -10,6 +10,8 @@ import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import { MailAdapter, type MailMessage } from '../../integrations/mail/mail.adapter';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { withPreferencesFooter } from '../notifications/preferences-footer';
 import { escapeHtml } from '../users/invite-email';
 import type { ConnectionNoticeJob } from '../users/mail-queue';
 import { RecipientsService } from '../users/recipients.service';
@@ -71,6 +73,7 @@ export class ConnectionNoticeMailer {
     private readonly recipients: RecipientsService,
     private readonly mail: MailAdapter,
     @Inject(ENV) private readonly env: Env,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async send(job: ConnectionNoticeJob, now = new Date()): Promise<void> {
@@ -82,6 +85,7 @@ export class ConnectionNoticeMailer {
         platform: true,
         status: true,
         statusReason: true,
+        noticeCycle: true,
         grant: { select: { reauthAt: true } },
         location: { select: { name: true } },
       },
@@ -100,8 +104,24 @@ export class ConnectionNoticeMailer {
       days: account.grant?.reauthAt ? daysLeft(account.grant.reauthAt, now) : null,
       link: accountsLink(this.env.APP_URL, locationId),
     };
-    for (const to of await this.recipients.connectionNotice(agencyId, locationId)) {
-      await this.mail.send(connectionNoticeEmail({ ...base, to: to.email, name: to.name }));
+    const recipients = await this.recipients.connectionNotice(agencyId, locationId);
+    // Spec 09 (NOT-03.1): o sino para as mesmas pessoas, um por conta, marco e ciclo (como o aviso).
+    await this.notifications.notify({
+      agencyId,
+      locationId,
+      kind: kind === 'NEEDS_REAUTH' ? 'ACCOUNT_NEEDS_REAUTH' : 'ACCOUNT_EXPIRING',
+      recipients: recipients.map((r) => r.userId),
+      dedupeKey: `account-notice:${accountId}:${kind}:${account.noticeCycle}`,
+      data:
+        kind === 'NEEDS_REAUTH'
+          ? { accountId, accountName: account.name }
+          : { accountId, accountName: account.name, days: base.days ?? 0 },
+    });
+    for (const to of recipients) {
+      // NOT-04.2: e-mail de Conexões desligado não sai; o sino fica.
+      if (!(await this.notifications.emailEnabled(agencyId, to.userId, 'CONNECTIONS'))) continue;
+      const message = connectionNoticeEmail({ ...base, to: to.email, name: to.name });
+      await this.mail.send(withPreferencesFooter(message, this.env.APP_URL));
     }
   }
 }

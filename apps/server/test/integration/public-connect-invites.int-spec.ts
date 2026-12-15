@@ -17,6 +17,7 @@ import type { FakeSocialProvider } from '../../src/integrations/social/fake.prov
 import { SocialProviderRegistry } from '../../src/integrations/social/provider-registry';
 import { buildInviteToken, parseInviteToken } from '../../src/modules/connections/connect-invite-token';
 import { InviteConnectedMailer } from '../../src/modules/connections/invite-connected.mailer';
+import { NotificationsService } from '../../src/modules/notifications/notifications.service';
 import { SelectionService } from '../../src/modules/connections/selection.service';
 import {
   INVITE_ACCOUNTS_CONNECTED_JOB,
@@ -421,6 +422,7 @@ describe('[CON-10.7] e-mail das contas conectadas pelo convite', () => {
       new RecipientsService(app.get(AppPrismaService)),
       { send: async (message: MailMessage) => void sent.push(message) } as unknown as MailAdapter,
       { APP_URL: TEST_APP_URL } as Env,
+      app.get(NotificationsService),
     );
   const deliver = (job: InviteAccountsConnectedJob) =>
     runInTenant({ agencyId: job.agencyId, locationId: job.locationId }, () => mailer().send(job));
