@@ -169,7 +169,7 @@ Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`loca
 - [ ] 5. **PDF mensal e envio (api, worker, scheduler)**
   - `ReportsService`, render com pdfkit, rota de download, configurações, "Enviar agora", fila `reports`, processor, varredura, testes (REL-03.4, idempotência, falhas, isolamento).
   - _Requisitos: REL-03.1–03.4, REL-04.1–04.6, REL-05.1–05.3_
-- [ ] 6. **Web do relatório mensal**
+- [x] 6. **Web do relatório mensal**
   - Seção "Relatório mensal" nas Estatísticas: escolher mês e baixar, configurações (ligar, e-mails), "Enviar agora", último envio; testes. Contra os contratos, com `fetch-mock`.
   - _Requisitos: REL-03.1, REL-04.1, REL-04.4, REL-04.5_
 
@@ -196,3 +196,4 @@ Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`loca
 | 15/12/2026 | Aprovada pelo dono, com as seis decisões da seção 5. |
 | 15/12/2026 | Tarefa 1: `MetricsExportQuery` mantém `sort` e `order` da tabela de posts (só a paginação sai); para isso `metrics.ts` exporta `metricsPostsTableShape` e `withMetricsRangeRules`. Constantes novas no shared: `EXPORT_MAX_ROWS`, `REPORT_MAX_MONTHS_BACK`, `REPORT_MAX_RECIPIENTS`, `AGENCY_OVERVIEW_PRESETS`. Não havia adapter de e-mail falso: o anexo é testado com o nodemailer simulado e no Mailpit. `REPORT_LOGO_PATH` entra em `apps/server/.env.example` e `infra/app.env.example` (as variáveis do server; `infra/.env.example` é só do Compose de dev). Mensagens pt-BR dos erros novos em `apps/web/src/features/metrics/report-errors.ts`. |
 | 15/12/2026 | Tarefa 2 (migration `20261217000000_relatorios`): `report_settings.recipients` virou `text[]` em minúsculas (CHECK `lower(recipients::text) = recipients::text`) no lugar de `citext[]`, porque o driver `pg` não converte arrays de `citext` e o Prisma recebia o texto cru; o zod já normaliza os e-mails para minúsculas. CHECKs a mais: `recipients_count >= 0` e `requested_by` só em `MANUAL`; `requested_by` com `ON DELETE SET NULL`. `crm_system` ganha grant explícito de `locations` (`id`, `agency_id`, `timezone`, `status`), que já lia pelo privilégio padrão. |
+| 15/12/2026 | Tarefa 6 (web do relatório mensal): seção em `features/reports/report-section.tsx` no fim das Estatísticas; o seletor abre no mês anterior (o fechado, o mesmo do envio automático); o PDF é baixado por `fetchFile` próprio (Blob com o token e renovação em 401), sem mexer em `lib/api.ts`; a seção não aparece no estado vazio "Conecte Instagram ou Facebook"; "Enviar agora" usa os destinos salvos, com confirmação. |

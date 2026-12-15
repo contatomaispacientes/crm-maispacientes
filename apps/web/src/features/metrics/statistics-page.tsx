@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { connectionsApi, connectionsKeys } from '@/features/connections/connections-api';
 import { useCurrentLocation } from '@/features/location/location-context';
+import { ReportSection } from '@/features/reports/report-section';
 import { locationPath } from '@/layouts/navigation';
 import { DailyCharts } from './daily-charts';
 import { FreshnessAlerts } from './freshness-alerts';
@@ -230,6 +231,8 @@ export function StatisticsPage() {
             </>
           )}
         </section>
+
+        <ReportSection locationId={locationId} timeZone={timeZone} today={today} />
       </div>
     </>
   );
