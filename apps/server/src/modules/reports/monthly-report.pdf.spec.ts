@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+import { pdfText } from '../../../test/pdf-text';
+import {
+  formatDelta,
+  type MonthlyReportData,
+  monthLabel,
+  NO_POSTS_TEXT,
+  renderMonthlyReport,
+  SOURCES_TEXT,
+} from './monthly-report.pdf';
+
+const base = (): MonthlyReportData => ({
+  agencyName: 'Mais Pacientes',
+  logo: null,
+  locationName: 'Clínica São José',
+  timezone: 'America/Sao_Paulo',
+  month: '2027-03',
+  generatedAt: new Date('2027-04-01T11:05:00.000Z'),
+  kpis: {
+    posts: { value: 12, deltaPct: 20 },
+    reach: { value: 15_430, deltaPct: -12.34 },
+    views: { value: 30_001, deltaPct: null },
+    engagement: { value: 1_234, deltaPct: 0 },
+    engagementRate: { value: 0.0423, deltaPct: 5 },
+    followers: { value: 5_678, deltaPct: 1.5 },
+  },
+  dailyReach: Array.from({ length: 31 }, (_, i) => ({
+    date: `2027-03-${String(i + 1).padStart(2, '0')}`,
+    reach: i % 3 === 0 ? null : 100 * (i + 1),
+  })),
+  topPosts: [
+    {
+      publishedAt: '2027-03-10T13:00:00.000Z',
+      platform: 'INSTAGRAM',
+      captionExcerpt: 'Cuidados com a pele no verão',
+      reach: 4_000,
+      engagement: 321,
+    },
+    {
+      publishedAt: '2027-03-02T02:00:00.000Z',
+      platform: 'FACEBOOK',
+      captionExcerpt: 'Legenda\ncom quebra',
+      reach: null,
+      engagement: 12,
+    },
+  ],
+});
+
+describe('monthly-report.pdf', () => {
+  it('[REL-03.1] cabeçalho, KPIs com variação, top 5 e rodapé com a geração e as fontes', async () => {
+    const pdf = await renderMonthlyReport(base());
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    const text = pdfText(pdf);
+    for (const expected of [
+      'Mais Pacientes',
+      'Clínica São José',
+      'Relatório de março de 2027',
+      'Publicações',
+      '12',
+      '+20,0% vs. mês anterior',
+      '15.430',
+      '-12,3% vs. mês anterior',
+      '30.001',
+      '— vs. mês anterior',
+      '1.234',
+      '4,2%',
+      'Seguidores (fim do mês)',
+      '5.678',
+      'Alcance diário',
+      'Top 5 posts por engajamento',
+      '10/03/2027',
+      'Instagram',
+      'Cuidados com a pele no verão',
+      '4.000',
+      '321',
+      // 02:00 UTC do dia 2 ainda é dia 1 em São Paulo.
+      '01/03/2027',
+      'Legenda com quebra',
+      `Gerado em 01/04/2027 às 08:05 (America/Sao_Paulo) · ${SOURCES_TEXT}`,
+    ]) {
+      expect(text, expected).toContain(expected);
+    }
+    expect(text).not.toContain(NO_POSTS_TEXT);
+  });
+
+  it('[REL-03.3] mês vazio: KPIs zerados ou "—" e "Nenhum post publicado neste mês"', async () => {
+    const data = base();
+    data.kpis = {
+      posts: { value: 0, deltaPct: null },
+      reach: { value: null, deltaPct: null },
+      views: { value: null, deltaPct: null },
+      engagement: { value: null, deltaPct: null },
+      engagementRate: { value: null, deltaPct: null },
+      followers: { value: null, deltaPct: null },
+    };
+    data.dailyReach = data.dailyReach.map((d) => ({ ...d, reach: null }));
+    data.topPosts = [];
+    const text = pdfText(await renderMonthlyReport(data));
+    expect(text).toContain(NO_POSTS_TEXT);
+    expect(text).toContain('0');
+    expect(text.filter((t) => t === '—').length).toBe(5);
+    expect(text).toContain('Sem dados de alcance neste mês');
+  });
+
+  it('[REL-03.1] logo inválido cai no nome da agência; legenda longa fica numa linha só', async () => {
+    const data = base();
+    data.logo = Buffer.from('não é imagem');
+    data.topPosts = [{ ...data.topPosts[0]!, captionExcerpt: 'x'.repeat(120) }];
+    const pdf = await renderMonthlyReport(data);
+    const text = pdfText(pdf);
+    expect(text).toContain('Mais Pacientes');
+    const caption = text.find((t) => t.startsWith('xxx'))!;
+    expect(caption.length).toBeLessThan(120);
+    expect(caption.endsWith('…')).toBe(true);
+    // Uma página só.
+    expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)?.length).toBe(1);
+  });
+
+  it('[REL-03.1] formatos pt-BR', () => {
+    expect(monthLabel('2027-01')).toBe('janeiro de 2027');
+    expect(formatDelta(-4)).toBe('-4,0%');
+    expect(formatDelta(null)).toBe('—');
+  });
+});

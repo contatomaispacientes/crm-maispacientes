@@ -1,0 +1,335 @@
+import { zonedParts } from '@crmsociais/shared';
+import PDFDocument from 'pdfkit';
+
+/** KPIs do relatório mensal (REL-03.1), na ordem da grade. */
+export const REPORT_KPIS = ['posts', 'reach', 'views', 'engagement', 'engagementRate', 'followers'] as const;
+export type ReportKpi = (typeof REPORT_KPIS)[number];
+
+const KPI_LABELS: Record<ReportKpi, string> = {
+  posts: 'Publicações',
+  reach: 'Alcance',
+  views: 'Visualizações',
+  engagement: 'Engajamento',
+  engagementRate: 'Taxa de engajamento',
+  followers: 'Seguidores (fim do mês)',
+};
+
+const PLATFORM_LABELS: Record<string, string> = { INSTAGRAM: 'Instagram', FACEBOOK: 'Facebook' };
+
+export interface ReportKpiValue {
+  value: number | null;
+  /** Variação % contra o mês anterior; nulo sem base ("—"). */
+  deltaPct: number | null;
+}
+
+export interface ReportTopPost {
+  publishedAt: string;
+  platform: string;
+  captionExcerpt: string;
+  reach: number | null;
+  engagement: number | null;
+}
+
+/** Tudo o que o PDF mostra, já calculado (o render não consulta nada). */
+export interface MonthlyReportData {
+  agencyName: string;
+  /** PNG ou JPEG da agência; nulo → só o nome (decisão 2). */
+  logo: Buffer | null;
+  locationName: string;
+  timezone: string;
+  /** `AAAA-MM`. */
+  month: string;
+  generatedAt: Date;
+  kpis: Record<ReportKpi, ReportKpiValue>;
+  /** Alcance da conta por dia do mês (nulo = sem dado). */
+  dailyReach: Array<{ date: string; reach: number | null }>;
+  /** Até 5, do maior engajamento para o menor. */
+  topPosts: ReportTopPost[];
+}
+
+export const NO_POSTS_TEXT = 'Nenhum post publicado neste mês';
+export const SOURCES_TEXT = 'dados de Instagram e Facebook';
+const NO_VALUE = '—';
+
+const integer = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+const percent = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' });
+
+/** Mesmos formatos da página Estatísticas (`metrics-format.ts` do web), na fonte padrão do PDF. */
+export const formatCount = (value: number | null) => (value === null ? NO_VALUE : integer.format(value));
+export const formatRate = (value: number | null) =>
+  value === null ? NO_VALUE : `${percent.format(value * 100)}%`;
+export function formatDelta(value: number | null): string {
+  if (value === null) return NO_VALUE;
+  const text = `${percent.format(Math.abs(value))}%`;
+  // Helvetica (WinAnsi) não tem o sinal de menos tipográfico.
+  if (value > 0) return `+${text}`;
+  if (value < 0) return `-${text}`;
+  return text;
+}
+export const formatKpi = (kpi: ReportKpi, value: number | null) =>
+  kpi === 'engagementRate' ? formatRate(value) : formatCount(value);
+
+/** `2027-03` → "março de 2027". */
+export function monthLabel(month: string): string {
+  const [year, m] = month.split('-').map(Number) as [number, number];
+  return `${monthName.format(new Date(Date.UTC(year, m - 1, 1)))} de ${year}`;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** "DD/MM/AAAA às HH:MM" no fuso. */
+export function dateTimeLabel(instant: Date, timezone: string): string {
+  const p = zonedParts(instant, timezone);
+  return `${pad(p.day)}/${pad(p.month)}/${p.year} às ${pad(p.hour)}:${pad(p.minute)}`;
+}
+
+const COLORS = {
+  text: '#1f2937',
+  muted: '#6b7280',
+  line: '#e5e7eb',
+  box: '#f9fafb',
+  bar: '#2563eb',
+  up: '#15803d',
+  down: '#b91c1c',
+};
+
+const PAGE_MARGIN = 48;
+
+type Align = 'left' | 'right' | 'center';
+
+/**
+ * Texto numa linha só, cortado com reticências quando não cabe na largura. Com `height`, o pdfkit
+ * encerra a caixa em vez de abrir outra página.
+ */
+function line(
+  doc: PDFKit.PDFDocument,
+  text: string,
+  x: number,
+  y: number,
+  options: { width: number; align?: Align },
+) {
+  doc.text(text, x, y, {
+    width: options.width,
+    align: options.align ?? 'left',
+    height: doc.currentLineHeight(true) * 1.5,
+    ellipsis: true,
+  });
+}
+
+/**
+ * Relatório mensal em PDF (REL-03.1, REL-03.3, seção 3.5): A4 retrato, uma página, com as fontes
+ * padrão do pdfkit (Helvetica cobre os acentos do pt-BR). Função pura: recebe os dados prontos.
+ */
+export function renderMonthlyReport(data: MonthlyReportData): Promise<Buffer> {
+  const doc = new PDFDocument({
+    size: 'A4',
+    margin: PAGE_MARGIN,
+    info: {
+      Title: `Relatório de ${monthLabel(data.month)} - ${data.locationName}`,
+      Author: data.agencyName,
+      CreationDate: data.generatedAt,
+    },
+  });
+  const chunks: Buffer[] = [];
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+
+  const left = PAGE_MARGIN;
+  const width = doc.page.width - PAGE_MARGIN * 2;
+  let y = header(doc, data, left, width);
+  y = kpiGrid(doc, data, left, y + 20, width);
+  y = chart(doc, data, left, y + 24, width);
+  topPosts(doc, data, left, y + 24, width);
+  footer(doc, data, left, width);
+  doc.end();
+  return done;
+}
+
+function header(doc: PDFKit.PDFDocument, data: MonthlyReportData, left: number, width: number): number {
+  const top = PAGE_MARGIN;
+  const half = width / 2;
+  let drewLogo = false;
+  if (data.logo) {
+    try {
+      doc.image(data.logo, left, top, { fit: [140, 40] });
+      drewLogo = true;
+    } catch {
+      // Arquivo que não é PNG/JPEG: cai no nome da agência (decisão 2).
+    }
+  }
+  if (drewLogo) {
+    doc.fillColor(COLORS.muted).font('Helvetica').fontSize(10);
+    line(doc, data.agencyName, left, top + 46, { width: half });
+  } else {
+    doc.fillColor(COLORS.text).font('Helvetica-Bold').fontSize(16);
+    line(doc, data.agencyName, left, top + 8, { width: half });
+  }
+  doc.fillColor(COLORS.text).font('Helvetica-Bold').fontSize(18);
+  line(doc, data.locationName, left + half, top, { width: half, align: 'right' });
+  doc.font('Helvetica').fontSize(11).fillColor(COLORS.muted);
+  line(doc, `Relatório de ${monthLabel(data.month)}`, left + half, top + 26, { width: half, align: 'right' });
+  const bottom = top + 66;
+  doc
+    .moveTo(left, bottom)
+    .lineTo(left + width, bottom)
+    .lineWidth(1)
+    .strokeColor(COLORS.line)
+    .stroke();
+  return bottom;
+}
+
+function kpiGrid(doc: PDFKit.PDFDocument, data: MonthlyReportData, left: number, top: number, width: number) {
+  const columns = 3;
+  const gap = 12;
+  const boxWidth = (width - gap * (columns - 1)) / columns;
+  const boxHeight = 70;
+  REPORT_KPIS.forEach((kpi, index) => {
+    const x = left + (index % columns) * (boxWidth + gap);
+    const y = top + Math.floor(index / columns) * (boxHeight + gap);
+    const value = data.kpis[kpi];
+    const inner = { width: boxWidth - 20 };
+    doc.roundedRect(x, y, boxWidth, boxHeight, 6).fillColor(COLORS.box).fill();
+    doc.fillColor(COLORS.muted).font('Helvetica').fontSize(9);
+    line(doc, KPI_LABELS[kpi], x + 10, y + 10, inner);
+    doc.fillColor(COLORS.text).font('Helvetica-Bold').fontSize(18);
+    line(doc, formatKpi(kpi, value.value), x + 10, y + 25, inner);
+    const delta = value.deltaPct;
+    const color = delta === null || delta === 0 ? COLORS.muted : delta > 0 ? COLORS.up : COLORS.down;
+    doc.fillColor(color).font('Helvetica').fontSize(9);
+    line(doc, `${formatDelta(delta)} vs. mês anterior`, x + 10, y + 50, inner);
+  });
+  return top + boxHeight * 2 + gap;
+}
+
+function chart(doc: PDFKit.PDFDocument, data: MonthlyReportData, left: number, top: number, width: number) {
+  doc.fillColor(COLORS.text).font('Helvetica-Bold').fontSize(12);
+  line(doc, 'Alcance diário', left, top, { width });
+  const chartTop = top + 22;
+  const chartHeight = 140;
+  const axisWidth = 44;
+  const plotLeft = left + axisWidth;
+  const plotWidth = width - axisWidth;
+  const base = chartTop + chartHeight;
+  const days = data.dailyReach;
+  const max = Math.max(0, ...days.map((d) => d.reach ?? 0));
+
+  doc.font('Helvetica').fontSize(8).fillColor(COLORS.muted);
+  line(doc, formatCount(max), left, chartTop - 3, { width: axisWidth - 6, align: 'right' });
+  line(doc, '0', left, base - 6, { width: axisWidth - 6, align: 'right' });
+  doc
+    .moveTo(plotLeft, chartTop)
+    .lineTo(plotLeft + plotWidth, chartTop)
+    .lineWidth(0.5);
+  doc.strokeColor(COLORS.line).stroke();
+  doc
+    .moveTo(plotLeft, base)
+    .lineTo(plotLeft + plotWidth, base)
+    .lineWidth(0.5);
+  doc.strokeColor(COLORS.muted).stroke();
+
+  const slot = days.length > 0 ? plotWidth / days.length : plotWidth;
+  const barWidth = Math.max(1, slot * 0.7);
+  days.forEach((day, index) => {
+    const x = plotLeft + index * slot + (slot - barWidth) / 2;
+    if (max > 0 && day.reach !== null && day.reach > 0) {
+      const height = (day.reach / max) * chartHeight;
+      doc
+        .rect(x, base - height, barWidth, height)
+        .fillColor(COLORS.bar)
+        .fill();
+    }
+    const dayOfMonth = Number(day.date.slice(8, 10));
+    if (dayOfMonth === 1 || dayOfMonth % 5 === 0) {
+      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7);
+      line(doc, String(dayOfMonth), plotLeft + index * slot - 4, base + 4, {
+        width: slot + 8,
+        align: 'center',
+      });
+    }
+  });
+  if (max === 0) {
+    doc.fillColor(COLORS.muted).font('Helvetica').fontSize(9);
+    line(doc, 'Sem dados de alcance neste mês', plotLeft, chartTop + chartHeight / 2 - 5, {
+      width: plotWidth,
+      align: 'center',
+    });
+  }
+  return base + 16;
+}
+
+function topPosts(
+  doc: PDFKit.PDFDocument,
+  data: MonthlyReportData,
+  left: number,
+  top: number,
+  width: number,
+) {
+  doc.fillColor(COLORS.text).font('Helvetica-Bold').fontSize(12);
+  line(doc, 'Top 5 posts por engajamento', left, top, { width });
+  let y = top + 22;
+  if (data.topPosts.length === 0) {
+    doc.fillColor(COLORS.muted).font('Helvetica').fontSize(10);
+    line(doc, NO_POSTS_TEXT, left, y, { width });
+    return y + 16;
+  }
+  const columns: Array<{ title: string; width: number; align: Align }> = [
+    { title: 'Data', width: 62, align: 'left' },
+    { title: 'Rede', width: 62, align: 'left' },
+    { title: 'Legenda', width: width - 62 - 62 - 70 - 80, align: 'left' },
+    { title: 'Alcance', width: 70, align: 'right' },
+    { title: 'Engajamento', width: 80, align: 'right' },
+  ];
+  const row = (cells: string[], font: string, color: string) => {
+    let x = left;
+    doc.font(font).fontSize(9).fillColor(color);
+    cells.forEach((cell, index) => {
+      const column = columns[index]!;
+      line(doc, cell, x + 2, y, { width: column.width - 4, align: column.align });
+      x += column.width;
+    });
+    y += 18;
+    doc
+      .moveTo(left, y - 5)
+      .lineTo(left + width, y - 5)
+      .lineWidth(0.5)
+      .strokeColor(COLORS.line)
+      .stroke();
+  };
+  row(
+    columns.map((c) => c.title),
+    'Helvetica-Bold',
+    COLORS.muted,
+  );
+  for (const post of data.topPosts) {
+    const p = zonedParts(new Date(post.publishedAt), data.timezone);
+    row(
+      [
+        `${pad(p.day)}/${pad(p.month)}/${p.year}`,
+        PLATFORM_LABELS[post.platform] ?? post.platform,
+        // Uma linha só: quebras de linha da legenda viram espaço.
+        post.captionExcerpt.replace(/\s+/g, ' ').trim() || NO_VALUE,
+        formatCount(post.reach),
+        formatCount(post.engagement),
+      ],
+      'Helvetica',
+      COLORS.text,
+    );
+  }
+  return y;
+}
+
+function footer(doc: PDFKit.PDFDocument, data: MonthlyReportData, left: number, width: number) {
+  doc.fillColor(COLORS.muted).font('Helvetica').fontSize(8);
+  // Acima da margem de baixo: texto abaixo dela faria o pdfkit abrir outra página.
+  line(
+    doc,
+    `Gerado em ${dateTimeLabel(data.generatedAt, data.timezone)} (${data.timezone}) · ${SOURCES_TEXT}`,
+    left,
+    doc.page.height - PAGE_MARGIN - 20,
+    { width, align: 'center' },
+  );
+}
