@@ -2,7 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode 
 import { FormProvider, useForm, useFormContext, useWatch } from 'react-hook-form';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CircleAlert, Copy, Loader, RotateCw } from 'lucide-react';
+import { ArrowLeft, CircleAlert, Copy, Loader, Repeat, RotateCw } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   COMMENT_RULES,
@@ -200,6 +200,7 @@ function Composer({
   const deferred = useDeferredValue(values);
   const [serverIssues, setServerIssues] = useState<PostValidationTargetIssues[]>([]);
   const [conflict, setConflict] = useState(false);
+  const [choosingScope, setChoosingScope] = useState(false);
 
   const archived = location?.status === 'ARCHIVED';
   const locked = Boolean(post?.targets.some((target) => LOCKED.includes(target.status)));
@@ -245,42 +246,71 @@ function Composer({
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
+  // Ocorrência de uma série ativa: salvar pergunta "Só esta" ou "Esta e as próximas" (LOP-03.1, 03.2).
+  const activeSeriesId = post?.seriesId && !post.series?.endedAt ? post.seriesId : null;
+
   const save = useMutation({
-    mutationFn: async (): Promise<PostDetail> => {
+    mutationFn: async (scope: SaveScope = 'one'): Promise<PostDetail> => {
       const current = getValues();
       if (post) {
-        return postsApi.update(
+        const saved = await postsApi.update(
           locationId,
           post.id,
           toUpdateBody(current, accounts, timeZone, post.version, { includePlannedAt: isDraft }),
         );
+        // A série copia o conteúdo já salvo da ocorrência (seção 3.4): o PATCH vem antes.
+        if (scope === 'following' && activeSeriesId) {
+          try {
+            await postsApi.updateSeries(locationId, activeSeriesId, { fromPostId: post.id });
+          } catch (error) {
+            toast.error(`Esta ocorrência foi salva, mas as próximas não mudaram. ${postErrorMessage(error)}`);
+            throw new SeriesNotUpdated(saved);
+          }
+        }
+        return saved;
       }
       return postsApi.create(locationId, toCreateBody(current, accounts, timeZone));
     },
-    onSuccess: async (saved) => {
+    onSuccess: async (saved, scope) => {
       const current = getValues();
       for (const asset of current.media) queryClient.setQueryData(assetKey(locationId, asset.id), asset);
       queryClient.setQueryData(postsKeys.detail(locationId, saved.id), saved);
       await queryClient.invalidateQueries({ queryKey: postsKeys.all(locationId) });
-      toast.success(saved.status === 'DRAFT' ? 'Rascunho salvo.' : 'Alterações salvas.');
+      toast.success(
+        scope === 'following'
+          ? 'Alterações salvas nesta e nas próximas ocorrências.'
+          : saved.status === 'DRAFT'
+            ? 'Rascunho salvo.'
+            : 'Alterações salvas.',
+      );
       if (!post) {
         leaving.current = true;
         reset(current);
         navigate(postPath(locationId, saved.id), { replace: true });
       }
     },
-    onError: (error) => {
+    onError: async (error) => {
+      if (error instanceof SeriesNotUpdated) {
+        // O post mudou de versão: guarda a nova para o formulário não dar conflito ao salvar de novo.
+        queryClient.setQueryData(postsKeys.detail(locationId, error.saved.id), error.saved);
+        await queryClient.invalidateQueries({ queryKey: postsKeys.all(locationId) });
+        return;
+      }
       if (error instanceof ApiError && error.code === 'POST_VERSION_CONFLICT') setConflict(true);
       setServerIssues(postValidationIssues(error));
     },
   });
 
-  const saveNow = async () => {
+  const saveNow = async (scope: SaveScope = 'one') => {
     try {
-      return await save.mutateAsync();
+      return await save.mutateAsync(scope);
     } catch {
       return null;
     }
+  };
+  const saveScoped = (scope: SaveScope) => {
+    setChoosingScope(false);
+    void saveNow(scope);
   };
 
   const noTargets = values.accountIds.length === 0;
@@ -304,7 +334,10 @@ function Composer({
       )
     : [];
   const saveError =
-    save.isError && !conflict && postValidationIssues(save.error).length === 0
+    save.isError &&
+    !conflict &&
+    !(save.error instanceof SeriesNotUpdated) &&
+    postValidationIssues(save.error).length === 0
       ? postErrorMessage(save.error)
       : null;
 
@@ -442,7 +475,7 @@ function Composer({
             size="lg"
             disabled={noTargets || save.isPending}
             aria-busy={save.isPending}
-            onClick={() => void saveNow()}
+            onClick={() => (activeSeriesId ? setChoosingScope(true) : void saveNow())}
           >
             {save.isPending && <Loader aria-hidden className="animate-spin" />}
             {isDraft ? 'Salvar rascunho' : 'Salvar alterações'}
@@ -496,6 +529,13 @@ function Composer({
         </AlertDialogContent>
       </AlertDialog>
 
+      <SeriesScopeDialog
+        open={choosingScope}
+        onOpenChange={setChoosingScope}
+        pending={save.isPending}
+        onChoose={saveScoped}
+      />
+
       {conflict && post && (
         <VersionConflictDialog
           locationId={locationId}
@@ -505,6 +545,51 @@ function Composer({
         />
       )}
     </FormProvider>
+  );
+}
+
+/** Alcance do salvar numa ocorrência: só ela ou ela e as próximas da série (LOP-03.1, 03.2). */
+type SaveScope = 'one' | 'following';
+
+/** O post foi salvo, mas o `PUT` da série falhou: o erro já foi avisado em toast. */
+class SeriesNotUpdated extends Error {
+  constructor(readonly saved: PostDetail) {
+    super('SERIES_NOT_UPDATED');
+  }
+}
+
+/** Escolha ao salvar uma ocorrência (LOP-03.1, LOP-03.2). */
+function SeriesScopeDialog({
+  open,
+  onOpenChange,
+  pending,
+  onChoose,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  pending: boolean;
+  onChoose: (scope: SaveScope) => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent
+        title="Salvar post recorrente"
+        description="Este post faz parte de uma repetição. As ocorrências que já saíram não mudam."
+      >
+        <DialogFooter>
+          <AlertDialogCancel asChild>
+            <Button variant="ghost">Voltar</Button>
+          </AlertDialogCancel>
+          <Button variant="outline" disabled={pending} onClick={() => onChoose('one')}>
+            Só esta
+          </Button>
+          <Button disabled={pending} onClick={() => onChoose('following')}>
+            <Repeat aria-hidden />
+            Esta e as próximas
+          </Button>
+        </DialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

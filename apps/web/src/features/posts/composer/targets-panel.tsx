@@ -24,6 +24,7 @@ import { postsApi, postsKeys } from '../posts-api';
 import { FORMAT_LABEL } from '../previews/parts';
 import { reconnectPath } from './account-picker';
 import { ScheduleDialog } from './schedule-dialog';
+import { hasActiveSeries, SeriesEndAction } from './series-end';
 
 /** Intervalo da consulta do post aberto (CMP-07.7: novo status em até 30 s). */
 export const TARGETS_REFRESH_MS = 15_000;
@@ -173,6 +174,7 @@ export function TargetsPanel({
     !archived &&
     post.targets.every((t) => DELETABLE.has(t.status)) &&
     (allDraft ? can('POSTS_EDIT') : can('POSTS_PUBLISH'));
+  const canEndSeries = canPublish && hasActiveSeries(post);
   const busy = retry.isPending || resolve.isPending || cancelPost.isPending || removePost.isPending;
 
   return (
@@ -181,8 +183,9 @@ export function TargetsPanel({
         <h2 id="targets-panel-title" className="text-base font-semibold">
           Destinos do post
         </h2>
-        {(canCancelPost || canDelete) && (
+        {(canCancelPost || canDelete || canEndSeries) && (
           <div className="flex flex-wrap gap-2">
+            {canEndSeries && <SeriesEndAction locationId={locationId} post={post} disabled={busy} />}
             {canCancelPost && (
               <Button variant="outline" disabled={busy} onClick={() => setConfirm({ kind: 'cancel-post' })}>
                 Cancelar post

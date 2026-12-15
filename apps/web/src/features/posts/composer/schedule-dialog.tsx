@@ -10,6 +10,7 @@ import {
   PLATFORM_LABELS,
   zonedParts,
   type PostDetail,
+  type RepeatRuleData,
   type ScheduleBodyInput,
   type SocialAccountDto,
 } from '@crmsociais/shared';
@@ -32,6 +33,14 @@ import { postsApi, postsKeys } from '../posts-api';
 import { reconnectPath } from './account-picker';
 import { HOUR_PATTERN } from './composer-form';
 import { issueCount } from './issues';
+import {
+  BestTimeSuggestions,
+  REPEAT_OFF,
+  repeatError,
+  repeatRuleOf,
+  RepeatSection,
+  type RepeatState,
+} from './schedule-loop';
 import type { ComposerActionContext } from './composer-page';
 
 /** Mesma janela do servidor (AGE-03.2): de agora até 365 dias. */
@@ -200,6 +209,8 @@ export function ScheduleDialog({
   excludePostId,
   pending,
   error,
+  bestTimes = false,
+  allowRepeat = false,
   onConfirm,
 }: {
   open: boolean;
@@ -215,12 +226,17 @@ export function ScheduleDialog({
   excludePostId?: string;
   pending: boolean;
   error?: ReactNode;
-  onConfirm: (at: string) => void;
+  /** Mostra as sugestões de melhor horário das contas (LOP-01.3). */
+  bestTimes?: boolean;
+  /** Mostra a seção "Repetir" (LOP-02.1); post que já é de uma série não repete de novo. */
+  allowRepeat?: boolean;
+  onConfirm: (at: string, repeat?: RepeatRuleData) => void;
 }) {
   const start = useMemo(() => initialChoice(initial, timeZone), [initial, timeZone]);
   const [date, setDate] = useState(start.date);
   const [time, setTime] = useState(start.time);
   const [checked, setChecked] = useState(false);
+  const [repeat, setRepeat] = useState<RepeatState>(REPEAT_OFF);
   const now = new Date();
   const min = localDate(now, timeZone);
   const max = localDate(now.getTime() + MAX_AHEAD_MS, timeZone);
@@ -241,17 +257,21 @@ export function ScheduleDialog({
   });
   const nameOf = (accountId: string) => accounts.find((item) => item.id === accountId)?.name ?? 'Conta';
 
+  const repeating = allowRepeat && repeat.on;
   const confirm = () => {
     setChecked(true);
     if (problem || !at) return;
-    onConfirm(at.toISOString());
+    if (!repeating) return onConfirm(at.toISOString());
+    if (repeatError(repeat, at, timeZone)) return;
+    onConfirm(at.toISOString(), repeatRuleOf(repeat, at, timeZone));
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader title={title} description={description} />
-        <MonthPicker value={date} min={min} max={max} onChange={setDate} />
+        {/* A chave segue o mês do dia escolhido: uma sugestão em outro mês também troca a grade. */}
+        <MonthPicker key={date.slice(0, 7)} value={date} min={min} max={max} onChange={setDate} />
         <div className="space-y-1.5">
           <label htmlFor="agendar-hora" className="block font-medium">
             Hora (24 h)
@@ -277,7 +297,7 @@ export function ScheduleDialog({
           </datalist>
           {suggestions.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-sm">
-              <span className="text-muted-foreground">Sugestões:</span>
+              <span className="text-muted-foreground">Ajustar para:</span>
               {suggestions.map((value) => (
                 <Button key={value} type="button" variant="outline" size="sm" onClick={() => setTime(value)}>
                   {value}
@@ -289,6 +309,24 @@ export function ScheduleDialog({
             {timezoneLabel(timeZone)}
           </p>
         </div>
+
+        <BestTimeSuggestions
+          enabled={open && bestTimes}
+          locationId={locationId}
+          timeZone={timeZone}
+          accountIds={accountIds}
+          accounts={accounts}
+          date={date}
+          time={time}
+          onPick={(nextDate, nextTime) => {
+            setDate(nextDate);
+            setTime(nextTime);
+          }}
+        />
+
+        {allowRepeat && (
+          <RepeatSection value={repeat} onChange={setRepeat} at={at} date={date} timeZone={timeZone} />
+        )}
 
         <p className="text-sm">
           {at && !problem
@@ -420,7 +458,13 @@ export function ScheduleActions({
     mutationFn: (body: ScheduleBodyInput) => postsApi.schedule(locationId, post!.id, body),
     onSuccess: (saved: PostDetail, body) => {
       const day = localDate(saved.scheduledAt ? new Date(saved.scheduledAt) : new Date(), timeZone);
-      toast.success(body.now ? 'Post enviado para publicação.' : 'Post agendado.');
+      toast.success(
+        body.now
+          ? 'Post enviado para publicação.'
+          : body.repeat
+            ? 'Post agendado com repetição.'
+            : 'Post agendado.',
+      );
       navigate(`/l/${locationId}/calendario?data=${day}`);
       void queryClient.invalidateQueries({ queryKey: postsKeys.all(locationId) });
       void queryClient.invalidateQueries({ queryKey: postsKeys.detail(locationId, saved.id) });
@@ -447,6 +491,8 @@ export function ScheduleActions({
   };
 
   const isDraft = !post || post.status === 'DRAFT';
+  // Ocorrência de série não vira outra série (LOP-02.5, `POST_ALREADY_IN_SERIES`).
+  const canRepeat = !post?.seriesId;
   const scheduleLabel = isDraft ? 'Agendar' : 'Reagendar';
   const accountIds = targets.map((target) => target.accountId);
   const error = schedule.isError ? (
@@ -489,7 +535,9 @@ export function ScheduleActions({
           excludePostId={post.id}
           pending={schedule.isPending}
           error={error}
-          onConfirm={(at) => schedule.mutate({ at })}
+          bestTimes
+          allowRepeat={canRepeat}
+          onConfirm={(at, repeat) => schedule.mutate(repeat ? { at, repeat } : { at })}
         />
       )}
 
@@ -507,6 +555,17 @@ export function ScheduleActions({
                 </li>
               ))}
           </ul>
+          {/* "Repetir" não vale com "Publicar agora" (LOP-02.5): fica à vista, desabilitada. */}
+          {canRepeat && (
+            <RepeatSection
+              value={REPEAT_OFF}
+              onChange={() => undefined}
+              at={null}
+              date={localDate(new Date(), timeZone)}
+              timeZone={timeZone}
+              disabled
+            />
+          )}
           {error}
           <DialogFooter>
             <AlertDialogCancel asChild>
