@@ -45,6 +45,7 @@ const logger = new Logger('FacebookInsights');
 
 export class FacebookInsights implements SocialInsights {
   readonly platform = 'FACEBOOK' as const;
+  readonly dailyWindowDays = 2;
   private readonly graph: MetaGraph;
 
   constructor(config: MetaAppConfig) {

@@ -11,3 +11,10 @@ tokens fictícios. **Não são gravações reais**: a validação em sandbox da 
 documentação do Content Posting API (Direct Post, consultada em 11/12/2026). O id do vídeo vem como
 inteiro acima de 2^53 (`publicaly_available_post_id`, com a grafia da API). Também fictícios: a
 conferência em sandbox (`docs/testes/publicacao-sandbox.md`) troca o que divergir.
+
+## Métricas (`insights-*`, spec 10)
+
+`insights-video.json` (`POST /v2/video/query/` com o vídeo), `insights-video-empty.json` (vídeo fora
+da resposta: apagado ou de outro perfil), `insights-user.json` (`GET /v2/user/info/?fields=follower_count`)
+e `insights-errors.json` (um corpo por `error.code`), montados a partir da documentação da Display
+API (consultada em 15/12/2026). Fictícios: a conferência em sandbox (tarefa 7 da spec 10) troca o que divergir.

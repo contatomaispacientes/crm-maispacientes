@@ -143,7 +143,7 @@ Sem tabela nova. Migration `<timestamp>_metricas_tiktok_youtube`:
 - [ ] 1. **Shared e schema**
   - `METRIC_PLATFORMS` com as quatro, `engagementBaseOf`/`engagementRateOf`, rótulos e tooltip (4.2); migration do índice (4.3) e `data-model.md`; testes do shared.
   - _Requisitos: MTY-03.1, MTY-03.2_
-- [ ] 2. **Adapter do TikTok**
+- [x] 2. **Adapter do TikTok**
   - `tiktok.insights.ts`, fixtures, testes de contrato (seção 2), TikTok privado sem chamada.
   - _Requisitos: MTY-01.2, MTY-01.3, MTY-01.4, MTY-02.1, MTY-NF1, MTY-NF2_
 - [ ] 3. **Adapter do YouTube**
@@ -180,3 +180,4 @@ Sem tabela nova. Migration `<timestamp>_metricas_tiktok_youtube`:
 | --- | --- |
 | 15/12/2026 | Versão inicial em modo entrega (adapters TikTok e YouTube, quatro redes nas estatísticas, base do engajamento). |
 | 15/12/2026 | Aprovada pelo dono, com as cinco decisões da seção 6. |
+| 15/12/2026 | Tarefa 2 (adapter do TikTok): `dailyWindowDays` no contrato `SocialInsights` (Meta 2, TikTok 0; o falso segue a rede); HTTP 401 sem código conhecido vira `ProviderAuthError` `AUTH_ERROR` e outros 4xx sem código, temporário (a seção 2 não fixava); vídeo fora da resposta inclui vídeo de outro perfil (o TikTok só devolve vídeos do dono do token). |

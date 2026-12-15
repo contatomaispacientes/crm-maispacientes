@@ -1,0 +1,196 @@
+/** Contrato das métricas do TikTok contra respostas em `test/fixtures/social/tiktok/insights-*`. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ProviderAuthError, ProviderTemporaryError } from '../social-provider';
+import { InsightsPermissionError, InsightsTargetGoneError, type PublishCredentials } from './social-insights';
+import { TikTokInsights } from './tiktok.insights';
+
+const TOKEN = 'token-do-tiktok';
+const VIDEO_ID = '7450000000000000001';
+const PUBLISH_ID = 'v_pub_file~v2-1.7450000000000000099';
+
+const FIXTURES = join(__dirname, '../../../../test/fixtures/social/tiktok');
+const fixture = (name: string) => JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), 'utf8'));
+const errors = fixture('insights-errors');
+
+type Reply = { status?: number; body: unknown };
+type Call = { url: URL; method: string; headers: Record<string, string>; body: unknown };
+
+/** Responde as chamadas na ordem e guarda o que foi pedido. */
+const api = (...replies: Reply[]) => {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL, init?: RequestInit) => {
+      calls.push({
+        url: new URL(input),
+        method: init?.method ?? 'GET',
+        headers: (init?.headers ?? {}) as Record<string, string>,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      const reply = replies[calls.length - 1];
+      if (!reply) throw new Error('chamada a mais');
+      return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 });
+    }),
+  );
+  return calls;
+};
+
+const ok = (body: unknown): Reply => ({ body });
+const fail = (name: string, status = 400): Reply => ({ status, body: errors[name] });
+
+const insights = new TikTokInsights();
+const credentials: PublishCredentials = { accountId: 'acc-1', externalId: 'open-id-1', accessToken: TOKEN };
+const since = new Date('2026-12-13T08:00:00Z');
+const until = new Date('2026-12-15T08:00:00Z');
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('TikTokInsights.postMetrics', () => {
+  it('[MTY-01.2] views, likes, comments e shares do vídeo; reach e saves nulos', async () => {
+    const calls = api(ok(fixture('insights-video')));
+
+    const values = await insights.postMetrics(credentials, VIDEO_ID, 'VIDEO');
+
+    expect(values).toEqual({ views: 12840, reach: null, likes: 931, comments: 47, shares: 22, saves: null });
+    expect(calls).toHaveLength(1);
+    const [call] = calls;
+    expect(call!.method).toBe('POST');
+    expect(call!.url.origin + call!.url.pathname).toBe('https://open.tiktokapis.com/v2/video/query/');
+    expect(call!.url.searchParams.get('fields')).toBe('id,view_count,like_count,comment_count,share_count');
+    expect(call!.body).toEqual({ filters: { video_ids: [VIDEO_ID] } });
+    expect(call!.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    // O token só vai no cabeçalho, nunca na URL (MTY-NF2).
+    expect(call!.url.toString()).not.toContain(TOKEN);
+  });
+
+  it('[MTY-01.2] contador ausente na resposta fica nulo, nunca zero', async () => {
+    const body = fixture('insights-video');
+    delete body.data.videos[0].share_count;
+    api(ok(body));
+
+    await expect(insights.postMetrics(credentials, VIDEO_ID, 'VIDEO')).resolves.toMatchObject({
+      shares: null,
+      views: 12840,
+    });
+  });
+
+  it('[MTY-01.2] id do vídeo como número acima de 2^53 é comparado sem perder dígitos', async () => {
+    const text = JSON.stringify(fixture('insights-video')).replace(`"${VIDEO_ID}"`, VIDEO_ID);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(text, { status: 200 })),
+    );
+
+    await expect(insights.postMetrics(credentials, VIDEO_ID, 'VIDEO')).resolves.toMatchObject({
+      views: 12840,
+    });
+  });
+
+  it('[MTY-01.4] publish_id de vídeo privado: InsightsTargetGoneError sem chamar a rede', async () => {
+    const calls = api();
+
+    await expect(insights.postMetrics(credentials, PUBLISH_ID, 'VIDEO')).rejects.toBeInstanceOf(
+      InsightsTargetGoneError,
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  it('[MTY-01.2] vídeo ausente de data.videos (post sumido): InsightsTargetGoneError', async () => {
+    api(ok(fixture('insights-video-empty')));
+
+    await expect(insights.postMetrics(credentials, VIDEO_ID, 'VIDEO')).rejects.toBeInstanceOf(
+      InsightsTargetGoneError,
+    );
+  });
+
+  it('[MTY-01.2] access_token_invalid: ProviderAuthError (reconexão)', async () => {
+    api(fail('access_token_invalid', 401));
+
+    await expect(insights.postMetrics(credentials, VIDEO_ID, 'VIDEO')).rejects.toMatchObject({
+      name: 'ProviderAuthError',
+      reason: 'TOKEN_REVOKED',
+    });
+  });
+
+  it('[MTY-01.2] HTTP 401 sem código conhecido: ProviderAuthError', async () => {
+    api({ status: 401, body: {} });
+
+    await expect(insights.postMetrics(credentials, VIDEO_ID, 'VIDEO')).rejects.toBeInstanceOf(
+      ProviderAuthError,
+    );
+  });
+
+  it.each(['scope_not_authorized', 'scope_permission_missed'])(
+    '[MTY-01.3] %s vira InsightsPermissionError, nunca reconexão',
+    async (name) => {
+      api(fail(name, 401));
+
+      const error = await insights.postMetrics(credentials, VIDEO_ID, 'VIDEO').catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(InsightsPermissionError);
+      expect(error).not.toBeInstanceOf(ProviderAuthError);
+    },
+  );
+
+  it('[MTY-01.2] rate_limit_exceeded e 429: ProviderTemporaryError RATE_LIMITED', async () => {
+    api(fail('rate_limit_exceeded'));
+    await expect(insights.postMetrics(credentials, VIDEO_ID, 'VIDEO')).rejects.toMatchObject({
+      name: 'ProviderTemporaryError',
+      kind: 'RATE_LIMITED',
+    });
+
+    api({ status: 429, body: {} });
+    await expect(insights.postMetrics(credentials, VIDEO_ID, 'VIDEO')).rejects.toMatchObject({
+      kind: 'RATE_LIMITED',
+    });
+  });
+
+  it('[MTY-01.2] 5xx: ProviderTemporaryError', async () => {
+    api({ status: 503, body: {} });
+
+    await expect(insights.postMetrics(credentials, VIDEO_ID, 'VIDEO')).rejects.toBeInstanceOf(
+      ProviderTemporaryError,
+    );
+  });
+});
+
+describe('TikTokInsights.accountMetrics', () => {
+  it('[MTY-02.1] seguidores do perfil, sem série diária; janela diária 0', async () => {
+    const calls = api(ok(fixture('insights-user')));
+
+    const result = await insights.accountMetrics(credentials, since, until);
+
+    expect(result).toEqual({ followers: 4512, days: [] });
+    expect(insights.dailyWindowDays).toBe(0);
+    const [call] = calls;
+    expect(call!.method).toBe('GET');
+    expect(call!.url.origin + call!.url.pathname).toBe('https://open.tiktokapis.com/v2/user/info/');
+    expect(call!.url.searchParams.get('fields')).toBe('follower_count');
+    expect(call!.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    expect(call!.url.toString()).not.toContain(TOKEN);
+  });
+
+  it('[MTY-02.1] scope_not_authorized (user.info.stats) vira InsightsPermissionError', async () => {
+    api(fail('scope_not_authorized', 401));
+
+    await expect(insights.accountMetrics(credentials, since, until)).rejects.toBeInstanceOf(
+      InsightsPermissionError,
+    );
+  });
+
+  it('[MTY-02.1] access_token_invalid: ProviderAuthError; limite: temporário', async () => {
+    api(fail('access_token_invalid', 401));
+    await expect(insights.accountMetrics(credentials, since, until)).rejects.toBeInstanceOf(
+      ProviderAuthError,
+    );
+
+    api(fail('rate_limit_exceeded', 429));
+    await expect(insights.accountMetrics(credentials, since, until)).rejects.toMatchObject({
+      kind: 'RATE_LIMITED',
+    });
+  });
+});

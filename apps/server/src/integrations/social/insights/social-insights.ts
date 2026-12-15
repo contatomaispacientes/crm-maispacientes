@@ -11,8 +11,8 @@ import type { PublishCredentials } from '../publishers/social-publisher';
 
 export type { PublishCredentials };
 
-/** Redes com coleta nesta entrega (seção 1). */
-export type InsightsPlatform = 'INSTAGRAM' | 'FACEBOOK';
+/** Redes com adapter de métricas (spec 04; TikTok e YouTube pela spec 10). */
+export type InsightsPlatform = 'INSTAGRAM' | 'FACEBOOK' | 'TIKTOK' | 'YOUTUBE';
 export const INSIGHTS_PLATFORMS: readonly InsightsPlatform[] = ['INSTAGRAM', 'FACEBOOK'];
 
 /**
@@ -53,6 +53,11 @@ export interface AccountMetrics {
 
 export interface SocialInsights {
   readonly platform: InsightsPlatform;
+  /**
+   * Quantos dias completos da rede a coleta diária pede (`lastCompleteMetaDays(now, n)`): Meta 2,
+   * YouTube 3, TikTok 0 (só seguidores; spec 10, seção 4.2).
+   */
+  readonly dailyWindowDays: number;
   /** Métricas acumuladas do post (`externalPostId` = `post_targets.external_id`). */
   postMetrics(
     credentials: PublishCredentials,
