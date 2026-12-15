@@ -23,7 +23,10 @@ import {
   type NotificationsJob,
 } from '../../src/modules/notifications/notifications-queue';
 import { NotificationsProcessor } from '../../src/modules/notifications/notifications.processor';
-import { NotificationsService } from '../../src/modules/notifications/notifications.service';
+import {
+  NOTIFICATION_EMAIL_KINDS,
+  NotificationsService,
+} from '../../src/modules/notifications/notifications.service';
 import { NotificationsCleanupSweepService } from '../../src/modules/scheduling/notifications-cleanup-sweep';
 import { LOCK_KEY } from '../../src/modules/scheduling/scheduler-keys';
 import { RecipientsService } from '../../src/modules/users/recipients.service';
@@ -255,6 +258,34 @@ describe('[NOT-04] notify', () => {
     expect(text).not.toContain('segredo');
   });
 
+  it('[NOT-04.3] só os tipos de NOTIFICATION_EMAIL_KINDS enfileiram notification-email (sem duplicar resumo e e-mails antigos)', async () => {
+    expect([...NOTIFICATION_EMAIL_KINDS].sort()).toEqual(
+      [
+        'APPROVAL_APPROVED',
+        'APPROVAL_CHANGES_REQUESTED',
+        'APPROVAL_HELD',
+        'APPROVAL_REQUESTED',
+        'REPORT_FAILED',
+      ].sort(),
+    );
+    const postId = randomUUID();
+    const others = [
+      event({ kind: 'CLIENT_APPROVED', data: { postId, linkId: randomUUID(), clientName: null } }),
+      event({
+        kind: 'POST_FAILED',
+        data: { postId, targetId: randomUUID(), accountName: 'Página' },
+      }),
+      event({ kind: 'ACCOUNT_NEEDS_REAUTH', data: { accountId: randomUUID(), accountName: 'Página' } }),
+      event({ kind: 'ACCOUNT_EXPIRING', data: { accountId: randomUUID(), accountName: 'Página', days: 7 } }),
+      event({ kind: 'INVITE_ACCOUNTS_CONNECTED', data: { inviteId: randomUUID(), count: 2 } }),
+    ];
+    for (const e of others) await notify(e);
+    expect(await db.notification.count({ where: { userId: { in: [owner, manager] } } })).toBe(10);
+    expect(await emailJobs()).toHaveLength(0);
+    await notify(event({ kind: 'APPROVAL_HELD', data: { postId, targetId: randomUUID() } }));
+    expect(await emailJobs()).toHaveLength(2);
+  });
+
   it('[NOT-04.2] emailEnabled: sem linha tudo ligado; desligado por grupo', async () => {
     const service = app.get(NotificationsService);
     expect(await service.emailEnabled(ids.agencyA, owner, 'PUBLISHING')).toBe(true);
@@ -335,7 +366,9 @@ describe('[NOT-02] destinatários', () => {
         agencyRole: 'OWNER',
       },
     });
-    const got = await app.get(RecipientsService).approvers(ids.agencyA, ids.locationA1);
+    const got = (await app.get(RecipientsService).approvers(ids.agencyA, ids.locationA1)).map(
+      (r) => r.userId,
+    );
     expect(got.sort()).toEqual([owner, manager, admin].sort());
   });
 
@@ -343,7 +376,13 @@ describe('[NOT-02] destinatários', () => {
     const post = await db.post.create({
       data: { locationId: ids.locationA1, caption: 'x', createdBy: editor },
     });
-    const recipients = app.get(RecipientsService);
+    const service = app.get(RecipientsService);
+    const recipients = {
+      postStakeholders: async (...args: [string, string, string]) =>
+        (await service.postStakeholders(...args)).map((r) => r.userId),
+      linkCreator: async (...args: [string, string, string]) =>
+        (await service.linkCreator(...args)).map((r) => r.userId),
+    };
     expect(await recipients.postStakeholders(ids.agencyA, ids.locationA1, post.id)).toEqual([editor]);
     await db.postApprovalEvent.create({
       data: {

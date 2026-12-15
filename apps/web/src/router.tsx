@@ -15,6 +15,7 @@ import { SelectAccountsPage } from '@/features/connections/select-accounts-page'
 import { DataDeletionPage, PrivacyPage, TermsPage } from '@/features/legal/legal-pages';
 import { ImportPage } from '@/features/imports/import-page';
 import { LocationRoute } from '@/features/location/location-context';
+import { NotificationsPage } from '@/features/notifications/notifications-page';
 import { StatisticsPage } from '@/features/metrics/statistics-page';
 import { EditPostPage, NewPostPage } from '@/features/posts/composer/composer-page';
 import { AppLayout } from '@/layouts/AppLayout';
@@ -172,6 +173,8 @@ export const routes: RouteObject[] = [
             ],
           },
           { path: 'conta', element: <AccountPage /> },
+          // Spec 09 (NOT-01.5): notificações de todas as sub-contas que a pessoa acessa.
+          { path: 'notificacoes', element: <NotificationsPage /> },
           { path: '*', element: <NotFound /> },
         ],
       },

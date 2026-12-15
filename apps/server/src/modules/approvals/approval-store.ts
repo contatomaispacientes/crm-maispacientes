@@ -41,7 +41,7 @@ export interface ApprovalStep {
 }
 
 export type ApprovalStepResult =
-  | { ok: true; to: ApprovalStatus; released: ReleasedTarget[] }
+  | { ok: true; to: ApprovalStatus; released: ReleasedTarget[]; eventId: string | null }
   | { ok: false; error: 'APPROVAL_DISABLED' | 'APPROVAL_INVALID_TRANSITION' };
 
 export interface ReleasedTarget {
@@ -77,14 +77,15 @@ export async function applyApprovalStep(
     if (to === 'APPROVED') {
       await tx.post.updateMany({ where: { id: postId, locationId }, data: { approvedVersion: postVersion } });
     }
-    return { ok: true, to, released: [] };
+    return { ok: true, to, released: [], eventId: null };
   }
 
   await tx.post.updateMany({
     where: { id: postId, locationId },
     data: { approvalStatus: to, ...(to === 'APPROVED' && { approvedVersion: postVersion }) },
   });
-  await tx.postApprovalEvent.create({
+  const event = await tx.postApprovalEvent.create({
+    select: { id: true },
     data: {
       postId,
       locationId,
@@ -117,7 +118,7 @@ export async function applyApprovalStep(
     tx,
   );
   const released = to === 'APPROVED' ? await releaseApprovalHolds(tx, audit, locationId, [postId]) : [];
-  return { ok: true, to, released };
+  return { ok: true, to, released, eventId: event.id };
 }
 
 /**

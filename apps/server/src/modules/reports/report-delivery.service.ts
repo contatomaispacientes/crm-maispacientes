@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
+import { tenantContext } from '../../common/tenant/tenant-context';
 import { MailAdapter } from '../../integrations/mail/mail.adapter';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { RecipientsService } from '../users/recipients.service';
 import { monthlyReportEmail } from './report-email';
 import { monthValue } from './report-month';
 import { REPORT_RETRY_DELAYS_MS, type MonthlyReportJob, type ReportSentProgress } from './reports-queue';
@@ -41,6 +44,8 @@ export class ReportDeliveryService {
     private readonly reports: ReportsService,
     private readonly mail: MailAdapter,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
+    private readonly recipients: RecipientsService,
   ) {}
 
   async deliver(job: MonthlyReportJob, attempt: DeliveryAttempt, now = new Date()): Promise<DeliveryOutcome> {
@@ -48,6 +53,8 @@ export class ReportDeliveryService {
     const deliveryId = job.kind === 'AUTO' ? await this.autoDelivery(locationId, month) : job.deliveryId;
 
     let failure: unknown;
+    /** A linha foi a `FAILED` nesta execução (sem destinos ou tentativas esgotadas). */
+    let failedNow = false;
     const outcome = await this.prisma.tenantTransaction(async (tx): Promise<DeliveryOutcome> => {
       const [row] = await tx.$queryRaw<Array<{ status: string; kind: string }>>`
         SELECT status::text AS status, kind::text AS kind FROM report_deliveries
@@ -73,6 +80,7 @@ export class ReportDeliveryService {
           where: { id: deliveryId },
           data: { status: 'FAILED', failedAt: now, recipientsCount: 0 },
         });
+        failedNow = true;
         await this.audit.record(
           { ...audit, action: 'report.failed', data: { month, kind: job.kind, recipientsCount: 0 } },
           tx,
@@ -107,6 +115,7 @@ export class ReportDeliveryService {
           data: { ...data, recipientsCount: recipients.length },
         });
         if (attempt.last) {
+          failedNow = true;
           await this.audit.record(
             {
               ...audit,
@@ -134,10 +143,37 @@ export class ReportDeliveryService {
       return 'SENT';
     }, LOCK_TX);
 
+    // Spec 09 (NOT-03.2): depois do commit, o automático que terminou em `FAILED` vai ao sino (e ao
+    // e-mail de Relatórios) de quem gerencia relatórios; uma vez por envio.
+    if (failedNow && job.kind === 'AUTO') await this.notifyFailed(locationId, deliveryId, month);
+
     // A falha ficou registrada (a transação fez commit); o BullMQ agenda a nova tentativa.
     if (failure !== undefined) throw failure instanceof Error ? failure : new Error(String(failure));
     this.logger.log({ msg: 'report_delivery', deliveryId, locationId, month, kind: job.kind, outcome });
     return outcome;
+  }
+
+  private async notifyFailed(locationId: string, deliveryId: string, month: string): Promise<void> {
+    try {
+      const { agencyId } = tenantContext.get();
+      if (!agencyId) throw new Error('relatório sem agência no contexto');
+      const recipients = await this.recipients.approvers(agencyId, locationId);
+      await this.notifications.notify({
+        agencyId,
+        locationId,
+        kind: 'REPORT_FAILED',
+        recipients: recipients.map((r) => r.userId),
+        dedupeKey: `report-failed:${deliveryId}`,
+        data: { deliveryId, month },
+      });
+    } catch (error) {
+      this.logger.warn({
+        msg: 'report_failed_notify_error',
+        deliveryId,
+        locationId,
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
   }
 
   /** A linha `AUTO` do mês: cria se não existe; a segunda criação esbarra no único parcial. */

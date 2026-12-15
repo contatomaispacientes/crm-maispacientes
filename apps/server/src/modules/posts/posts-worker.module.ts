@@ -6,7 +6,9 @@ import { MailModule } from '../../integrations/mail/mail.module';
 import { StorageModule } from '../../integrations/storage/storage.module';
 import { AuditService } from '../audit/audit.service';
 import { SocialAuthWorkerModule } from '../connections/social-auth-worker.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { RecipientsService } from '../users/recipients.service';
+import { ApprovalHeldNotifier } from './approval-held-notifier';
 import { CommentService } from './comment.service';
 import { ApiPostDispatcher, PostDispatcher } from './post-dispatcher';
 import { PostFailedMailer, PostFailedNotifier } from './post-failed-mail';
@@ -34,6 +36,7 @@ import { SeriesService } from './series.service';
     StorageModule,
     MailModule,
     PostsDispatchModule,
+    NotificationsModule,
     BullModule.registerQueue({ name: SERIES_QUEUE }),
   ],
   providers: [
@@ -49,6 +52,7 @@ import { SeriesService } from './series.service';
     RecipientsService,
     PostFailedMailer,
     PostFailedNotifier,
+    ApprovalHeldNotifier,
     PostsService,
     SeriesService,
     SeriesProcessor,

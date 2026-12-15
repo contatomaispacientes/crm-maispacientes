@@ -8,6 +8,11 @@ import { ENV } from '../../config/env.module';
 import { MailAdapter } from '../../integrations/mail/mail.adapter';
 import { ConnectionNoticeMailer } from '../connections/connection-notice.mailer';
 import { InviteConnectedMailer } from '../connections/invite-connected.mailer';
+import {
+  CLIENT_DECISIONS_DIGEST_JOB,
+  type ClientDecisionsDigestJob,
+  ClientDecisionsDigestMailer,
+} from '../notifications/client-decisions-digest';
 import { PostFailedMailer } from '../posts/post-failed-mail';
 import { inviteEmail, inviteLink } from './invite-email';
 import {
@@ -25,7 +30,7 @@ import {
 
 /**
  * Consumidor da fila `mail` (processo worker): convites de usuário, avisos de conta, contas do
- * convite e falhas de publicação.
+ * convite, falhas de publicação e o resumo das decisões do cliente (spec 09).
  */
 @Processor(MAIL_QUEUE)
 export class MailProcessor extends WorkerHost {
@@ -36,6 +41,7 @@ export class MailProcessor extends WorkerHost {
     private readonly connectionNotice: ConnectionNoticeMailer,
     private readonly inviteConnected: InviteConnectedMailer,
     private readonly postFailed: PostFailedMailer,
+    private readonly clientDigest: ClientDecisionsDigestMailer,
     @Inject(ENV) private readonly env: Env,
   ) {
     super();
@@ -69,6 +75,15 @@ export class MailProcessor extends WorkerHost {
         if (!data.locationId) throw new Error('e-mail de falha sem sub-conta');
         UuidSchema.parse(data.postId);
         await this.postFailed.send(data);
+        return;
+      }
+      if (job.name === CLIENT_DECISIONS_DIGEST_JOB) {
+        const data = job.data as unknown as ClientDecisionsDigestJob;
+        if (!data.locationId) throw new Error('resumo do cliente sem sub-conta');
+        UuidSchema.parse(data.linkId);
+        UuidSchema.parse(data.userId);
+        if (!Number.isSafeInteger(data.windowStart)) throw new Error('janela do resumo inválida');
+        await this.clientDigest.send(data);
         return;
       }
       throw new Error(`job de e-mail desconhecido: ${job.name}`);

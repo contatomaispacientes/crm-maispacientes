@@ -121,6 +121,8 @@ describe('minha conta', () => {
     const { calls } = mockApi({
       'GET /auth/me': me('MEMBER', true),
       'POST /auth/totp/disable': () => apiError(401, 'TOTP_INVALID'),
+      // O bloco de e-mails (spec 09) também está em /conta: sem ele, o erro dele seria outro alerta.
+      'GET /me/notification-preferences': () => json({ emailDisabled: [] }),
     });
     const actor = userEvent.setup();
     renderApp('/conta');

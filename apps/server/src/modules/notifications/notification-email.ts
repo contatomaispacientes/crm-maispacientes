@@ -14,15 +14,10 @@ import { MailAdapter, type MailMessage } from '../../integrations/mail/mail.adap
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { escapeHtml } from '../users/invite-email';
 import type { NotificationEmailJob } from './notifications-queue';
+import { withPreferencesFooter } from './preferences-footer';
 import { NotificationsService } from './notifications.service';
 
 const trimSlash = (url: string) => url.replace(/\/+$/, '');
-
-/** NOT-04.4: rodapé de todo e-mail de notificação, com o link para "Minha conta" (preferências). */
-export const accountLink = (appUrl: string) => `${trimSlash(appUrl)}/conta`;
-
-export const NOTIFICATION_EMAIL_FOOTER =
-  'Você recebe este e-mail pelas suas preferências de notificação. Para mudar, acesse Minha conta:';
 
 export interface NotificationEmailContent {
   to: string;
@@ -34,30 +29,33 @@ export interface NotificationEmailContent {
   appUrl: string;
 }
 
-/** E-mail de um evento (spec 09, 3.4): título do shared, sub-conta, trecho, link e rodapé. */
+/**
+ * E-mail de um evento (spec 09, 3.4): título do shared, sub-conta, trecho e link do destino, com o
+ * rodapé de preferências comum aos avisos (NOT-04.4, `withPreferencesFooter`).
+ */
 export function notificationEmail(input: NotificationEmailContent): MailMessage {
   const title = notificationTitle(input.kind, input.data);
   const detail = notificationDetail(input.kind, input.data);
   const link = `${trimSlash(input.appUrl)}${notificationHref(input.kind, input.locationId, input.data)}`;
-  const account = accountLink(input.appUrl);
   const intro = `${title} em ${input.locationName}.`;
-  return {
-    to: input.to,
-    subject: `${title} · ${input.locationName}`,
-    text:
-      `Olá, ${input.name}.\n\n${intro}\n` +
-      (detail ? `\n“${detail}”\n` : '') +
-      `\nVeja na plataforma:\n${link}\n\n—\n${NOTIFICATION_EMAIL_FOOTER}\n${account}\n`,
-    html: [
-      `<p>Olá, ${escapeHtml(input.name)}.</p>`,
-      `<p>${escapeHtml(intro)}</p>`,
-      ...(detail ? [`<blockquote>${escapeHtml(detail)}</blockquote>`] : []),
-      `<p><a href="${escapeHtml(link)}">Abrir na plataforma</a></p>`,
-      `<p>Se o botão não abrir, copie este endereço:<br>${escapeHtml(link)}</p>`,
-      `<hr>`,
-      `<p><small>${escapeHtml(NOTIFICATION_EMAIL_FOOTER)} <a href="${escapeHtml(account)}">Minha conta</a></small></p>`,
-    ].join('\n'),
-  };
+  return withPreferencesFooter(
+    {
+      to: input.to,
+      subject: `${title} · ${input.locationName}`,
+      text:
+        `Olá, ${input.name}.\n\n${intro}\n` +
+        (detail ? `\n“${detail}”\n` : '') +
+        `\nVeja na plataforma:\n${link}\n`,
+      html: [
+        `<p>Olá, ${escapeHtml(input.name)}.</p>`,
+        `<p>${escapeHtml(intro)}</p>`,
+        ...(detail ? [`<blockquote>${escapeHtml(detail)}</blockquote>`] : []),
+        `<p><a href="${escapeHtml(link)}">Abrir na plataforma</a></p>`,
+        `<p>Se o botão não abrir, copie este endereço:<br>${escapeHtml(link)}</p>`,
+      ].join('\n'),
+    },
+    input.appUrl,
+  );
 }
 
 /** Consumidor do job `notifications/notification-email`. Roda no contexto do tenant do job (RLS). */

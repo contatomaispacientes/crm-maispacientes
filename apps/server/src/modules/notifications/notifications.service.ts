@@ -13,7 +13,7 @@ import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { NotificationsQueue } from './notifications-queue';
 
 /** Um evento a notificar (contrato da seção 3.4 da spec 09, entre as tarefas 3 e 4). */
-export interface NotificationEvent {
+export interface NotifyEvent {
   agencyId: string;
   locationId: string;
   kind: NotificationKind;
@@ -25,6 +25,20 @@ export interface NotificationEvent {
   dedupeKey: string;
   data: NotificationData;
 }
+
+/**
+ * Tipos cujo e-mail sai pelo job `notification-email` (um por evento). Os demais já têm e-mail
+ * próprio, que consulta `emailEnabled`: decisões do cliente vão no resumo `client-decisions-digest`
+ * (NOT-02.3) e falha, avisos de conta e convite seguem nos e-mails de antes (NOT-03.1). Assim
+ * ninguém recebe o mesmo aviso duas vezes.
+ */
+export const NOTIFICATION_EMAIL_KINDS: ReadonlySet<NotificationKind> = new Set<NotificationKind>([
+  'APPROVAL_REQUESTED',
+  'APPROVAL_APPROVED',
+  'APPROVAL_CHANGES_REQUESTED',
+  'APPROVAL_HELD',
+  'REPORT_FAILED',
+]);
 
 /** Chave gravada para uma pessoa: o único (`user_id`, `dedupe_key`) faz o evento repetido não duplicar. */
 export const personalDedupeKey = (dedupeKey: string, userId: string) => `${dedupeKey}:${userId}`;
@@ -48,15 +62,7 @@ export class NotificationsService {
    * NOT-01, NOT-04.2, NOT-04.3, NOT-NF2. Chamado depois do commit da ação; nunca lança: uma falha
    * aqui é logada (só ids) e não desfaz nem atrasa a ação que gerou o evento.
    */
-  async notify(e: {
-    agencyId: string;
-    locationId: string;
-    kind: NotificationKind;
-    recipients: string[];
-    excludeUserId?: string | null;
-    dedupeKey: string;
-    data: NotificationData;
-  }): Promise<void> {
+  async notify(e: NotifyEvent): Promise<void> {
     try {
       await runInTenant({ agencyId: e.agencyId, locationId: e.locationId }, () => this.write(e));
     } catch (error) {
@@ -90,7 +96,7 @@ export class NotificationsService {
     }
   }
 
-  private async write(e: NotificationEvent): Promise<void> {
+  private async write(e: NotifyEvent): Promise<void> {
     const data = parseNotificationData(e.kind, e.data) as Prisma.InputJsonObject;
     const wanted = [...new Set(e.recipients)].filter((id) => id !== e.excludeUserId);
     if (wanted.length === 0) return;
@@ -116,7 +122,7 @@ export class NotificationsService {
       skipDuplicates: true,
       select: { id: true, userId: true },
     });
-    if (created.length === 0) return;
+    if (created.length === 0 || !NOTIFICATION_EMAIL_KINDS.has(e.kind)) return;
 
     const group = notificationGroupOf(e.kind);
     const disabled = await this.disabledGroups(
