@@ -1,6 +1,6 @@
 # 08 — Aprovação (modo entrega) · Spec
 
-> Status: **Em revisão** (15/12/2026, modo entrega) · Prefixo: `APR` · Depende de: 02 (Motor), 03 (Composer e calendário), 01 (convite público, formato do token) · Marco: M9 (primeira entrega)
+> Status: **Aprovado** (15/12/2026, modo entrega) · Prefixo: `APR` · Depende de: 02 (Motor), 03 (Composer e calendário), 01 (convite público, formato do token) · Marco: M9 (primeira entrega)
 > Modo entrega: um documento só (requisitos + design + tarefas), aprovado uma vez. O escopo foi escolhido pelo dono em 15/12/2026: aprovação interna e link de aprovação do cliente. Notificações (sino e e-mail) ficam para uma spec própria.
 
 ## 1. Contexto e escopo
@@ -221,3 +221,4 @@ Roles: `crm_app` com DML nas tabelas e colunas novas; `crm_system` não lê nada
 | Data | Mudança |
 | --- | --- |
 | 15/12/2026 | Versão inicial em modo entrega (aprovação interna e link do cliente). `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
+| 15/12/2026 | Aprovada pelo dono, com as sete decisões da seção 5. |
