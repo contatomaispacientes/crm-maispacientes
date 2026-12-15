@@ -3,8 +3,11 @@ export const E2E = {
   agencyId: 'e2e00000-0000-4000-8000-000000000001',
   locationId: 'e2e00000-0000-4000-8000-000000000010',
   volumeLocationId: 'e2e00000-0000-4000-8000-000000000011',
+  /** Sub-conta do E2E do loop inteligente (spec 06): séries e importações não tocam o calendário. */
+  loopLocationId: 'e2e00000-0000-4000-8000-000000000012',
   managerEmail: 'e2e-manager@e2e.local',
   perfEmail: 'e2e-perf@e2e.local',
+  loopEmail: 'e2e-loop@e2e.local',
   /** Senha só do banco de dev (política: 12+ caracteres, sem o e-mail nem nomes de papel). */
   password: 'Calendario-E2E-2026!',
   volumePosts: 500,

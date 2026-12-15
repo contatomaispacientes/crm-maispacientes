@@ -4,10 +4,11 @@
  *   tsx ../../e2e/fixtures/db-setup.ts <arquivo-de-saída.json>
  *   tsx ../../e2e/fixtures/db-setup.ts --clean   (global-teardown: apaga os posts do E2E)
  *
- * Agência própria ("Agência E2E"), isolada da agência do seed: duas sub-contas, dois MANAGER
- * (um por spec, para não esbarrar no limite de login nem na rotação do refresh), contas falsas
- * ACTIVE nas quatro redes (sem grant nem token: o publisher é o falso, com `NODE_ENV=test`).
- * A cada execução apaga os posts das sub-contas E2E e recria os posts de base.
+ * Agência própria ("Agência E2E"), isolada da agência do seed: três sub-contas, três MANAGER
+ * (um por arquivo de teste, para não esbarrar no limite de login nem na rotação do refresh), contas
+ * falsas ACTIVE (as quatro redes na principal, só o Facebook nas outras; sem grant nem token: o
+ * publisher é o falso, com `NODE_ENV=test`).
+ * A cada execução apaga os posts e as importações das sub-contas E2E e recria os posts de base.
  * Nunca escreve senha nem e-mail na saída.
  */
 import { randomUUID } from 'node:crypto';
@@ -26,6 +27,19 @@ const ACCOUNTS: { platform: SocialPlatform; type: string; authProvider: string; 
   { platform: 'TIKTOK', type: 'TIKTOK_PROFILE', authProvider: 'TIKTOK', name: 'TikTok E2E' },
   { platform: 'YOUTUBE', type: 'YOUTUBE_CHANNEL', authProvider: 'GOOGLE', name: 'YouTube E2E' },
 ];
+
+const LOCATIONS = [E2E.locationId, E2E.volumeLocationId, E2E.loopLocationId] as const;
+
+/**
+ * Apaga os posts da sub-conta (o post-modelo leva a série junto) e depois as importações, que os
+ * posts referenciam com `ON DELETE RESTRICT`.
+ */
+async function clearPosts(prisma: AppPrismaService, locationId: string) {
+  await prisma.tenantTransaction(async (tx) => {
+    await tx.post.deleteMany({ where: { locationId } });
+    await tx.postImport.deleteMany({ where: { locationId } });
+  });
+}
 
 /** Primeiro dia (`AAAA-MM-01`) do mês `offset` meses depois do atual, no fuso da sub-conta. */
 function monthStart(offset: number): string {
@@ -49,10 +63,8 @@ async function main() {
   if (out === '--clean') {
     // Sem posts agendados do E2E no banco de dev: um scheduler de dev não tenta publicá-los.
     try {
-      for (const locationId of [E2E.locationId, E2E.volumeLocationId]) {
-        await runInTenant({ agencyId: E2E.agencyId, locationId }, () =>
-          prisma.db.post.deleteMany({ where: { locationId } }),
-        );
+      for (const locationId of LOCATIONS) {
+        await runInTenant({ agencyId: E2E.agencyId, locationId }, () => clearPosts(prisma, locationId));
       }
       process.stdout.write('Posts do E2E apagados.\n');
     } finally {
@@ -76,6 +88,7 @@ async function main() {
         for (const [id, name] of [
           [E2E.locationId, 'E2E Calendário'],
           [E2E.volumeLocationId, 'E2E Volume'],
+          [E2E.loopLocationId, 'E2E Loop'],
         ] as const) {
           await tx.location.upsert({
             where: { id },
@@ -87,6 +100,7 @@ async function main() {
         for (const [key, email, locationId] of [
           ['manager', E2E.managerEmail, E2E.locationId],
           ['perf', E2E.perfEmail, E2E.volumeLocationId],
+          ['loop', E2E.loopEmail, E2E.loopLocationId],
         ] as const) {
           const found = await tx.user.findUnique({ where: { email } });
           if (found && found.agencyId !== E2E.agencyId)
@@ -114,10 +128,10 @@ async function main() {
     );
 
     const accountIds: Record<string, Record<string, string>> = {};
-    for (const locationId of [E2E.locationId, E2E.volumeLocationId]) {
+    for (const locationId of LOCATIONS) {
+      await runInTenant({ agencyId: E2E.agencyId, locationId }, () => clearPosts(prisma, locationId));
       accountIds[locationId] = await runInTenant({ agencyId: E2E.agencyId, locationId }, () =>
         prisma.tenantTransaction(async (tx) => {
-          await tx.post.deleteMany({ where: { locationId } });
           const ids: Record<string, string> = {};
           const wanted = locationId === E2E.locationId ? ACCOUNTS : ACCOUNTS.slice(0, 1);
           for (const account of wanted) {
