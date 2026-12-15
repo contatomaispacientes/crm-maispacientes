@@ -1,5 +1,6 @@
 import {
   deltaPct,
+  EXPORT_MAX_ROWS,
   type Kpi,
   KPIS,
   type KpiValue,
@@ -8,6 +9,7 @@ import {
   type MetricAlert,
   type MetricPlatform,
   type MetricsDailyResponse,
+  type MetricsExportQueryInput,
   type MetricsFilterInput,
   type MetricsOverviewResponse,
   type MetricsPostItem,
@@ -27,6 +29,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { socialAccountNotFound } from '../posts/posts.errors';
 import { thumbnailOf } from '../posts/post-view';
+import { exportTooLarge } from '../reports/reports.errors';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -82,6 +85,50 @@ interface ItemRow {
   engagement_rate: number | null;
   media_kind: string | null;
   media_key: string | null;
+}
+
+interface ExportRowRaw {
+  platform: MetricPlatform;
+  format: PostFormat;
+  published_at: Date;
+  caption: string;
+  permalink: string | null;
+  collected_at: Date | null;
+  account_name: string;
+  views: number | null;
+  reach: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  saves: number | null;
+  engagement: number | null;
+  engagement_rate: number | null;
+}
+
+/** Uma linha do CSV ainda sem formatação; nulo = métrica ausente (célula vazia, REL-02.2). */
+export interface MetricsExportRow {
+  platform: MetricPlatform;
+  format: PostFormat;
+  publishedAt: Date;
+  accountName: string;
+  caption: string;
+  permalink: string | null;
+  collectedAt: Date | null;
+  views: number | null;
+  reach: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  saves: number | null;
+  engagement: number | null;
+  /** Fração (0,0435), não porcentagem. */
+  engagementRate: number | null;
+}
+
+export interface MetricsExport {
+  locationName: string;
+  timezone: string;
+  rows: MetricsExportRow[];
 }
 
 /** Ordenação por lista fechada (MET-06.2, ADR-004): nada do cliente vira SQL. */
@@ -274,6 +321,58 @@ export class MetricsService {
         engagementRate: num(row.engagement_rate),
       }));
       return { items, total: totals.posts, totals };
+    });
+  }
+
+  /**
+   * REL-02.1, REL-02.3, REL-02.4: linhas do CSV da mesma base da tabela, sem paginação. Conta antes
+   * e recusa acima de `EXPORT_MAX_ROWS`, sem carregar o recorte grande.
+   */
+  exportRows(locationId: string, filter: MetricsExportQueryInput): Promise<MetricsExport> {
+    return this.prisma.tenantTransaction(async (tx) => {
+      const scope = await this.scopeOf(tx, locationId, filter);
+      const window = windowOf(filter.from, filter.to, scope.timezone);
+      const [counted] = await tx.$queryRaw<Array<{ total: number }>>`
+        ${baseCte(scope, window)}
+        SELECT count(*)::int AS total FROM base b`;
+      if (counted!.total > EXPORT_MAX_ROWS) throw exportTooLarge(counted!.total);
+
+      const sort = SORT_SQL[filter.sort];
+      const order = ORDER_SQL[filter.order];
+      const rows = await tx.$queryRaw<ExportRowRaw[]>`
+        ${baseCte(scope, window)}
+        SELECT b.platform::text AS platform, b.format::text AS format, b.published_at, b.caption,
+               b.permalink, b.collected_at, s.name AS account_name,
+               b.views, b.reach, b.likes, b.comments, b.shares, b.saves,
+               b.engagement::float8 AS engagement, b.engagement_rate
+        FROM base b
+        JOIN social_accounts s ON s.id = b.account_id AND s.location_id = ${scope.locationId}::uuid
+        ORDER BY ${sort} ${order} NULLS LAST, b.published_at DESC, b.target_id`;
+      const { name } = await tx.location.findFirstOrThrow({
+        where: { id: locationId },
+        select: { name: true },
+      });
+      return {
+        locationName: name,
+        timezone: scope.timezone,
+        rows: rows.map((row) => ({
+          platform: row.platform,
+          format: row.format,
+          publishedAt: row.published_at,
+          accountName: row.account_name,
+          caption: row.caption,
+          permalink: row.permalink,
+          collectedAt: row.collected_at,
+          views: row.views,
+          reach: row.reach,
+          likes: row.likes,
+          comments: row.comments,
+          shares: row.shares,
+          saves: row.saves,
+          engagement: num(row.engagement),
+          engagementRate: num(row.engagement_rate),
+        })),
+      };
     });
   }
 

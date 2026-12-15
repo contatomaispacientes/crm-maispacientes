@@ -6,6 +6,7 @@ import type {
   MetricsPostsResponse,
 } from '@crmsociais/shared';
 import { get } from '@/lib/api';
+import { downloadFile } from '@/lib/download';
 import type { Query } from '@/lib/http';
 
 const enc = encodeURIComponent;
@@ -16,12 +17,14 @@ export type MetricsFilters = MetricsFilterInput;
 /** Consulta da tabela de posts (MET-06.2). */
 export type MetricsPostsFilters = Pick<MetricsPostsQueryInput, 'sort' | 'order' | 'page' | 'pageSize'> &
   MetricsFilters;
+/** Filtros do CSV (REL-02.1): os da tabela, sem paginação. */
+export type MetricsExportFilters = Pick<MetricsPostsQueryInput, 'sort' | 'order'> & MetricsFilters;
 
 const csv = (items: readonly string[] | undefined) =>
   items && items.length > 0 ? items.join(',') : undefined;
 
 /** Listas vão separadas por vírgula, como o `MetricsFilter` do shared aceita. */
-export function metricsQuery(filters: MetricsFilters | MetricsPostsFilters): Query {
+export function metricsQuery(filters: MetricsFilters | MetricsPostsFilters | MetricsExportFilters): Query {
   const { accountIds, platforms, ...rest } = filters;
   return { ...(rest as Query), accountIds: csv(accountIds), platforms: csv(platforms) };
 }
@@ -34,6 +37,13 @@ export const metricsApi = {
     get<MetricsDailyResponse>(`${metrics(locationId)}/daily`, metricsQuery(filters), signal),
   posts: (locationId: string, filters: MetricsPostsFilters, signal?: AbortSignal) =>
     get<MetricsPostsResponse>(`${metrics(locationId)}/posts`, metricsQuery(filters), signal),
+  /** REL-02.1: baixa o CSV; devolve o nome do arquivo. */
+  exportCsv: (locationId: string, filters: MetricsExportFilters) =>
+    downloadFile(
+      `${metrics(locationId)}/posts.csv`,
+      metricsQuery(filters),
+      `estatisticas-${filters.from}-${filters.to}.csv`,
+    ),
 };
 
 /** Chaves `['metrics', locationId, 'overview'|'daily'|'posts', filtros]` (seção 4.7). */

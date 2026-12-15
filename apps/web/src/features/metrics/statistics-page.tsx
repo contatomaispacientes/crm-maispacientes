@@ -19,6 +19,7 @@ import { useCurrentLocation } from '@/features/location/location-context';
 import { ReportSection } from '@/features/reports/report-section';
 import { locationPath } from '@/layouts/navigation';
 import { DailyCharts } from './daily-charts';
+import { ExportCsvButton } from './export-csv-button';
 import { FreshnessAlerts } from './freshness-alerts';
 import { KpiCards, KpiSkeleton } from './kpi-cards';
 import { metricsApi, metricsKeys, type MetricsFilters, type MetricsPostsFilters } from './metrics-api';
@@ -154,7 +155,15 @@ export function StatisticsPage() {
 
   return (
     <>
-      <PageHeader title="Estatísticas" />
+      <PageHeader
+        title="Estatísticas"
+        actions={
+          <ExportCsvButton
+            locationId={locationId}
+            filters={{ ...filters, sort: state.sort, order: state.order }}
+          />
+        }
+      />
       <div className="space-y-4">
         <section aria-label="Filtros" className="rounded-lg border bg-card">
           <MetricsToolbar
