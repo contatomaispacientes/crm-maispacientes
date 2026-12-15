@@ -4,6 +4,7 @@ import {
   CalendarDays,
   ChartColumn,
   Images,
+  LayoutDashboard,
   Link2,
   ScrollText,
   Settings2,
@@ -33,10 +34,15 @@ export interface AgencyItem {
   to: string;
   label: string;
   icon: LucideIcon;
-  permission: Permission;
+  /** Sem permissão: todo usuário logado vê (a API filtra o conteúdo). */
+  permission?: Permission;
 }
 
+export const AGENCY_OVERVIEW_PATH = '/agencia/visao-geral';
+
 export const AGENCY_ITEMS: readonly AgencyItem[] = [
+  // Spec 07 (REL-01.1, REL-05.1): cada um vê as sub-contas que acessa.
+  { to: AGENCY_OVERVIEW_PATH, label: 'Visão geral', icon: LayoutDashboard },
   { to: '/agencia/sub-contas', label: 'Sub-contas', icon: Building2, permission: 'LOCATIONS_MANAGE' },
   { to: '/agencia/usuarios', label: 'Usuários', icon: Users, permission: 'USERS_MANAGE' },
   { to: '/agencia/auditoria', label: 'Auditoria', icon: ScrollText, permission: 'AUDIT_VIEW' },

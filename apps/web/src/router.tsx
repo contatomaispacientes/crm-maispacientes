@@ -19,6 +19,7 @@ import { AppLayout } from '@/layouts/AppLayout';
 import { DEFAULT_LOCATION_SECTION } from '@/layouts/navigation';
 import { AuditPage } from '@/pages/agency/audit-page';
 import { LocationsPage } from '@/pages/agency/locations-page';
+import { OverviewPage } from '@/pages/agency/overview-page';
 import { UsersPage } from '@/pages/agency/users-page';
 import { HomeRedirect } from '@/pages/home-redirect';
 import { AccountPage } from '@/pages/auth/account-page';
@@ -52,6 +53,8 @@ export const routes: RouteObject[] = [
         element: <AppLayout />,
         children: [
           { index: true, element: <HomeRedirect /> },
+          // Spec 07 (REL-01): só sessão; cada sub-conta vem filtrada pela API (REL-05.1).
+          { path: 'agencia/visao-geral', element: <OverviewPage /> },
           {
             path: 'agencia/sub-contas',
             element: (

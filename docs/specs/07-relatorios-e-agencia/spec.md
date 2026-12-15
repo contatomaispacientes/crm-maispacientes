@@ -160,7 +160,7 @@ Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`loca
 
 ### Onda 2 (em paralelo, depois da 1 e da 2)
 
-- [ ] 3. **Visão da agência (api + web)**
+- [x] 3. **Visão da agência (api + web)**
   - Rota, service, alertas, testes (inclusive REL-NF1 e MEMBER), página, menu e destino do login.
   - _Requisitos: REL-01.1–01.5, REL-05.1–05.3, REL-NF1_
 - [x] 4. **Exportar CSV (api + web)**
@@ -198,3 +198,4 @@ Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`loca
 | 15/12/2026 | Tarefa 2 (migration `20261217000000_relatorios`): `report_settings.recipients` virou `text[]` em minúsculas (CHECK `lower(recipients::text) = recipients::text`) no lugar de `citext[]`, porque o driver `pg` não converte arrays de `citext` e o Prisma recebia o texto cru; o zod já normaliza os e-mails para minúsculas. CHECKs a mais: `recipients_count >= 0` e `requested_by` só em `MANUAL`; `requested_by` com `ON DELETE SET NULL`. `crm_system` ganha grant explícito de `locations` (`id`, `agency_id`, `timezone`, `status`), que já lia pelo privilégio padrão. |
 | 15/12/2026 | Tarefa 6 (web do relatório mensal): seção em `features/reports/report-section.tsx` no fim das Estatísticas; o seletor abre no mês anterior (o fechado, o mesmo do envio automático); o PDF é baixado por `fetchFile` próprio (Blob com o token e renovação em 401), sem mexer em `lib/api.ts`; a seção não aparece no estado vazio "Conecte Instagram ou Facebook"; "Enviar agora" usa os destinos salvos, com confirmação. |
 | 15/12/2026 | Tarefa 4: o CSV segue a ordenação da tabela na tela (`sort`/`order`). Contagens saem inteiras sem separador de milhar; a taxa sai em porcentagem com 2 casas; data/hora e coleta em `DD/MM/AAAA HH:MM` no fuso da sub-conta. O slug do nome do arquivo tira acentos e símbolos (`sub-conta` se nada sobrar). No web, `authorizedFetch` em `lib/api.ts` (a mesma renovação de sessão do `api`) e `lib/download.ts` (`downloadFile`, Blob + link temporário), reaproveitáveis no PDF. |
+| 15/12/2026 | Tarefa 3 (visão da agência): o link para as Estatísticas usa `?de=AAAA-MM-DD&ate=AAAA-MM-DD` (os parâmetros que a página já lê; o preset é calculado no fuso de cada sub-conta), não `?periodo=<preset>`. "Visão geral" aparece no menu para todo usuário logado, MEMBER incluído (a API devolve só as sub-contas com `METRICS_VIEW`). OWNER e ADMIN abrem sempre a Visão geral em `/`, mesmo com uma sub-conta usada antes; o MEMBER continua voltando à última sub-conta. "Estatísticas paradas" usa o alerta `STALE` do frescor do `overview` (contas IG/FB não desconectadas, sem `NEEDS_REAUTH` nem `PERMISSION_MISSING`). O alerta de agendados ignora posts apagados e o post-modelo de série. |

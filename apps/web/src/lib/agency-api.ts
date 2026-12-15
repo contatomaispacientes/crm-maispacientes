@@ -1,4 +1,5 @@
 import type {
+  AgencyOverviewResponse,
   AuditLogDto,
   LocationCreateInput,
   LocationDto,
@@ -29,6 +30,10 @@ export const agencyApi = {
   deactivateUser: (id: string) => post<UserDto>(`/users/${enc(id)}/deactivate`),
   activateUser: (id: string) => post<UserDto>(`/users/${enc(id)}/activate`),
   resetTotp: (id: string) => post<void>(`/users/${enc(id)}/reset-totp`),
+
+  /** Visão da agência (REL-01). */
+  agencyOverview: (query: Query, signal?: AbortSignal) =>
+    get<AgencyOverviewResponse>('/agency/overview', query, signal),
 
   listAuditLogs: (query: Query, signal?: AbortSignal) =>
     get<Paginated<AuditLogDto>>('/audit-logs', query, signal),
