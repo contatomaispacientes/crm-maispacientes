@@ -12,8 +12,9 @@ import {
   notificationGroupOf,
   notificationHref,
   notificationTitle,
+  redactEmails,
 } from './notifications.js';
-import { NotificationDataSchemas } from './schemas/notifications.js';
+import { NotificationDataSchemas, parseNotificationData } from './schemas/notifications.js';
 
 const LOC = '11111111-1111-4111-8111-111111111111';
 const POST = '22222222-2222-4222-8222-222222222222';
@@ -111,5 +112,21 @@ describe('[NOT-01.2] catálogo das notificações', () => {
     expect(notificationExcerpt('  linha 1\n\nlinha 2 ')).toBe('linha 1 linha 2');
     expect(notificationExcerpt('   ')).toBeNull();
     expect(notificationExcerpt(null)).toBeNull();
+  });
+
+  it('[NOT-05.4] e-mail no comentário ou no nome vira [e-mail], antes do corte', () => {
+    expect(redactEmails('Fale com ana.souza@clinica.com.br por favor')).toBe('Fale com [e-mail] por favor');
+    expect(redactEmails('Ana')).toBe('Ana');
+    const cut = notificationExcerpt(`${'a'.repeat(130)} joao@clinica.example`)!;
+    expect(cut).not.toContain('@');
+    expect(cut).toContain('[e-mail]');
+    expect(
+      parseNotificationData('CLIENT_CHANGES_REQUESTED', {
+        postId: POST,
+        linkId: ID,
+        clientName: redactEmails('dr@clinica.example'),
+        excerpt: notificationExcerpt('ligue para dr@clinica.example'),
+      }),
+    ).toMatchObject({ clientName: '[e-mail]', excerpt: 'ligue para [e-mail]' });
   });
 });

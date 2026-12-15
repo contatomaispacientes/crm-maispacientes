@@ -52,9 +52,24 @@ export const notificationGroupOf = (kind: NotificationKind): NotificationGroup =
 /** Tamanho máximo do trecho de comentário guardado na notificação (NOT-02.2, NOT-05.4). */
 export const NOTIFICATION_EXCERPT_MAX = 140;
 
-/** Começo do comentário, em uma linha, com reticências quando cortado; `null` se vazio. */
+/** O que fica no lugar de um e-mail escrito num texto da notificação (NOT-05.4). */
+export const REDACTED_EMAIL = '[e-mail]';
+
+/**
+ * Troca o que tiver cara de e-mail por `[e-mail]` (NOT-05.4). O schema de `data` recusa e-mail; sem
+ * isto, um comentário ou nome com e-mail faria a notificação inteira se perder.
+ */
+export const redactEmails = (text: string): string =>
+  text.replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, REDACTED_EMAIL);
+
+/**
+ * Começo do comentário, em uma linha, com reticências quando cortado; `null` se vazio. Os e-mails
+ * saem antes do corte: cortado no meio, um e-mail não seria mais reconhecido.
+ */
 export function notificationExcerpt(text: string | null | undefined): string | null {
-  const flat = (text ?? '').replace(/\s+/g, ' ').trim();
+  const flat = redactEmails(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!flat) return null;
   if (flat.length <= NOTIFICATION_EXCERPT_MAX) return flat;
   return `${flat.slice(0, NOTIFICATION_EXCERPT_MAX - 1).trimEnd()}…`;
