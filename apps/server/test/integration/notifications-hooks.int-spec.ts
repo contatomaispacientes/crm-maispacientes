@@ -258,7 +258,7 @@ describe('[NOT-02] aprovação interna', () => {
     const [event] = await db.postApprovalEvent.findMany({ where: { postId } });
     expect(rows[0]).toMatchObject({
       locationId: ids.locationA1,
-      dedupeKey: `approval-event:${event!.id}`,
+      dedupeKey: `approval-event:${event!.id}:${rows[0]!.userId}`,
       data: { postId, actorName: 'Editor A' },
     });
   });
@@ -500,7 +500,7 @@ describe('[NOT-02.4] retido por falta de aprovação', () => {
 
     const rows = await notifications({ kind: 'APPROVAL_HELD' });
     expect(rows.map((n) => n.userId).sort()).toEqual([editor, manager, owner].sort());
-    expect(rows[0]!.dedupeKey).toBe(`held:${postId}:${runAt.toISOString()}`);
+    expect(rows[0]!.dedupeKey).toBe(`held:${postId}:${runAt.toISOString()}:${rows[0]!.userId}`);
     expect(rows[0]!.data).toMatchObject({ postId });
     // Ninguém de fora da sub-conta e nenhum outro tipo.
     expect(rows.some((n) => n.userId === otherManager)).toBe(false);
@@ -521,7 +521,7 @@ describe('[NOT-03.1] avisos que já tinham e-mail', () => {
     const rows = await notifications({ kind: 'POST_FAILED' });
     expect(rows.map((n) => n.userId).sort()).toEqual([editor, manager].sort());
     expect(rows[0]).toMatchObject({
-      dedupeKey: `post-failed:${targets[0]!.id}:1`,
+      dedupeKey: `post-failed:${targets[0]!.id}:1:${rows[0]!.userId}`,
       data: { postId, targetId: targets[0]!.id, accountName: 'Página da clínica' },
     });
     const editorEmail = (await db.user.findUniqueOrThrow({ where: { id: editor } })).email;
@@ -548,7 +548,7 @@ describe('[NOT-03.1] avisos que já tinham e-mail', () => {
     const rows = await notifications({ kind: 'ACCOUNT_NEEDS_REAUTH' });
     expect(rows.map((n) => n.userId).sort()).toEqual([manager, owner].sort());
     expect(rows[0]).toMatchObject({
-      dedupeKey: `account-notice:${accountId}:NEEDS_REAUTH:2`,
+      dedupeKey: `account-notice:${accountId}:NEEDS_REAUTH:2:${rows[0]!.userId}`,
       data: { accountId, accountName: 'Página da clínica' },
     });
     const managerEmail = (await db.user.findUniqueOrThrow({ where: { id: manager } })).email;
@@ -645,7 +645,7 @@ describe('[NOT-03.2] relatório automático que falhou', () => {
     });
     expect(delivery.status).toBe('FAILED');
     expect(rows[0]).toMatchObject({
-      dedupeKey: `report-failed:${delivery.id}`,
+      dedupeKey: `report-failed:${delivery.id}:${rows[0]!.userId}`,
       data: { deliveryId: delivery.id, month: '2026-11' },
     });
     // Job repetido depois de FAILED: nada novo.

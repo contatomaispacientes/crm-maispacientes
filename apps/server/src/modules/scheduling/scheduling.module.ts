@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { SOCIAL_AUTH_QUEUE, SocialAuthQueue } from '../connections/social-auth-queue';
 import { MEDIA_QUEUE, MediaQueue } from '../media/media-queue';
 import { METRICS_QUEUE } from '../metrics/metrics-queue';
+import { NOTIFICATIONS_QUEUE, NotificationsQueue } from '../notifications/notifications-queue';
 import { PostsDispatchModule } from '../posts/posts-dispatch.module';
 import { SERIES_QUEUE } from '../posts/series-queue';
 import { REPORTS_QUEUE } from '../reports/reports-queue';
@@ -10,6 +11,7 @@ import { AssetCleanupService } from './asset-cleanup.service';
 import { ConnectionsSweepsService } from './connections-sweeps';
 import { Dispatcher } from './dispatcher';
 import { MetricsSweepService } from './metrics-sweep';
+import { NotificationsCleanupSweepService } from './notifications-cleanup-sweep';
 import { ReportsSweepService } from './reports-sweep';
 import { SchedulerService } from './scheduler.service';
 import { SeriesSweepService } from './series-sweep';
@@ -17,7 +19,8 @@ import { SeriesSweepService } from './series-sweep';
 /**
  * O que só o processo scheduler faz: trava, heartbeat, a limpeza diária, as varreduras das
  * conexões, o dispatcher dos posts (spec 02, Regra 5), a varredura das métricas (spec 04), a
- * extensão das séries (spec 06) e o envio mensal dos relatórios (spec 07).
+ * extensão das séries (spec 06), o envio mensal dos relatórios (spec 07) e a limpeza das
+ * notificações (spec 09).
  */
 @Module({
   imports: [
@@ -27,6 +30,7 @@ import { SeriesSweepService } from './series-sweep';
       { name: METRICS_QUEUE },
       { name: SERIES_QUEUE },
       { name: REPORTS_QUEUE },
+      { name: NOTIFICATIONS_QUEUE },
     ),
     PostsDispatchModule,
   ],
@@ -39,6 +43,8 @@ import { SeriesSweepService } from './series-sweep';
     MetricsSweepService,
     SeriesSweepService,
     ReportsSweepService,
+    NotificationsQueue,
+    NotificationsCleanupSweepService,
     SchedulerService,
   ],
 })

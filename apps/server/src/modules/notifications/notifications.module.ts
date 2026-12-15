@@ -1,9 +1,16 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { RecipientsService } from '../users/recipients.service';
+import { NOTIFICATIONS_QUEUE, NotificationsQueue } from './notifications-queue';
 import { NotificationsService } from './notifications.service';
 
-/** STUB da tarefa 4 (spec 09): trocado no merge pelo módulo da tarefa 3. */
+/**
+ * Núcleo das notificações (spec 09, 3.4), importável pela api e pelo worker: `notify`,
+ * `emailEnabled` e os destinatários (`RecipientsService`).
+ */
 @Module({
-  providers: [NotificationsService],
-  exports: [NotificationsService],
+  imports: [BullModule.registerQueue({ name: NOTIFICATIONS_QUEUE })],
+  providers: [NotificationsService, NotificationsQueue, RecipientsService],
+  exports: [NotificationsService, NotificationsQueue, RecipientsService],
 })
 export class NotificationsModule {}

@@ -12,6 +12,8 @@ export const metricsSweepKey = (bucket: number) => `scheduler:metrics-sweep:${bu
 export const seriesSweepKey = (hour: number) => `scheduler:series-sweep:${hour}`;
 /** Varredura do envio mensal dos relatórios uma vez por hora (spec 07, 3.6); `hour` como acima. */
 export const reportsSweepKey = (hour: number) => `scheduler:reports-sweep:${hour}`;
+/** Limpeza diária das notificações com mais de 90 dias (spec 09, 3.4). */
+export const notificationsCleanupKey = (day: string) => `scheduler:notifications-cleanup:${day}`;
 
 export const LOCK_TTL_MS = 60_000;
 /** Com a trava: renova e grava o heartbeat (FND-12.3 pede no máximo 30 s). */

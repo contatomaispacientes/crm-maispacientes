@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
+import { runInTenant } from '../../common/tenant/tenant-context';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 
 export interface Recipient {
@@ -32,19 +33,22 @@ export class RecipientsService {
    * MEMBERs ativos com `MANAGER` + OWNER/ADMIN ativos que já têm senha.
    */
   async approvers(agencyId: string, locationId: string): Promise<Recipient[]> {
-    const users = await this.prisma.db.user.findMany({
-      where: {
-        agencyId,
-        active: true,
-        OR: [
-          { agencyRole: { in: ['OWNER', 'ADMIN'] }, passwordHash: { not: null } },
-          { agencyRole: 'MEMBER', memberships: { some: { locationId, agencyId, role: 'MANAGER' } } },
-        ],
-      },
-      select: SELECT,
-      orderBy: ORDER,
+    // Contexto próprio da sub-conta (RLS): vale chamado da api, do worker ou de um teste.
+    return runInTenant({ agencyId, locationId }, async () => {
+      const users = await this.prisma.db.user.findMany({
+        where: {
+          agencyId,
+          active: true,
+          OR: [
+            { agencyRole: { in: ['OWNER', 'ADMIN'] }, passwordHash: { not: null } },
+            { agencyRole: 'MEMBER', memberships: { some: { locationId, agencyId, role: 'MANAGER' } } },
+          ],
+        },
+        select: SELECT,
+        orderBy: ORDER,
+      });
+      return users.map(toRecipient);
     });
-    return users.map(toRecipient);
   }
 
   /**
@@ -52,33 +56,42 @@ export class RecipientsService {
    * acesso à sub-conta. Lê o histórico do post: chamar no contexto da sub-conta (RLS).
    */
   async postStakeholders(agencyId: string, locationId: string, postId: string): Promise<Recipient[]> {
-    const [post, submit] = await Promise.all([
-      this.prisma.db.post.findFirst({ where: { id: postId, locationId }, select: { createdBy: true } }),
-      this.prisma.db.postApprovalEvent.findFirst({
-        where: { postId, locationId, action: 'SUBMIT', userId: { not: null } },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { userId: true },
-      }),
-    ]);
-    return this.withAccess(agencyId, locationId, [post?.createdBy, submit?.userId]);
+    // Contexto próprio da sub-conta (RLS): vale chamado da api, do worker ou de um teste.
+    return runInTenant({ agencyId, locationId }, async () => {
+      const [post, submit] = await Promise.all([
+        this.prisma.db.post.findFirst({ where: { id: postId, locationId }, select: { createdBy: true } }),
+        this.prisma.db.postApprovalEvent.findFirst({
+          where: { postId, locationId, action: 'SUBMIT', userId: { not: null } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { userId: true },
+        }),
+      ]);
+      return this.withAccess(agencyId, locationId, [post?.createdBy, submit?.userId]);
+    });
   }
 
   /** O autor do post, ativo e com acesso à sub-conta (NOT-02.4). */
   async postAuthor(agencyId: string, locationId: string, postId: string): Promise<Recipient[]> {
-    const post = await this.prisma.db.post.findFirst({
-      where: { id: postId, locationId },
-      select: { createdBy: true },
+    // Contexto próprio da sub-conta (RLS): vale chamado da api, do worker ou de um teste.
+    return runInTenant({ agencyId, locationId }, async () => {
+      const post = await this.prisma.db.post.findFirst({
+        where: { id: postId, locationId },
+        select: { createdBy: true },
+      });
+      return this.withAccess(agencyId, locationId, [post?.createdBy]);
     });
-    return this.withAccess(agencyId, locationId, [post?.createdBy]);
   }
 
   /** Quem criou o link de aprovação, ativo e com acesso à sub-conta (NOT-02.3). */
   async linkCreator(agencyId: string, locationId: string, linkId: string): Promise<Recipient[]> {
-    const link = await this.prisma.db.approvalLink.findFirst({
-      where: { id: linkId, locationId },
-      select: { createdBy: true },
+    // Contexto próprio da sub-conta (RLS): vale chamado da api, do worker ou de um teste.
+    return runInTenant({ agencyId, locationId }, async () => {
+      const link = await this.prisma.db.approvalLink.findFirst({
+        where: { id: linkId, locationId },
+        select: { createdBy: true },
+      });
+      return this.withAccess(agencyId, locationId, [link?.createdBy]);
     });
-    return this.withAccess(agencyId, locationId, [link?.createdBy]);
   }
 
   private async withAccess(
