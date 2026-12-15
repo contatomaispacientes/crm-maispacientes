@@ -190,11 +190,17 @@ export class AssetsService {
       const asset = await tx.asset.findFirst({ where: { id, locationId } });
       if (!asset) throw assetNotFound();
       // Post apagado ou com todos os destinos encerrados (publicados ou cancelados) libera a mídia.
+      // O post-modelo de uma série (destinos sempre `DRAFT`) só conta enquanto ela não for
+      // encerrada (spec 06, seção 3.4): depois disso ele não gera mais ocorrências.
       const inUse = await tx.postMedia.count({
         where: {
           assetId: id,
           locationId,
-          post: { deletedAt: null, targets: { some: { status: { in: [...OPEN_TARGET_STATUSES] } } } },
+          post: {
+            deletedAt: null,
+            targets: { some: { status: { in: [...OPEN_TARGET_STATUSES] } } },
+            OR: [{ isSeriesTemplate: false }, { templateOf: { is: { endedAt: null } } }],
+          },
         },
       });
       if (inUse > 0) throw assetInUse();

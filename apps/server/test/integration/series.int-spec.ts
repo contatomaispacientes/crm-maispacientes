@@ -14,13 +14,14 @@ import { JwtService } from '@nestjs/jwt';
 import type { Job } from 'bullmq';
 import Redis from 'ioredis';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { runInTenant } from '../../src/common/tenant/tenant-context';
 import type { PrismaClient } from '../../src/generated/prisma/client';
 import { REDIS, whenRedisReady } from '../../src/infra/redis/redis.module';
 import { dateValue } from '../../src/modules/posts/series-store';
 import { MATERIALIZE_SERIES_JOB, type MaterializeSeriesJob } from '../../src/modules/posts/series-queue';
 import { SeriesProcessor } from '../../src/modules/posts/series.processor';
+import { PostsService } from '../../src/modules/posts/posts.service';
 import { SeriesService } from '../../src/modules/posts/series.service';
 import { seedTenants, superClient, type TenantFixture } from '../db';
 import { createTestApi, TEST_JWT_SECRET } from '../test-api';
@@ -382,6 +383,28 @@ describe('[LOP-02.2][LOP-02.4][LOP-NF3] materializar', () => {
     await materialize(seriesId);
     expect(await materialize(seriesId)).toEqual({ scheduled: 0, drafts: 0 });
   });
+
+  it('[LOP-02.4] erro inesperado no agendamento não deixa rascunho órfão; a próxima rodada cria', async () => {
+    const day = isoWeekdayOf(localNine(1), TZ);
+    const { seriesId, at } = await rawSeries([day]);
+    const spy = vi
+      .spyOn(app.get(PostsService), 'scheduleWithin')
+      .mockRejectedValueOnce(new Error('falha inesperada'));
+    await expect(materialize(seriesId)).rejects.toThrow('falha inesperada');
+    spy.mockRestore();
+    // Nada além da primeira ocorrência, e o horizonte não andou.
+    expect((await occurrencesOf(seriesId)).length).toBe(1);
+    expect(await db.post.count({ where: { seriesId, isSeriesTemplate: false } })).toBe(1);
+    const series = await db.postSeries.findUniqueOrThrow({ where: { id: seriesId } });
+    expect(series.materializedUntil).toEqual(series.startsOn);
+
+    const expected = expectedAfter(at, [day]);
+    expect(await materialize(seriesId)).toEqual({ scheduled: expected.length, drafts: 0 });
+    const posts = (await occurrencesOf(seriesId)).slice(1);
+    expect(posts.map((p) => [p.status, p.seriesOccurrence!.getTime()])).toEqual(
+      expected.map((t) => ['SCHEDULED', t]),
+    );
+  });
 });
 
 describe('[LOP-03] editar e encerrar', () => {
@@ -486,6 +509,88 @@ describe('[LOP-03] editar e encerrar', () => {
     const occurrencesNow = (await occurrencesOf(seriesId)).map((p) => p.seriesOccurrence!.getTime());
     expect(occurrencesNow).not.toContain(gone!.seriesOccurrence!.getTime());
     expect(occurrencesNow.length).toBe(remaining.length);
+  });
+
+  it('[LOP-03.5][LOP-03.2][LOP-03.3] cancelada sozinha sobrevive a "esta e as próximas" e a encerrar, sem voltar a SCHEDULED', async () => {
+    const { seriesId } = await newSeries();
+    const manager = await as('MANAGER');
+    const posts = await occurrencesOf(seriesId);
+    const canceled = posts[3]!;
+    expect((await manager.cancel(canceled.id)).status).toBe(200);
+
+    const res = await manager.seriesUpdate(seriesId, posts[0]!.id);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const kept = await db.post.findUniqueOrThrow({ where: { id: canceled.id }, include: { targets: true } });
+    expect(kept).toMatchObject({
+      deletedAt: null,
+      seriesOccurrence: canceled.seriesOccurrence,
+      status: 'CANCELED',
+    });
+    expect(kept.targets.map((t) => t.status)).toEqual(['CANCELED']);
+    // Nenhuma outra ocorrência nasceu no mesmo instante.
+    const instants = (await occurrencesOf(seriesId)).map((p) => p.seriesOccurrence!.getTime());
+    expect(instants.filter((t) => t === canceled.seriesOccurrence!.getTime())).toHaveLength(1);
+    expect(instants.length).toBe(posts.length);
+
+    expect((await manager.seriesEnd(seriesId, posts[0]!.id)).status).toBe(200);
+    expect(await db.post.findUniqueOrThrow({ where: { id: canceled.id } })).toMatchObject({
+      deletedAt: null,
+      status: 'CANCELED',
+      seriesOccurrence: canceled.seriesOccurrence,
+    });
+    expect((await occurrencesOf(seriesId)).map((p) => p.id)).toEqual([posts[0]!.id, canceled.id]);
+  });
+
+  it('[LOP-03.2][LOP-03.3] ocorrência seguinte já vencida não some em "esta e as próximas" nem em encerrar', async () => {
+    const { seriesId, postId } = await newSeries();
+    // A ocorrência de partida e uma seguinte já vencida (retida por atraso).
+    await db.post.update({
+      where: { id: postId },
+      data: { seriesOccurrence: new Date(Date.now() - 2 * 3_600_000) },
+    });
+    const overdue = await seedDraft('Vencida');
+    await db.post.update({
+      where: { id: overdue },
+      data: { seriesId, seriesOccurrence: new Date(Date.now() - 3_600_000) },
+    });
+    await db.postTarget.updateMany({
+      where: { postId: overdue },
+      data: { status: 'ON_HOLD', holdReason: 'OVERDUE', runAt: new Date(Date.now() - 3_600_000) },
+    });
+    const manager = await as('MANAGER');
+    const res = await manager.seriesUpdate(seriesId, postId);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(await db.post.findUniqueOrThrow({ where: { id: overdue } })).toMatchObject({ deletedAt: null });
+    // As seguintes no futuro foram recriadas.
+    const future = (await occurrencesOf(seriesId)).filter((p) => p.seriesOccurrence! > new Date());
+    expect(future.length).toBeGreaterThan(0);
+    expect(future.every((p) => p.status === 'SCHEDULED')).toBe(true);
+
+    expect((await manager.seriesEnd(seriesId, postId)).status).toBe(200);
+    expect(
+      await db.post.findUniqueOrThrow({ where: { id: overdue }, include: { targets: true } }),
+    ).toMatchObject({
+      deletedAt: null,
+      targets: [expect.objectContaining({ status: 'ON_HOLD' })],
+    });
+    expect((await occurrencesOf(seriesId)).map((p) => p.id).sort()).toEqual([postId, overdue].sort());
+  });
+
+  it('[LOP-03.3] encerrar com o fuso da sub-conta mudado não fica antes do primeiro dia (sem 500)', async () => {
+    const [year, month, day] = addDays(localDate(new Date(), TZ), 1).split('-').map(Number) as [
+      number,
+      number,
+      number,
+    ];
+    // 00:30 em São Paulo é a véspera em Pago Pago (UTC−11).
+    const at = fromZonedParts({ year, month, day, hour: 0, minute: 30 }, TZ);
+    const { seriesId, postId } = await newSeries(undefined, at);
+    await db.location.update({ where: { id: ids.locationA1 }, data: { timezone: 'Pacific/Pago_Pago' } });
+    const res = await (await as('MANAGER')).seriesEnd(seriesId, postId);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const series = await db.postSeries.findUniqueOrThrow({ where: { id: seriesId } });
+    expect(series.untilOn).toEqual(series.startsOn);
+    expect(series.endedAt).not.toBeNull();
   });
 });
 

@@ -27,9 +27,12 @@ import {
 const NOT_SENT: ReadonlySet<PostTargetStatus> = new Set(['DRAFT', 'SCHEDULED', 'ON_HOLD', 'CANCELED']);
 const CANCELABLE: PostTargetStatus[] = ['DRAFT', 'SCHEDULED', 'ON_HOLD'];
 
-/** A materialização roda várias transações curtas sob a trava da série: prazo largo (LOP-NF2). */
-const MATERIALIZE_TX = { maxWait: 10_000, timeout: 120_000 };
 const WRITE_TX = { maxWait: 5_000, timeout: 60_000 };
+/** Transação de uma ocorrência: cria e agenda (as regras da rede contam o limite diário no banco). */
+const OCCURRENCE_TX = { maxWait: 10_000, timeout: 15_000 };
+
+/** A série mudou (encerrada ou modelo trocado) no meio da materialização: quem mudou materializa. */
+class StaleSeries extends Error {}
 
 interface LockedSeries {
   id: string;
@@ -72,24 +75,26 @@ export class SeriesService implements SeriesMaterializer {
 
   /**
    * LOP-02.2, LOP-02.4: cria as ocorrências futuras que faltam até hoje + 56 dias (sem passar da
-   * data final), cada uma na sua transação, e grava `materialized_until`. A trava da série
-   * (`FOR NO KEY UPDATE`, compatível com a FK das ocorrências) serializa materializar, editar e
-   * encerrar. O autor é quem criou a série; a permissão foi conferida ao criá-la.
+   * data final), cada uma numa transação curta, e avança `materialized_until`. Sem transação longa
+   * (o pool não aguenta pedidos simultâneos): a unicidade (`series_id`, `series_occurrence`) garante
+   * LOP-NF3 (P2002 = já existe). Cada ocorrência confere, com a série travada em `FOR SHARE`, que
+   * ela segue ativa e com o mesmo modelo; se "esta e as próximas" ou "encerrar" passou no meio, esta
+   * rodada para sem mexer no horizonte (quem mudou materializa de novo). O autor é quem criou a
+   * série; a permissão foi conferida ao criá-la.
    */
-  materialize(locationId: string, seriesId: string, now = new Date()): Promise<MaterializeResult> {
-    return this.prisma.tenantTransaction(async (lockTx) => {
-      const result: MaterializeResult = { scheduled: 0, drafts: 0 };
-      const series = await lockSeries(lockTx, locationId, seriesId);
-      if (!series || series.ended_at) return result;
-
-      const { timezone } = await lockTx.location.findFirstOrThrow({
+  async materialize(locationId: string, seriesId: string, now = new Date()): Promise<MaterializeResult> {
+    const result: MaterializeResult = { scheduled: 0, drafts: 0 };
+    const plan = await this.prisma.tenantTransaction(async (tx) => {
+      const series = await readSeries(tx, locationId, seriesId);
+      if (!series || series.ended_at) return undefined;
+      const { timezone } = await tx.location.findFirstOrThrow({
         where: { id: locationId },
         select: { timezone: true },
       });
       const horizon = addDays(localDate(now, timezone), SERIES_HORIZON_DAYS);
       const last = series.until_on !== null && series.until_on < horizon ? series.until_on : horizon;
       const from = addDays(series.materialized_until, 1);
-      if (from > last) return result;
+      if (from > last) return undefined;
 
       const due = occurrences(
         { weekdays: series.weekdays, until: series.until_on },
@@ -100,32 +105,43 @@ export class SeriesService implements SeriesMaterializer {
         timezone,
       ).filter((at) => at.getTime() > now.getTime());
 
-      // LOP-03.5: uma ocorrência apagada sozinha guarda o instante e não volta (as apagadas pela
-      // série perdem o instante; ver `dropFollowing`).
+      // LOP-03.5: uma ocorrência apagada ou cancelada sozinha guarda o instante e não volta.
       const taken = new Set(
         (
-          await lockTx.post.findMany({
+          await tx.post.findMany({
             where: { locationId, seriesId, seriesOccurrence: { in: due } },
             select: { seriesOccurrence: true },
           })
         ).map((p) => p.seriesOccurrence!.getTime()),
       );
       const missing = due.filter((at) => !taken.has(at.getTime()));
-      if (missing.length > 0) {
-        const content = await readContent(lockTx, locationId, series.template_post_id);
-        for (const at of missing) {
-          const outcome = await this.createOccurrence(locationId, series, content, at);
-          if (outcome === 'SCHEDULED') result.scheduled += 1;
-          else if (outcome === 'DRAFT') result.drafts += 1;
-        }
-      }
-
-      await lockTx.postSeries.update({
-        where: { id: seriesId },
-        data: { materializedUntil: dateValue(last) },
+      const template = await tx.post.findFirstOrThrow({
+        where: { id: series.template_post_id, locationId },
+        select: { version: true },
       });
-      return result;
-    }, MATERIALIZE_TX);
+      const content = missing.length > 0 ? await readContent(tx, locationId, series.template_post_id) : null;
+      return { series, last, missing, content, version: template.version };
+    });
+    if (!plan) return result;
+
+    const { series, last, missing, content, version } = plan;
+    for (const at of content ? missing : []) {
+      const outcome = await this.createOccurrence(locationId, series, content!, version, at);
+      if (outcome === 'STALE') return result;
+      if (outcome === 'SCHEDULED') result.scheduled += 1;
+      else if (outcome === 'DRAFT') result.drafts += 1;
+    }
+
+    // Nunca recua por corrida (GREATEST) e só vale se a série segue com o mesmo modelo.
+    await this.prisma.tenantTransaction(
+      (tx) => tx.$executeRaw`
+        UPDATE post_series s
+        SET materialized_until = GREATEST(s.materialized_until, ${last}::date), updated_at = now()
+        FROM posts t
+        WHERE s.id = ${seriesId}::uuid AND s.location_id = ${locationId}::uuid AND s.ended_at IS NULL
+          AND t.id = s.template_post_id AND t.location_id = s.location_id AND t.version = ${version}`,
+    );
+    return result;
   }
 
   /**
@@ -145,6 +161,7 @@ export class SeriesService implements SeriesMaterializer {
         tenantContext.get().userId,
       );
       const { discards, removed } = await this.dropFollowing(tx, locationId, seriesId, from.seriesOccurrence);
+      // Recua de propósito: a materialização recria as seguintes apagadas, com o conteúdo novo.
       await tx.postSeries.update({
         where: { id: seriesId },
         data: { materializedUntil: dateValue(localDate(from.seriesOccurrence, timezone)) },
@@ -185,7 +202,9 @@ export class SeriesService implements SeriesMaterializer {
         where: { id: seriesId },
         data: {
           endedAt: series.ended_at ?? new Date(),
-          untilOn: dateValue(localDate(from.seriesOccurrence, timezone)),
+          // CHECK `until_on >= starts_on`: com o fuso da sub-conta mudado, o dia local da ocorrência
+          // pode cair antes do primeiro dia.
+          untilOn: dateValue(maxDay(series.starts_on, localDate(from.seriesOccurrence, timezone))),
         },
       });
       await this.audit.record(
@@ -220,9 +239,12 @@ export class SeriesService implements SeriesMaterializer {
   }
 
   /**
-   * Apaga (lógico) as ocorrências depois de `after` cujos destinos não saíram, como `remove`:
-   * cancela os destinos vivos e descarta o preparado depois do commit. Elas perdem o instante da
-   * série, para a materialização poder recriá-las (as apagadas sozinhas o guardam, LOP-03.5).
+   * Apaga (lógico) as ocorrências depois de `after` e ainda no futuro cujos destinos não saíram, como
+   * `remove`: cancela os destinos vivos e descarta o preparado depois do commit. Elas perdem o
+   * instante da série, para a materialização poder recriá-las (as apagadas sozinhas o guardam,
+   * LOP-03.5). Ficam como estão: as já vencidas (a materialização não as recriaria) e as canceladas
+   * sozinhas (todos os destinos `CANCELED`: guardam o instante e não voltam). A trava segue a ordem
+   * por id, como a de `holds.service` (sem deadlock).
    */
   private async dropFollowing(
     tx: TenantTx,
@@ -230,20 +252,20 @@ export class SeriesService implements SeriesMaterializer {
     seriesId: string,
     after: Date,
   ): Promise<{ discards: PreparedToDiscard[]; removed: number }> {
+    const now = new Date();
     const candidates = await tx.post.findMany({
       where: {
         locationId,
         seriesId,
         isSeriesTemplate: false,
         deletedAt: null,
-        seriesOccurrence: { gt: after },
+        seriesOccurrence: { gt: after > now ? after : now },
       },
-      orderBy: { seriesOccurrence: 'asc' },
+      orderBy: { id: 'asc' },
       select: { id: true },
     });
     const discards: PreparedToDiscard[] = [];
     let removed = 0;
-    const now = new Date();
     for (const { id } of candidates) {
       // A ordem de `lockPost`: o post e depois os destinos (o dispatcher espera esta trava).
       const rows = await tx.$queryRaw<{ id: string }[]>`
@@ -254,6 +276,7 @@ export class SeriesService implements SeriesMaterializer {
       const targets = await tx.$queryRaw<{ id: string; status: PostTargetStatus }[]>`
         SELECT id, status::text AS status FROM post_targets WHERE post_id = ${id}::uuid FOR UPDATE`;
       if (!targets.every((t) => NOT_SENT.has(t.status))) continue;
+      if (targets.length > 0 && targets.every((t) => t.status === 'CANCELED')) continue;
       await tx.postTarget.updateMany({
         where: { postId: id, locationId, status: { in: CANCELABLE } },
         data: { status: 'CANCELED', statusChangedAt: now },
@@ -275,52 +298,94 @@ export class SeriesService implements SeriesMaterializer {
   }
 
   /**
-   * Uma ocorrência: cria o rascunho (com o dia pretendido) numa transação e tenta agendar na
-   * seguinte; erro de domínio no agendamento deixa o rascunho para corrigir (LOP-02.4).
+   * Uma ocorrência: cria e agenda na mesma transação. Erro de domínio no agendamento desfaz tudo e
+   * cria o rascunho com o dia pretendido noutra (LOP-02.4); erro inesperado não deixa nada (a
+   * próxima rodada tenta de novo).
    */
   private async createOccurrence(
     locationId: string,
     series: LockedSeries,
     content: PostContent,
+    version: number,
     at: Date,
-  ): Promise<'SCHEDULED' | 'DRAFT' | 'EXISTS'> {
-    let postId: string;
-    try {
-      postId = await this.prisma.tenantTransaction(async (tx) => {
-        const id = await createFromContent(tx, locationId, content, {
-          createdBy: series.created_by,
-          seriesId: series.id,
-          seriesOccurrence: at,
-          plannedAt: at,
-        });
-        await this.audit.record(
-          {
-            action: 'post.created',
-            entity: 'post',
-            entityId: id,
-            data: { seriesId: series.id, occurrence: at.toISOString(), targets: content.targets.length },
-            system: true,
-          },
-          tx,
-        );
-        return id;
+  ): Promise<'SCHEDULED' | 'DRAFT' | 'EXISTS' | 'STALE'> {
+    const create = async (tx: TenantTx) => {
+      await guardSeries(tx, locationId, series.id, version);
+      const id = await createFromContent(tx, locationId, content, {
+        createdBy: series.created_by,
+        seriesId: series.id,
+        seriesOccurrence: at,
+        plannedAt: at,
       });
+      await this.audit.record(
+        {
+          action: 'post.created',
+          entity: 'post',
+          entityId: id,
+          data: { seriesId: series.id, occurrence: at.toISOString(), targets: content.targets.length },
+          system: true,
+        },
+        tx,
+      );
+      return id;
+    };
+    try {
+      try {
+        const afterCommit = await this.prisma.tenantTransaction(async (tx) => {
+          const id = await create(tx);
+          return this.posts.scheduleWithin(tx, locationId, id, at);
+        }, OCCURRENCE_TX);
+        await afterCommit();
+        return 'SCHEDULED';
+      } catch (error) {
+        if (!(error instanceof DomainException)) throw error;
+      }
+      await this.prisma.tenantTransaction(create, OCCURRENCE_TX);
+      return 'DRAFT';
     } catch (error) {
       // LOP-NF3: outra materialização criou esta ocorrência antes.
       if (isUniqueViolation(error)) return 'EXISTS';
-      throw error;
-    }
-    try {
-      await this.posts.applySchedule(locationId, postId, { at: at.toISOString() });
-      return 'SCHEDULED';
-    } catch (error) {
-      if (error instanceof DomainException) return 'DRAFT';
+      if (error instanceof StaleSeries) return 'STALE';
       throw error;
     }
   }
 }
 
-/** Trava a série da sub-conta (ou `undefined` se não existir para ela). */
+const maxDay = (a: string, b: string) => (a > b ? a : b);
+
+/**
+ * Trava a série em `FOR SHARE` (materializações em paralelo não se bloqueiam; "esta e as próximas"
+ * e "encerrar" esperam) e confere que ela segue ativa e com o modelo na versão lida.
+ */
+async function guardSeries(tx: TenantTx, locationId: string, seriesId: string, version: number) {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT s.id FROM post_series s
+    JOIN posts t ON t.id = s.template_post_id AND t.location_id = s.location_id
+    WHERE s.id = ${seriesId}::uuid AND s.location_id = ${locationId}::uuid AND s.ended_at IS NULL
+      AND t.version = ${version}
+    FOR SHARE OF s`;
+  if (rows.length === 0) throw new StaleSeries();
+}
+
+/** Lê a série da sub-conta, sem trava (ou `undefined` se não existir para ela). */
+async function readSeries(
+  tx: TenantTx,
+  locationId: string,
+  seriesId: string,
+): Promise<LockedSeries | undefined> {
+  const [series] = await tx.$queryRaw<LockedSeries[]>`
+    SELECT id, template_post_id, weekdays::int[] AS weekdays, minute_of_day::int AS minute_of_day,
+           starts_on::text AS starts_on, until_on::text AS until_on,
+           materialized_until::text AS materialized_until, ended_at, created_by
+    FROM post_series
+    WHERE id = ${seriesId}::uuid AND location_id = ${locationId}::uuid`;
+  return series;
+}
+
+/**
+ * Trava a série da sub-conta (`FOR NO KEY UPDATE`, compatível com a FK das ocorrências) para
+ * "esta e as próximas" e "encerrar" (ou `undefined` se não existir para ela).
+ */
 async function lockSeries(
   tx: TenantTx,
   locationId: string,

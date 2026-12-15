@@ -476,4 +476,30 @@ describe('[AGE-02.1] ASSET_IN_USE: mídia de post não encerrado não sai', () =
       await objectIsGone(keyOf(asset.id));
     },
   );
+
+  it('[LOP-03.3] post-modelo de série: bloqueia com a série ativa e libera depois de encerrada', async () => {
+    const asset = await uploadReady();
+    const templateId = await attach(asset.id, ['DRAFT']);
+    await db.post.update({ where: { id: templateId }, data: { isSeriesTemplate: true } });
+    const today = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+    const series = await db.postSeries.create({
+      data: {
+        locationId: ids.locationA1,
+        templatePostId: templateId,
+        weekdays: [1],
+        minuteOfDay: 540,
+        startsOn: today,
+        materializedUntil: today,
+        createdBy: userId,
+      },
+    });
+    const blocked = await api().remove(asset.id);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe('ASSET_IN_USE');
+
+    await db.postSeries.update({ where: { id: series.id }, data: { endedAt: new Date() } });
+    expect((await api().remove(asset.id)).status).toBe(204);
+    expect(await db.postMedia.count({ where: { postId: templateId } })).toBe(0);
+    await objectIsGone(keyOf(asset.id));
+  });
 });
