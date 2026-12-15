@@ -1,4 +1,5 @@
 import {
+  APPROVAL_FILTER_STATUSES,
   BULK_MAX_POSTS,
   type CreatePostInput,
   can,
@@ -63,6 +64,7 @@ import {
   validationError,
 } from './posts.errors';
 import { createSeries } from './series-store';
+import { applyApprovalStep, approvalModeOf } from '../approvals/approval-store';
 
 /** Regra 1.6: o destino ainda não saiu para publicação. */
 const EDITABLE: ReadonlySet<PostTargetStatus> = new Set(['DRAFT', 'SCHEDULED', 'ON_HOLD', 'FAILED']);
@@ -235,6 +237,7 @@ export class PostsService {
         scheduled && input.schedule?.repeat
           ? await this.startSeries(tx, locationId, post.id, scheduled.at, input.schedule.repeat, userId)
           : null;
+      if (scheduled) await this.autoApprove(tx, locationId, post.id, userId);
       return { postId: post.id, scheduled, seriesId };
     });
     await this.kickIfSoon(locationId, scheduled, now);
@@ -259,11 +262,12 @@ export class PostsService {
       if (input.repeat && post.seriesId) throw postAlreadyInSeries();
       const scheduled = await this.scheduleLocked(tx, locationId, post, targets, input, now);
       let seriesId: string | null = null;
+      const { userId } = tenantContext.get();
       if (input.repeat) {
-        const { userId } = tenantContext.get();
         if (!userId) throw new Error('série sem usuário no contexto');
         seriesId = await this.startSeries(tx, locationId, post.id, scheduled.at, input.repeat, userId);
       }
+      if (userId && canPublish()) await this.autoApprove(tx, locationId, post.id, userId);
       return { scheduled, seriesId };
     });
     await this.dispatch.discard(scheduled.discards);
@@ -506,6 +510,15 @@ export class PostsService {
           firstComment: input.firstComment !== undefined ? input.firstComment : post.firstComment,
         };
         await this.assertValid(tx, locationId, postId, base, rows);
+      }
+
+      // APR-04.1, APR-04.2: conteúdo (legenda, comentário, mídia, contas, formato ou opções) de um
+      // post aprovado pede nova aprovação; só o dia pretendido não.
+      if (
+        post.approvalStatus === 'APPROVED' &&
+        (captionChanged || mediaChanged || commentChanged || targetsChanged)
+      ) {
+        await this.resetApproval(tx, locationId, postId, post.version + 1);
       }
 
       await this.audit.record(
@@ -753,7 +766,7 @@ export class PostsService {
 
   /** Filtros da lista e dos ids (AGE-11.1, CMP-03.1, CMP-03.2). */
   private async listWhere(locationId: string, query: ListPostsQueryInput): Promise<Prisma.PostWhereInput> {
-    const { from, to, status, accountIds, platform, q } = query;
+    const { from, to, status, accountIds, platform, q, approval } = query;
     let range: Prisma.DateTimeNullableFilter | undefined;
     if (from || to) {
       const location = await this.prisma.db.location.findFirstOrThrow({
@@ -773,6 +786,8 @@ export class PostsService {
       // Como no calendário: o horário agendado ou, sem ele, o dia pretendido (CMP-08.1).
       ...(range && { OR: [{ scheduledAt: range }, { scheduledAt: null, plannedAt: range }] }),
       ...(status && { status: { in: status } }),
+      // APR-02.5: "Aguardando aprovação" junta a etapa interna e a do cliente.
+      ...(approval && { approvalStatus: { in: [...APPROVAL_FILTER_STATUSES[approval]] } }),
       // CMP-03.2: `contains` vira `LIKE '%termo%'` sem escapar curingas; `\` é o escape padrão do Postgres.
       ...(q && { searchText: { contains: escapeLike(normalizeSearch(q)) } }),
       ...((accountIds || platform) && {
@@ -845,6 +860,46 @@ export class PostsService {
     // 24 h): o novo horário prepara de novo, perto dele.
     const discards = await this.dispatch.takePrepared(tx, post.id, targetIds);
     return { at, targetIds, discards };
+  }
+
+  /**
+   * APR-02.3: quem publica, ao agendar, aprova (interno) ou manda ao cliente (interno e cliente). Nos
+   * outros modos e status a transição não vale e nada muda: a trava do envio decide (APR-05.3).
+   */
+  private async autoApprove(tx: TenantTx, locationId: string, postId: string, userId: string) {
+    const mode = await approvalModeOf(tx, locationId);
+    if (mode === 'NONE') return;
+    const post = await tx.post.findFirstOrThrow({
+      where: { id: postId, locationId },
+      select: { version: true, approvalStatus: true },
+    });
+    await applyApprovalStep(tx, this.audit, {
+      locationId,
+      postId,
+      postVersion: post.version,
+      mode,
+      from: post.approvalStatus,
+      action: 'AUTO_APPROVE',
+      actor: 'MANAGER',
+      by: { kind: 'USER', userId },
+    });
+  }
+
+  /** APR-04.1: volta à primeira etapa do modo; no INTERNAL, quem publica mantém `APPROVED`. */
+  private async resetApproval(tx: TenantTx, locationId: string, postId: string, postVersion: number) {
+    const mode = await approvalModeOf(tx, locationId);
+    if (mode === 'NONE') return;
+    await applyApprovalStep(tx, this.audit, {
+      locationId,
+      postId,
+      postVersion,
+      mode,
+      from: 'APPROVED',
+      action: 'RESET',
+      actor: canPublish() ? 'MANAGER' : 'EDITOR',
+      // No histórico, o reinício é do sistema (APR-04.1); a auditoria guarda quem editou.
+      by: { kind: 'SYSTEM' },
+    });
   }
 
   /** Regra 2.6: depois do commit. Falhar aqui não desfaz o agendamento: o ciclo de 5 s cobre. */

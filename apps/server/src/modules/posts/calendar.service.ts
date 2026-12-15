@@ -1,4 +1,5 @@
 import {
+  APPROVAL_FILTER_STATUSES,
   CALENDAR_MAX_ITEMS,
   type CalendarItem,
   type CalendarQueryInput,
@@ -188,6 +189,12 @@ function filtersSql(locationId: string, { start, end }: Range, query: CalendarQu
       OR (p.scheduled_at IS NULL AND p.planned_at >= ${from} AND p.planned_at < ${to}))`,
   ];
   if (query.status) parts.push(Prisma.sql`p.status::text IN (${Prisma.join(query.status)})`);
+  // APR-02.5: valores fixos do shared, escolhidos por um enum do schema.
+  if (query.approval) {
+    parts.push(
+      Prisma.sql`p.approval_status::text IN (${Prisma.join([...APPROVAL_FILTER_STATUSES[query.approval]])})`,
+    );
+  }
   if (query.accountIds || query.platform) {
     const accounts = query.accountIds
       ? Prisma.sql`AND t.account_id IN (${Prisma.join(query.accountIds.map((id) => Prisma.sql`${id}::uuid`))})`

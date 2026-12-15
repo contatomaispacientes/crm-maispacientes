@@ -133,4 +133,12 @@ export const ISOLATION_CASES: IsolationCase[] = [
     path: '/locations/:locationId/series/:seriesId/end',
     body: { fromPostId: '00000000-0000-4000-8000-000000000000' },
   },
+  // Spec 08 (APR-06.2): aprovação interna.
+  {
+    method: 'POST',
+    path: '/locations/:locationId/posts/:postId/approval',
+    body: { action: 'SUBMIT', version: 1 },
+  },
+  { method: 'GET', path: '/locations/:locationId/posts/:postId/approval-events' },
+  { method: 'PUT', path: '/locations/:locationId/approval-mode', body: { mode: 'INTERNAL' } },
 ];
