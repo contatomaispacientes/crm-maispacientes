@@ -92,7 +92,11 @@ export class CalendarService {
           accountId: { in: query.accountIds },
           status: { notIn: NOT_CONFLICTING },
           runAt: { gt: new Date(at.getTime() - WINDOW_MS), lt: new Date(at.getTime() + WINDOW_MS) },
-          post: { deletedAt: null, ...(query.excludePostId && { id: { not: query.excludePostId } }) },
+          post: {
+            deletedAt: null,
+            isSeriesTemplate: false,
+            ...(query.excludePostId && { id: { not: query.excludePostId } }),
+          },
         },
         orderBy: [{ runAt: 'asc' }, { id: 'asc' }],
         select: { postId: true, accountId: true, runAt: true, post: { select: { caption: true } } },
@@ -114,7 +118,7 @@ export class CalendarService {
   ): Promise<Map<string, Omit<CalendarItem, 'conflict'>>> {
     if (ids.length === 0) return new Map();
     const rows = await tx.post.findMany({
-      where: { id: { in: ids }, locationId, deletedAt: null },
+      where: { id: { in: ids }, locationId, deletedAt: null, isSeriesTemplate: false },
       select: {
         id: true,
         status: true,
@@ -174,6 +178,8 @@ function filtersSql(locationId: string, { start, end }: Range, query: CalendarQu
   const parts = [
     Prisma.sql`p.location_id = ${locationId}::uuid`,
     Prisma.sql`p.deleted_at IS NULL`,
+    // LOP-02: o post-modelo da série nunca aparece (nem na contagem por dia).
+    Prisma.sql`NOT p.is_series_template`,
     Prisma.sql`((p.scheduled_at >= ${from} AND p.scheduled_at < ${to})
       OR (p.scheduled_at IS NULL AND p.planned_at >= ${from} AND p.planned_at < ${to}))`,
   ];
@@ -202,7 +208,7 @@ async function conflictingPosts(tx: TenantTx, locationId: string, { start, end }
       locationId,
       status: { notIn: NOT_CONFLICTING },
       runAt: { gte: new Date(start.getTime() - WINDOW_MS), lt: new Date(end.getTime() + WINDOW_MS) },
-      post: { deletedAt: null },
+      post: { deletedAt: null, isSeriesTemplate: false },
     },
     orderBy: [{ accountId: 'asc' }, { runAt: 'asc' }],
     select: { postId: true, accountId: true, runAt: true },

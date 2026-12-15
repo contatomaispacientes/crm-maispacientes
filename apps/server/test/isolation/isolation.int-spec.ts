@@ -161,6 +161,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
           accountId: randomUUID(),
           inviteId: randomUUID(),
           importId: randomUUID(),
+          seriesId: randomUUID(),
           postId: posts[locationId]!,
           targetId: targets[locationId]!,
         });
@@ -181,6 +182,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
         accountId: randomUUID(),
         inviteId: randomUUID(),
         importId: randomUUID(),
+        seriesId: randomUUID(),
         postId: posts[ids.locationB1]!,
         targetId: targets[ids.locationB1]!,
       });
