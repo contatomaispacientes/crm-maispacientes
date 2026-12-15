@@ -10,6 +10,7 @@ import { PlatformIcon } from '@/features/connections/platform-icon';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
 import { POST_STATUS_LABEL, STATUS_TONE_CLASS, TARGET_STATUS_LABEL } from '../post-labels';
+import { SeriesIcon } from '../series-icon';
 import { formatDateTimeIn } from './calendar-format';
 
 /** A partir desta largura a Lista é tabela; abaixo, cartões (CMP-NF3). */
@@ -135,11 +136,18 @@ function SelectBox({
 
 function When({ post, timeZone }: { post: PostSummary; timeZone: string }) {
   const at = post.scheduledAt ?? post.plannedAt;
-  if (!at) return <span className="text-muted-foreground">Sem data</span>;
+  if (!at)
+    return (
+      <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+        Sem data
+        {post.seriesId && <SeriesIcon className="size-3.5" />}
+      </span>
+    );
   return (
-    <span className="font-medium tabular">
+    <span className="inline-flex items-center gap-1.5 font-medium tabular">
       <time dateTime={at}>{formatDateTimeIn(at, timeZone)}</time>
-      {!post.scheduledAt && <span className="ml-1.5 font-normal text-muted-foreground">(pretendido)</span>}
+      {!post.scheduledAt && <span className="font-normal text-muted-foreground">(pretendido)</span>}
+      {post.seriesId && <SeriesIcon className="size-3.5 text-muted-foreground" />}
     </span>
   );
 }

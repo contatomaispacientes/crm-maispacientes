@@ -1,4 +1,5 @@
 import type {
+  BestTimesResponse,
   BulkBodyInput,
   BulkResult,
   CalendarQuery,
@@ -13,15 +14,19 @@ import type {
   PostSummary,
   ResolveOverdueInput,
   ScheduleBodyInput,
+  SeriesEndInput,
+  SeriesUpdateInput,
   UpdatePostInput,
   z,
 } from '@crmsociais/shared';
-import { del, get, patch, post } from '@/lib/api';
+import { del, get, patch, post, put } from '@/lib/api';
 import type { Query } from '@/lib/http';
 
 const enc = encodeURIComponent;
 const posts = (locationId: string) => `/locations/${enc(locationId)}/posts`;
 const postPath = (locationId: string, postId: string) => `${posts(locationId)}/${enc(postId)}`;
+const seriesPath = (locationId: string, seriesId: string) =>
+  `/locations/${enc(locationId)}/series/${enc(seriesId)}`;
 const targetPath = (locationId: string, postId: string, targetId: string) =>
   `${postPath(locationId, postId)}/targets/${enc(targetId)}`;
 
@@ -76,6 +81,20 @@ export const postsApi = {
     ),
   /** Adiar, cancelar ou apagar vários posts, post a post (CMP-10). */
   bulk: (locationId: string, input: BulkBodyInput) => post<BulkResult>(`${posts(locationId)}/bulk`, input),
+  // Spec 06 (seções 3.3 e 3.4).
+  /** Até 3 horários sugeridos para as contas e a base de cada uma (LOP-01.3, LOP-01.4). */
+  bestTimes: (locationId: string, accountIds: readonly string[], signal?: AbortSignal) =>
+    get<BestTimesResponse>(
+      `/locations/${enc(locationId)}/best-times`,
+      { accountIds: csv([...accountIds]) },
+      signal,
+    ),
+  /** "Esta e as próximas": o conteúdo da ocorrência passa às seguintes (LOP-03.2). */
+  updateSeries: (locationId: string, seriesId: string, input: SeriesUpdateInput) =>
+    put<unknown>(seriesPath(locationId, seriesId), input),
+  /** Encerra a repetição a partir da ocorrência (LOP-03.3). */
+  endSeries: (locationId: string, seriesId: string, input: SeriesEndInput) =>
+    post<unknown>(`${seriesPath(locationId, seriesId)}/end`, input),
 };
 
 /**
@@ -88,4 +107,7 @@ export const postsKeys = {
   calendar: (locationId: string, filters: CalendarFilters) =>
     ['posts', locationId, 'calendar', filters] as const,
   detail: (locationId: string, postId: string) => ['post', locationId, postId] as const,
+  /** Dentro de `all`: agendar ou mover um post muda as horas ocupadas (LOP-01.3). */
+  bestTimes: (locationId: string, accountIds: readonly string[]) =>
+    ['posts', locationId, 'best-times', [...accountIds].sort()] as const,
 };

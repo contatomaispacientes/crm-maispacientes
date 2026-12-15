@@ -317,6 +317,11 @@ export interface CalendarItem {
   conflict: boolean;
   /** Algum destino em `SCHEDULED`/`ON_HOLD` e nenhum em `QUEUED`/`PUBLISHING`/`RETRYING`. */
   reschedulable: boolean;
+  /**
+   * Série de repetição do post (LOP-02.6), para o ícone do cartão. Opcional até a api do
+   * calendário (tarefa 4 da spec 06) preenchê-lo; ausente vale como `null`.
+   */
+  seriesId?: string | null;
 }
 
 export interface CalendarResponse {
