@@ -96,6 +96,8 @@ describe('[FND-02.6] toda rota exige autenticação', () => {
       expect.arrayContaining(['GET /auth/me', 'POST /auth/logout']),
     );
     for (const route of guarded) {
+      // Sem token, o limite anônimo por IP (ADR-003) roda antes do 401: zera a cada rota, como no teste do totp_setup.
+      await redis.flushdb();
       const url = `/api/v1${route.path.replace(/:[^/]+/g, randomUUID())}`;
       const method = route.method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
       const res = await http()[method](url);
