@@ -342,6 +342,66 @@ describe('[LOP-02.2][LOP-02.4][LOP-NF3] materializar', () => {
     ).rejects.toMatchObject({ code: 'P2002' });
   });
 
+  it.each([
+    ['NONE', 'NONE', null],
+    ['INTERNAL', 'PENDING_INTERNAL', 'SUBMIT'],
+    ['INTERNAL_AND_CLIENT', 'PENDING_INTERNAL', 'SUBMIT'],
+    ['CLIENT', 'PENDING_CLIENT', 'SEND_TO_CLIENT'],
+  ] as const)(
+    '[APR-05.1][APR-06.4] modo %s: a ocorrência materializada nasce em %s, com evento do sistema',
+    async (mode, status, action) => {
+      await db.location.update({ where: { id: ids.locationA1 }, data: { approvalMode: mode } });
+      const { seriesId } = await rawSeries([isoWeekdayOf(localNine(1), TZ)]);
+      // Como no worker: contexto do tenant sem usuário.
+      const result = await materialize(seriesId);
+      expect(result.scheduled).toBeGreaterThan(0);
+
+      const created = (await occurrencesOf(seriesId)).slice(1);
+      expect(created.length).toBe(result.scheduled + result.drafts);
+      const createdIds = created.map((p) => p.id);
+      for (const post of created) expect(post.approvalStatus).toBe(status);
+      const events = await db.postApprovalEvent.findMany({ where: { postId: { in: createdIds } } });
+      const audits = await db.auditLog.findMany({
+        where: { entity: 'post', entityId: { in: createdIds }, action: { startsWith: 'post.approval_' } },
+      });
+      if (!action) {
+        expect(events).toEqual([]);
+        expect(audits).toEqual([]);
+        return;
+      }
+      expect(events).toHaveLength(created.length);
+      for (const event of events) {
+        expect(event).toMatchObject({
+          action,
+          fromStatus: 'NONE',
+          toStatus: status,
+          postVersion: 1,
+          userId: null,
+          linkId: null,
+          comment: null,
+        });
+      }
+      expect(audits).toHaveLength(created.length);
+      for (const audit of audits) expect(audit.userId).toBeNull();
+    },
+  );
+
+  it('[APR-05.1] materializada pela api (com usuário no contexto), a auditoria fica sem usuário', async () => {
+    await db.location.update({ where: { id: ids.locationA1 }, data: { approvalMode: 'INTERNAL' } });
+    const { postId, seriesId } = await newSeries();
+    const [first, ...rest] = await occurrencesOf(seriesId);
+    expect(first!.id).toBe(postId);
+    // O primeiro foi agendado por quem publica: aprovado por ele (APR-02.3).
+    expect(first!.approvalStatus).toBe('APPROVED');
+    expect(rest.length).toBeGreaterThan(0);
+    for (const post of rest) expect(post.approvalStatus).toBe('PENDING_INTERNAL');
+    const audits = await db.auditLog.findMany({
+      where: { action: 'post.approval_submitted', entityId: { in: rest.map((p) => p.id) } },
+    });
+    expect(audits).toHaveLength(rest.length);
+    for (const audit of audits) expect(audit.userId).toBeNull();
+  });
+
   it('[LOP-02.2] o worker (fila series) materializa no contexto do tenant do job', async () => {
     const { seriesId, at } = await rawSeries([isoWeekdayOf(localNine(1), TZ)]);
     const processor = new SeriesProcessor(app.get(SeriesService));

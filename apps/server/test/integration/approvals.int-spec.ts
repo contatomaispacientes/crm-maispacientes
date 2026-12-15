@@ -364,6 +364,18 @@ describe('[APR-02.3] aprovar ao agendar', () => {
     expect(res.body.approvalStatus).toBe('PENDING_CLIENT');
   });
 
+  it('[APR-02.3][APR-04.2] reagendar (arrastar) um post já agendado e pendente não o aprova', async () => {
+    await setMode('INTERNAL');
+    const { postId } = await seedPost([{ status: 'SCHEDULED' }], 'PENDING_INTERNAL');
+    const res = await api()
+      .post(`${base()}/posts/${postId}/schedule`)
+      .set('Authorization', await as('MANAGER'))
+      .send({ at: minuteFromNow(3 * 24 * 60).toISOString() });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.approvalStatus).toBe('PENDING_INTERNAL');
+    expect(await events(postId)).toEqual([]);
+  });
+
   it('[APR-02.3][APR-05.3] no modo cliente, agendar é permitido e não aprova', async () => {
     await setMode('CLIENT');
     const { postId } = await seedPost();
