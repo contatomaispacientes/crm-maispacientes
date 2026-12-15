@@ -242,6 +242,10 @@ const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
     path: () => `/locations/${ids.locationA1}/assets`,
     fields: ['kind', 'sort', 'page', 'pageSize'],
   },
+  'GET /locations/:locationId/approval-links': {
+    path: () => `/locations/${ids.locationA1}/approval-links`,
+    fields: ['page', 'pageSize'],
+  },
   'GET /locations/:locationId/connect-invites': {
     path: () => `/locations/${ids.locationA1}/connect-invites`,
     fields: ['page', 'pageSize'],
@@ -324,6 +328,11 @@ describe('[FND-08.1] filtros, ordenação e paginação', () => {
 
 /** Cada id de rota, com os demais válidos. */
 const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => string; body?: object }> = [
+  {
+    route: 'POST /locations/:locationId/approval-links/:linkId/revoke',
+    method: 'post',
+    path: (bad) => `/locations/${ids.locationA1}/approval-links/${bad}/revoke`,
+  },
   ...(['get', 'delete'] as const).map((method) => ({
     route: `${method.toUpperCase()} /locations/:locationId/assets/:assetId`,
     method,
@@ -436,6 +445,8 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
 
 /** Rotas cujo único id é o da sub-conta. */
 const LOCATION_ONLY: Array<[Method, string]> = [
+  ['get', '/approval-links'],
+  ['post', '/approval-links'],
   ['get', ''],
   ['patch', ''],
   ['post', '/archive'],
@@ -549,6 +560,29 @@ const IMPORT_ROW = {
 };
 
 const BODIES: Record<string, BodyCase> = {
+  // Spec 08: a sub-conta da suíte está sem aprovação (APPROVAL_DISABLED na criação válida).
+  'POST /locations/:locationId/approval-links': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/approval-links`,
+    valid: () => ({ fromDate: '2027-05-01', toDate: '2027-05-31' }),
+    strict: ['fromDate', 'toDate', 'expiresInDays'],
+  },
+  'POST /approval-links/inspect': {
+    method: 'post',
+    path: () => '/approval-links/inspect',
+    anonymous: true,
+    valid: () => ({ token: CONNECT_TOKEN }),
+    strict: ['token'],
+  },
+  'POST /approval-links/decisions': {
+    method: 'post',
+    path: () => '/approval-links/decisions',
+    anonymous: true,
+    valid: () => ({ token: CONNECT_TOKEN, postId: randomUUID(), version: 1, decision: 'APPROVE' }),
+    strict: ['token', 'postId', 'version', 'decision'],
+    // O comentário é texto livre: chega ao domínio, que recusa o token de link nenhum.
+    literal: { comment: [[404, 'APPROVAL_LINK_INVALID']] },
+  },
   'POST /auth/login': {
     method: 'post',
     path: () => '/auth/login',

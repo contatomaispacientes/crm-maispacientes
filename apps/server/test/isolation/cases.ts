@@ -133,4 +133,12 @@ export const ISOLATION_CASES: IsolationCase[] = [
     path: '/locations/:locationId/series/:seriesId/end',
     body: { fromPostId: '00000000-0000-4000-8000-000000000000' },
   },
+  // Spec 08 (link de aprovação do cliente).
+  { method: 'GET', path: '/locations/:locationId/approval-links' },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/approval-links',
+    body: { fromDate: '2027-05-01', toDate: '2027-05-31' },
+  },
+  { method: 'POST', path: '/locations/:locationId/approval-links/:linkId/revoke' },
 ];
