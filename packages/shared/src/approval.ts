@@ -42,8 +42,7 @@ export type ApprovalActor = (typeof APPROVAL_ACTORS)[number];
 export type ApprovalErrorCode = 'APPROVAL_DISABLED' | 'APPROVAL_INVALID_TRANSITION';
 
 export type ApprovalTransitionResult =
-  | { ok: true; status: ApprovalStatus }
-  | { ok: false; error: ApprovalErrorCode };
+  { ok: true; status: ApprovalStatus } | { ok: false; error: ApprovalErrorCode };
 
 /** Teto do comentário (APR-03.5). */
 export const APPROVAL_COMMENT_MAX = 2_000;
@@ -157,7 +156,10 @@ export function allowedApprovalActions(
 }
 
 /** Ator da equipe a partir das permissões da sub-conta; `null` para quem só vê. */
-export function approvalActorFor(permissions: { canEdit: boolean; canPublish: boolean }): ApprovalActor | null {
+export function approvalActorFor(permissions: {
+  canEdit: boolean;
+  canPublish: boolean;
+}): ApprovalActor | null {
   if (permissions.canPublish) return 'MANAGER';
   return permissions.canEdit ? 'EDITOR' : null;
 }
@@ -175,8 +177,7 @@ export const APPROVAL_MODE_LABELS: Readonly<Record<ApprovalMode, string>> = Obje
 
 export const APPROVAL_MODE_DESCRIPTIONS: Readonly<Record<ApprovalMode, string>> = Object.freeze({
   NONE: 'Os posts são agendados e publicados sem etapa de aprovação.',
-  INTERNAL:
-    'Quem cria envia para aprovação e o social media aprova. Ao agendar, o social media já aprova.',
+  INTERNAL: 'Quem cria envia para aprovação e o social media aprova. Ao agendar, o social media já aprova.',
   CLIENT: 'O cliente aprova os posts por um link, sem login, antes da publicação.',
   INTERNAL_AND_CLIENT: 'O social media aprova primeiro e depois o cliente aprova pelo link.',
 });

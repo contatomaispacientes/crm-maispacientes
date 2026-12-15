@@ -44,7 +44,10 @@ const linkData = (s: Pick<Scope, 'locationId' | 'userId'>, extra: Record<string,
   ...extra,
 });
 
-const eventData = (s: Pick<Scope, 'locationId' | 'userId' | 'postId'>, extra: Record<string, unknown> = {}) => ({
+const eventData = (
+  s: Pick<Scope, 'locationId' | 'userId' | 'postId'>,
+  extra: Record<string, unknown> = {},
+) => ({
   postId: s.postId,
   locationId: s.locationId,
   action: 'SUBMIT' as const,
@@ -57,7 +60,9 @@ const eventData = (s: Pick<Scope, 'locationId' | 'userId' | 'postId'>, extra: Re
 
 async function seedScope(agencyId: string, locationId: string): Promise<Scope> {
   const { id: userId } = await su.user.findFirstOrThrow({ where: { agencyId } });
-  const { id: postId } = await su.post.create({ data: { locationId, caption: 'Legenda', createdBy: userId } });
+  const { id: postId } = await su.post.create({
+    data: { locationId, caption: 'Legenda', createdBy: userId },
+  });
   const base = { locationId, userId, postId };
   const { id: linkId } = await su.approvalLink.create({ data: linkData(base) });
   const { id: eventId } = await su.postApprovalEvent.create({ data: eventData(base) });
@@ -99,14 +104,17 @@ describe('[APR-01.1] colunas novas', () => {
     await expect(
       su.$executeRaw`UPDATE locations SET approval_mode = 'ALL' WHERE id = ${a1.locationId}::uuid`,
     ).rejects.toThrow(/invalid input value/i);
-    await expect(
-      su.post.update({ where: { id: a1.postId }, data: { approvedVersion: 0 } }),
-    ).rejects.toThrow(CHECK);
+    await expect(su.post.update({ where: { id: a1.postId }, data: { approvedVersion: 0 } })).rejects.toThrow(
+      CHECK,
+    );
     await su.post.update({
       where: { id: a1.postId },
       data: { approvalStatus: 'APPROVED', approvedVersion: 1 },
     });
-    await su.post.update({ where: { id: a1.postId }, data: { approvalStatus: 'NONE', approvedVersion: null } });
+    await su.post.update({
+      where: { id: a1.postId },
+      data: { approvalStatus: 'NONE', approvedVersion: null },
+    });
   });
 });
 
@@ -128,7 +136,9 @@ describe('[APR-06.2] RLS de eventos e links', () => {
 
   it('[APR-06.2] A1 não cria evento nem link em A2 ou B1', async () => {
     for (const other of [a2, b1]) {
-      await expect(inside(a1, () => app.db.approvalLink.create({ data: linkData(other) }))).rejects.toThrow(RLS);
+      await expect(inside(a1, () => app.db.approvalLink.create({ data: linkData(other) }))).rejects.toThrow(
+        RLS,
+      );
       await expect(
         inside(a1, () => app.db.postApprovalEvent.create({ data: eventData(other) })),
       ).rejects.toThrow(RLS);
@@ -188,14 +198,17 @@ describe('[APR-06.2] presos a posts e links da mesma sub-conta', () => {
     });
     const link = await su.approvalLink.create({ data: linkData(a1) });
     await su.postApprovalEvent.create({
-      data: eventData({ ...a1, postId }, {
-        action: 'CLIENT_REQUEST_CHANGES',
-        fromStatus: 'PENDING_CLIENT',
-        toStatus: 'CHANGES_REQUESTED',
-        userId: null,
-        linkId: link.id,
-        comment: 'Trocar a foto',
-      }),
+      data: eventData(
+        { ...a1, postId },
+        {
+          action: 'CLIENT_REQUEST_CHANGES',
+          fromStatus: 'PENDING_CLIENT',
+          toStatus: 'CHANGES_REQUESTED',
+          userId: null,
+          linkId: link.id,
+          comment: 'Trocar a foto',
+        },
+      ),
     });
     await expect(su.approvalLink.delete({ where: { id: link.id } })).rejects.toThrow(FK);
     await su.post.delete({ where: { id: postId } });
@@ -204,14 +217,25 @@ describe('[APR-06.2] presos a posts e links da mesma sub-conta', () => {
 });
 
 describe('[APR-03.1] limites das colunas', () => {
-  const event = (extra: Record<string, unknown>) => su.postApprovalEvent.create({ data: eventData(a1, extra) });
+  const event = (extra: Record<string, unknown>) =>
+    su.postApprovalEvent.create({ data: eventData(a1, extra) });
   const clientEvent = (extra: Record<string, unknown>) =>
-    event({ action: 'CLIENT_APPROVE', fromStatus: 'PENDING_CLIENT', toStatus: 'APPROVED', userId: null, ...extra });
+    event({
+      action: 'CLIENT_APPROVE',
+      fromStatus: 'PENDING_CLIENT',
+      toStatus: 'APPROVED',
+      userId: null,
+      ...extra,
+    });
 
   it('[APR-03.5] comentário até 2.000 e obrigatório nos pedidos de ajuste', async () => {
     await expect(event({ comment: 'x'.repeat(2001) })).rejects.toThrow(CHECK);
     await event({ comment: 'x'.repeat(2000) });
-    const changes = { action: 'REQUEST_CHANGES', fromStatus: 'PENDING_INTERNAL', toStatus: 'CHANGES_REQUESTED' };
+    const changes = {
+      action: 'REQUEST_CHANGES',
+      fromStatus: 'PENDING_INTERNAL',
+      toStatus: 'CHANGES_REQUESTED',
+    };
     await expect(event({ ...changes, comment: null })).rejects.toThrow(CHECK);
     await expect(event({ ...changes, comment: '   ' })).rejects.toThrow(CHECK);
     await event({ ...changes, comment: 'Ajustar a legenda' });
@@ -253,7 +277,10 @@ describe('[APR-06.2] crm_system não lê nada novo', () => {
     ['eventos de aprovação', (db) => db.$queryRaw`SELECT id FROM post_approval_events`],
     ['links de aprovação', (db) => db.$queryRaw`SELECT id FROM approval_links`],
     ['hash do token', (db) => db.$queryRaw`SELECT token_hash FROM approval_links`],
-    ['status de aprovação dos posts', (db) => db.$queryRaw`SELECT approval_status, approved_version FROM posts`],
+    [
+      'status de aprovação dos posts',
+      (db) => db.$queryRaw`SELECT approval_status, approved_version FROM posts`,
+    ],
     ['escrita', (db) => db.$executeRaw`UPDATE approval_links SET revoked_at = now()`],
   ];
 

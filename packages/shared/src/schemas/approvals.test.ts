@@ -16,9 +16,10 @@ describe('[APR-02.1] [APR-02.2] corpo da ação de aprovação', () => {
     for (const action of ['SUBMIT', 'APPROVE', 'SEND_TO_CLIENT'] as const) {
       expect(ApprovalActionBody.safeParse({ action, version: 1 }).success).toBe(true);
     }
-    expect(ApprovalActionBody.safeParse({ action: 'REQUEST_CHANGES', version: 2, comment: 'Trocar a foto' }).success).toBe(
-      true,
-    );
+    expect(
+      ApprovalActionBody.safeParse({ action: 'REQUEST_CHANGES', version: 2, comment: 'Trocar a foto' })
+        .success,
+    ).toBe(true);
   });
 
   it('[APR-02.1] recusa ações automáticas, do cliente e campos extras', () => {
@@ -34,14 +35,20 @@ describe('[APR-02.1] [APR-02.2] corpo da ação de aprovação', () => {
     const missing = ApprovalActionBody.safeParse({ action: 'REQUEST_CHANGES', version: 1 });
     expect(missing.success).toBe(false);
     expect(missing.error?.issues[0]?.path).toEqual(['comment']);
-    expect(ApprovalActionBody.safeParse({ action: 'REQUEST_CHANGES', version: 1, comment: '   ' }).success).toBe(false);
     expect(
-      ApprovalActionBody.safeParse({ action: 'REQUEST_CHANGES', version: 1, comment: 'x'.repeat(2001) }).success,
+      ApprovalActionBody.safeParse({ action: 'REQUEST_CHANGES', version: 1, comment: '   ' }).success,
     ).toBe(false);
     expect(
-      ApprovalActionBody.safeParse({ action: 'REQUEST_CHANGES', version: 1, comment: 'x'.repeat(2000) }).success,
+      ApprovalActionBody.safeParse({ action: 'REQUEST_CHANGES', version: 1, comment: 'x'.repeat(2001) })
+        .success,
+    ).toBe(false);
+    expect(
+      ApprovalActionBody.safeParse({ action: 'REQUEST_CHANGES', version: 1, comment: 'x'.repeat(2000) })
+        .success,
     ).toBe(true);
-    expect(ApprovalActionBody.safeParse({ action: 'APPROVE', version: 1, comment: 'ok\u0000' }).success).toBe(false);
+    expect(ApprovalActionBody.safeParse({ action: 'APPROVE', version: 1, comment: 'ok\u0000' }).success).toBe(
+      false,
+    );
   });
 
   it('[APR-01.1] modo de aprovação: só os quatro valores', () => {
@@ -95,7 +102,8 @@ describe('[APR-03.5] rotas públicas do link', () => {
     expect(ApprovalDecisionBody.safeParse({ ...base, decision: 'APPROVE' }).success).toBe(true);
     expect(ApprovalDecisionBody.safeParse({ ...base, decision: 'REQUEST_CHANGES' }).success).toBe(false);
     expect(
-      ApprovalDecisionBody.safeParse({ ...base, decision: 'REQUEST_CHANGES', comment: 'Mudar a data' }).success,
+      ApprovalDecisionBody.safeParse({ ...base, decision: 'REQUEST_CHANGES', comment: 'Mudar a data' })
+        .success,
     ).toBe(true);
     expect(ApprovalDecisionBody.safeParse({ ...base, decision: 'SUBMIT' }).success).toBe(false);
     expect(ApprovalDecisionBody.safeParse({ ...base, decision: 'APPROVE', extra: 1 }).success).toBe(false);
