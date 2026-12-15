@@ -29,3 +29,4 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [023](ADR-023-metricas-em-tabelas-comuns.md) | Métricas em tabelas comuns do Postgres, sem TimescaleDB nem partição | Aceito (spec 04) |
 | [024](ADR-024-recorrencia-materializada-e-csv-sem-biblioteca.md) | Recorrência materializada com post-modelo oculto; CSV e regra de repetição sem biblioteca | Aceito (spec 06) |
 | [025](ADR-025-pdf-com-pdfkit.md) | Relatório mensal em PDF com `pdfkit`; CSV de exportação sem biblioteca | Aceito (spec 07) |
+| [026](ADR-026-aprovacao-como-trava-no-envio.md) | Aprovação como trava no envio, não no agendamento | Aceito (spec 08) |

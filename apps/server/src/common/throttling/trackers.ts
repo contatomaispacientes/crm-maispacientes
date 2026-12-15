@@ -42,7 +42,8 @@ export function trackerFor(name: RateLimitName, input: TrackerInput, secret: str
       if (email) return `${ip}:${hmacHex(email, secret)}`;
       return input.userId ? `${ip}:${input.userId}` : ip;
     }
-    case 'invite': {
+    case 'invite':
+    case 'approval_public': {
       const token = bodyText(input.body, 'token');
       return token ? `${ip}:${hmacHex(token, secret)}` : ip;
     }

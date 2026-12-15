@@ -15,6 +15,8 @@ const FIRST_MEDIA = {
 export const POST_DETAIL_INCLUDE = {
   creator: { select: { id: true, name: true } },
   series: { select: { weekdays: true, untilOn: true, endedAt: true } },
+  // Modo de aprovação da sub-conta, para a faixa do composer (APR-02.4).
+  location: { select: { approvalMode: true } },
   media: {
     orderBy: { position: 'asc' },
     select: { assetId: true, asset: { select: { kind: true, storageKey: true } } },
@@ -76,6 +78,8 @@ export function toPostDetail(post: PostWithDetail, mediaPublicUrl: string): Post
       until: post.series.untilOn?.toISOString().slice(0, 10) ?? null,
       endedAt: iso(post.series.endedAt),
     },
+    approvalStatus: post.approvalStatus,
+    approvalMode: post.location.approvalMode,
     targets: post.targets.map((target) => ({
       id: target.id,
       accountId: target.accountId,
@@ -113,5 +117,6 @@ export function toPostSummary(post: PostWithSummary, mediaPublicUrl: string): Po
     createdBy: post.creator,
     updatedAt: post.updatedAt.toISOString(),
     seriesId: post.seriesId,
+    approvalStatus: post.approvalStatus,
   };
 }

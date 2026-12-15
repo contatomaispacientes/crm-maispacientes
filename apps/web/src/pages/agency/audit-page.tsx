@@ -63,6 +63,16 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'report.settings_updated': 'Envio do relatório mensal configurado',
   'report.sent': 'Relatório mensal enviado',
   'report.failed': 'Envio do relatório mensal falhou',
+  'post.approval_submitted': 'Post enviado para aprovação',
+  'post.approval_approved': 'Post aprovado',
+  'post.approval_changes_requested': 'Ajuste pedido no post',
+  'post.approval_sent_to_client': 'Post enviado ao cliente',
+  'post.approval_client_approved': 'Post aprovado pelo cliente',
+  'post.approval_client_changes_requested': 'Ajuste pedido pelo cliente',
+  'post.approval_reset': 'Aprovação reiniciada pela edição',
+  'location.approval_mode_changed': 'Modo de aprovação alterado',
+  'approval_link.created': 'Link de aprovação criado',
+  'approval_link.revoked': 'Link de aprovação revogado',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 

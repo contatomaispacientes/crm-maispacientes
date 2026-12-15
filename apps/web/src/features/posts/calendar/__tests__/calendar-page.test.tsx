@@ -58,6 +58,7 @@ const scheduled: PostSummary = {
   createdBy: { id: 'u1', name: 'Ana' },
   updatedAt: '2026-12-10T12:00:00.000Z',
   seriesId: null,
+  approvalStatus: 'NONE',
 };
 const video: PostSummary = {
   ...scheduled,
@@ -72,6 +73,7 @@ const video: PostSummary = {
 
 const calendarItem: CalendarItem = {
   seriesId: null,
+  approvalStatus: 'NONE',
   id: scheduled.id,
   status: 'SCHEDULED',
   at: scheduled.scheduledAt!,

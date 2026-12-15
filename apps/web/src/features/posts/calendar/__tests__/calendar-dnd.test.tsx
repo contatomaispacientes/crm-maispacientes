@@ -46,6 +46,7 @@ const noAttention: IntegrationStatus = {
 function item(overrides: Partial<CalendarItem> = {}): CalendarItem {
   return {
     seriesId: null,
+    approvalStatus: 'NONE',
     id: POST_ID,
     status: 'SCHEDULED',
     // Quarta, 16/12/2026, 09:30 em São Paulo.

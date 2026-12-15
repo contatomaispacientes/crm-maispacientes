@@ -33,6 +33,8 @@ const detail: PostDetail = {
   updatedAt: '2026-12-11T12:00:00.000Z',
   seriesId: null,
   series: null,
+  approvalMode: 'NONE',
+  approvalStatus: 'NONE',
   version: 2,
   caption: 'Dica de saúde',
   firstComment: null,
@@ -253,5 +255,30 @@ describe('[CMP-03.1] calendário, ids, conflitos e massa', () => {
     const body = { action: 'SHIFT' as const, postIds: [POST], amount: 2, unit: 'DAYS' as const };
     await expect(postsApi.bulk(LOC, body)).resolves.toEqual(result);
     expect(calls[0]!.body).toEqual(body);
+  });
+});
+
+describe('[APR-03.7] mensagens da aprovação', () => {
+  it('[APR-01.2] [APR-02.2] códigos da spec 08 têm texto em pt-BR', () => {
+    expect(postErrorMessage(new ApiError(409, 'APPROVAL_DISABLED', 'x'))).toBe(
+      'A aprovação está desligada nesta sub-conta.',
+    );
+    expect(postErrorMessage(new ApiError(409, 'APPROVAL_INVALID_TRANSITION', 'x'))).toContain('Recarregue');
+    expect(postErrorMessage(new ApiError(400, 'APPROVAL_COMMENT_REQUIRED', 'x'))).toBe(
+      'Escreva o que precisa ser ajustado.',
+    );
+    expect(postErrorMessage(new ApiError(404, 'APPROVAL_LINK_NOT_FOUND', 'x'))).toBe(
+      'Não encontramos este link de aprovação.',
+    );
+  });
+
+  it('[APR-03.7] link inválido: mensagem única', () => {
+    expect(postErrorMessage(new ApiError(404, 'APPROVAL_LINK_INVALID', 'x'))).toBe(
+      'Este link não é mais válido. Peça um novo à agência.',
+    );
+  });
+
+  it('[APR-05.1] destino retido aguardando aprovação', () => {
+    expect(holdMessage('APPROVAL_PENDING')).toBe(POST_HOLD_MESSAGES.APPROVAL_PENDING);
   });
 });

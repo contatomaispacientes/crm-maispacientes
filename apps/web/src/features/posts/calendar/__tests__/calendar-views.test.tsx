@@ -46,6 +46,7 @@ function item(overrides: Partial<CalendarItem> = {}): CalendarItem {
   seq += 1;
   return {
     seriesId: null,
+    approvalStatus: 'NONE',
     id: `10000000-0000-4000-8000-${String(seq).padStart(12, '0')}`,
     status: 'SCHEDULED',
     at: '2026-12-14T17:30:00.000Z',

@@ -17,6 +17,7 @@ export const RATE_LIMITS = deepFreeze({
   agency_overview: { limit: 30, ttlMs: 60_000, key: 'user' },
   exports: { limit: 10, ttlMs: 60_000, key: 'user+location' },
   reports: { limit: 10, ttlMs: 60_000, key: 'user+location' },
+  approval_public: { limit: 60, ttlMs: 60_000, key: 'ip+token' },
 } as const);
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

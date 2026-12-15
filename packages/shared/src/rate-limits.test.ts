@@ -23,7 +23,13 @@ describe('[FND-07.1] limites de entrada', () => {
       agency_overview: { limit: 30, ttlMs: 60_000, key: 'user' },
       exports: { limit: 10, ttlMs: 60_000, key: 'user+location' },
       reports: { limit: 10, ttlMs: 60_000, key: 'user+location' },
+      // Spec 08 (APR-06.3).
+      approval_public: { limit: 60, ttlMs: 60_000, key: 'ip+token' },
     });
+  });
+
+  it('[APR-06.3] approval_public: 60 por minuto por IP e token do link', () => {
+    expect(RATE_LIMITS.approval_public).toEqual({ limit: 60, ttlMs: 60_000, key: 'ip+token' });
   });
 
   it('[AGE-NF7] posts_write: 120 escritas por minuto por usuário e sub-conta', () => {

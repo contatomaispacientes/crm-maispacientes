@@ -140,6 +140,8 @@ const post = (over: Partial<PostDetail> = {}): PostDetail => ({
   updatedAt: '2026-12-10T12:00:00.000Z',
   seriesId: null,
   series: null,
+  approvalMode: 'NONE',
+  approvalStatus: 'NONE',
   version: 3,
   caption: 'Legenda salva do post',
   firstComment: null,

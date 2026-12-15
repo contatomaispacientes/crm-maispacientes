@@ -103,6 +103,11 @@ describe('[FND-06.4] toda tabela com tenant tem RLS forçado', () => {
     expect(covered).toEqual(expect.arrayContaining(['report_deliveries', 'report_settings']));
   });
 
+  it('[APR-06.2] as tabelas de aprovação estão cobertas', () => {
+    const covered = tables.filter((t) => t.rls && t.forced && t.policies > 0).map((t) => t.table);
+    expect(covered).toEqual(expect.arrayContaining(['approval_links', 'post_approval_events']));
+  });
+
   it('[FND-06.4] a lista de exceções não esconde tabela que já tem RLS (lista sempre honesta)', () => {
     for (const name of Object.keys(SYSTEM_TABLES_WITHOUT_RLS)) {
       const info = tables.find((t) => t.table === name);

@@ -50,6 +50,17 @@ export const AUDIT_ACTIONS = [
   'report.settings_updated',
   'report.sent',
   'report.failed',
+  // Spec 08 (seção 3.7).
+  'post.approval_submitted',
+  'post.approval_approved',
+  'post.approval_changes_requested',
+  'post.approval_sent_to_client',
+  'post.approval_client_approved',
+  'post.approval_client_changes_requested',
+  'post.approval_reset',
+  'location.approval_mode_changed',
+  'approval_link.created',
+  'approval_link.revoked',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

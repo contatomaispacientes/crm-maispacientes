@@ -32,6 +32,12 @@ const MESSAGES: Record<string, string> = {
   IMPORT_NOT_FOUND: 'Não encontramos esta importação.',
   IMPORT_ALREADY_UNDONE: 'Esta importação já foi desfeita.',
   IMPORT_INVALID_ROWS: 'Há linhas com erro. Corrija a planilha e envie de novo.',
+  // Spec 08 (seção 3.7). A mudança do post durante a decisão reusa POST_VERSION_CONFLICT.
+  APPROVAL_DISABLED: 'A aprovação está desligada nesta sub-conta.',
+  APPROVAL_INVALID_TRANSITION: 'O status de aprovação deste post mudou. Recarregue para ver as ações atuais.',
+  APPROVAL_COMMENT_REQUIRED: 'Escreva o que precisa ser ajustado.',
+  APPROVAL_LINK_INVALID: 'Este link não é mais válido. Peça um novo à agência.',
+  APPROVAL_LINK_NOT_FOUND: 'Não encontramos este link de aprovação.',
 };
 
 /** Texto de um erro das rotas de posts. Sem entrada própria, vale a regra da agência. */

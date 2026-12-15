@@ -68,6 +68,15 @@ describe('[FND-07.1] rastreadores do rate limit', () => {
     expect(trackerFor('invite', { ip: IP, body: {} }, SECRET)).toBe(IP);
   });
 
+  it('[APR-06.3] approval_public = IP + HMAC do token do link; sem token, só IP', () => {
+    const tracker = trackerFor('approval_public', { ip: IP, body: { token: 'link-secreto' } }, SECRET);
+    expect(tracker.startsWith(`${IP}:`)).toBe(true);
+    expect(tracker.slice(IP.length + 1)).toMatch(/^[0-9a-f]{64}$/);
+    expect(tracker).not.toContain('link-secreto');
+    expect(trackerFor('approval_public', { ip: IP, body: { token: 'outro' } }, SECRET)).not.toBe(tracker);
+    expect(trackerFor('approval_public', { ip: IP, body: {} }, SECRET)).toBe(IP);
+  });
+
   it('[CON-NF3] oauth = IP + usuário; sem sessão, só IP', () => {
     expect(trackerFor('oauth', { ip: IP, userId: 'u1' }, SECRET)).toBe(`${IP}:u1`);
     expect(trackerFor('oauth', { ip: IP }, SECRET)).toBe(IP);
