@@ -271,6 +271,25 @@ export class PostsService {
     await this.materializeNewSeries(locationId, seriesId);
   }
 
+  /**
+   * Agenda dentro da transação de quem chama (a materialização da série cria e agenda a ocorrência
+   * juntas, LOP-02.4). Sem `repeat`. Devolve o que roda depois do commit (descarte e kick).
+   */
+  async scheduleWithin(
+    tx: TenantTx,
+    locationId: string,
+    postId: string,
+    at: Date,
+  ): Promise<() => Promise<void>> {
+    const now = new Date();
+    const { post, targets } = await this.lockPost(tx, locationId, postId);
+    const scheduled = await this.scheduleLocked(tx, locationId, post, targets, { at: at.toISOString() }, now);
+    return async () => {
+      await this.dispatch.discard(scheduled.discards);
+      await this.kickIfSoon(locationId, scheduled, now);
+    };
+  }
+
   /** LOP-02.5 no service: a regra contra o primeiro horário, no fuso da sub-conta. */
   private async startSeries(
     tx: TenantTx,
