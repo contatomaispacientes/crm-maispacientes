@@ -367,12 +367,33 @@ describe('Estatísticas: série, Top 5 e tabela', () => {
       within(empty!)
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['13/12/2026', '0', '0', '—', '—']);
+    ).toEqual(['13/12/2026', '0', '0', '—', '—', '—']);
     expect(
       within(full!)
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['14/12/2026', '2', '112', '5.230', '800']);
+    ).toEqual(['14/12/2026', '2', '112', '5.230', '800', '1.200']);
+  });
+
+  it('[MTY-02.1] visualizações diárias da conta no seletor da linha e na tabela, com lacuna sem valor', async () => {
+    const user = userEvent.setup();
+    setup();
+    renderApp(PAGE);
+    const table = await screen.findByRole('table', { name: 'Série diária' });
+    expect(within(table).getByRole('columnheader', { name: 'Visualizações da conta' })).toBeInTheDocument();
+    const [, empty, full] = within(table).getAllByRole('row');
+    expect(within(empty!).getAllByRole('cell').at(-1)!.textContent).toBe('—');
+    expect(within(full!).getAllByRole('cell').at(-1)!.textContent).toBe('1.200');
+    const group = screen.getByRole('group', { name: 'Métrica da linha' });
+    const option = within(group).getByRole('button', { name: 'Visualizações da conta' });
+    expect(option).toHaveAttribute('aria-pressed', 'false');
+    await user.click(option);
+    expect(option).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(screen.getByRole('region', { name: 'Contas por dia' })).getByRole('heading', {
+        name: 'Visualizações da conta',
+      }),
+    ).toBeInTheDocument();
   });
 
   it('[MET-06.3] Top 5 consulta por engajamento e mostra engajamento e taxa', async () => {
@@ -449,7 +470,9 @@ describe('Estatísticas: série, Top 5 e tabela', () => {
     setup();
     renderApp(PAGE);
     await screen.findByRole('table', { name: 'Série diária' });
-    expect(screen.getByText('Alcance da conta: Dia da rede (horário do Pacífico).')).toBeInTheDocument();
+    expect(
+      screen.getByText('Alcance e visualizações da conta: Dia da rede (horário do Pacífico).'),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/Dia da Meta/)).not.toBeInTheDocument();
   });
 

@@ -4,6 +4,8 @@ import {
   formatDelta,
   type MonthlyReportData,
   monthLabel,
+  DAILY_TITLE,
+  NO_DAILY_TEXT,
   NO_POSTS_TEXT,
   renderMonthlyReport,
   SOURCES_TEXT,
@@ -27,6 +29,10 @@ const base = (): MonthlyReportData => ({
   dailyReach: Array.from({ length: 31 }, (_, i) => ({
     date: `2027-03-${String(i + 1).padStart(2, '0')}`,
     reach: i % 3 === 0 ? null : 100 * (i + 1),
+  })),
+  dailyViews: Array.from({ length: 31 }, (_, i) => ({
+    date: `2027-03-${String(i + 1).padStart(2, '0')}`,
+    views: i % 4 === 0 ? null : 50 * (i + 1),
   })),
   topPosts: [
     {
@@ -66,7 +72,9 @@ describe('monthly-report.pdf', () => {
       '4,2%',
       'Seguidores (fim do mês)',
       '5.678',
-      'Alcance diário',
+      DAILY_TITLE,
+      'Alcance',
+      'Visualizações',
       'Top 5 posts por engajamento',
       '10/03/2027',
       'Instagram',
@@ -94,12 +102,32 @@ describe('monthly-report.pdf', () => {
       followers: { value: null, deltaPct: null },
     };
     data.dailyReach = data.dailyReach.map((d) => ({ ...d, reach: null }));
+    data.dailyViews = data.dailyViews.map((d) => ({ ...d, views: null }));
     data.topPosts = [];
     const text = pdfText(await renderMonthlyReport(data));
     expect(text).toContain(NO_POSTS_TEXT);
     expect(text).toContain('0');
     expect(text.filter((t) => t === '—').length).toBe(5);
-    expect(text).toContain('Sem dados de alcance neste mês');
+    expect(text).toContain(NO_DAILY_TEXT);
+  });
+
+  it('[MTY-02.1] sub-conta só com YouTube: visualizações diárias da conta sem o texto de vazio', async () => {
+    const data = base();
+    data.dailyReach = data.dailyReach.map((d) => ({ ...d, reach: null }));
+    const pdf = await renderMonthlyReport(data);
+    const text = pdfText(pdf);
+    expect(text).toContain(DAILY_TITLE);
+    expect(text).not.toContain(NO_DAILY_TEXT);
+    // Maior valor diário das visualizações (dia 31: 50 × 31) no topo do eixo.
+    expect(text).toContain('1.550');
+    expect(NO_DAILY_TEXT).toBe('Sem dados diários da conta neste mês');
+  });
+
+  it('[MTY-02.1] o texto de vazio só aparece quando faltam alcance e visualizações', async () => {
+    const data = base();
+    data.dailyViews = data.dailyViews.map((d) => ({ ...d, views: null }));
+    const text = pdfText(await renderMonthlyReport(data));
+    expect(text).not.toContain(NO_DAILY_TEXT);
   });
 
   it('[REL-03.1] logo inválido cai no nome da agência; legenda longa fica numa linha só', async () => {
