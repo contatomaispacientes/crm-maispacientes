@@ -42,12 +42,17 @@ export const monthValue = (month: string) => new Date(`${month}-01T00:00:00.000Z
 /** Coluna `date` → `AAAA-MM`. */
 export const monthOf = (value: Date) => value.toISOString().slice(0, 7);
 
+/** Último dia local (inclusive) em que a varredura ainda manda o mês anterior (REL-04.2). */
+export const AUTO_SEND_LAST_DAY = 3;
+
 /**
- * Mês que o envio automático deve mandar agora (REL-04.2): o anterior, a partir do dia 1º às 08:00
- * no fuso da sub-conta; antes disso no dia 1º, nenhum (o do mês retrasado já passou).
+ * Mês que o envio automático deve mandar agora (REL-04.2): o anterior, do dia 1º às 08:00 até o fim
+ * do dia 3, no fuso da sub-conta. A janela tolera o scheduler parado por um tempo, mas ligar o envio
+ * no meio do mês não dispara o relatório do mês anterior: fora dela, nenhum.
  */
 export function dueAutoMonth(now: Date, timezone: string): string | null {
   const parts = zonedParts(now, timezone);
   if (parts.day === 1 && parts.hour < 8) return null;
+  if (parts.day > AUTO_SEND_LAST_DAY) return null;
   return addMonths(`${parts.year}-${pad(parts.month)}`, -1);
 }
