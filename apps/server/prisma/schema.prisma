@@ -72,6 +72,8 @@ model Location {
   approvalEvents PostApprovalEvent[]
   approvalLinks  ApprovalLink[]
 
+  notifications Notification[]
+
   // Alvo da FK composta de location_users: garante que o vínculo é da mesma agência.
   @@unique([id, agencyId])
   @@index([agencyId, status])
@@ -133,6 +135,9 @@ model User {
   approvalEvents       PostApprovalEvent[]
   approvalLinksCreated ApprovalLink[]      @relation("ApprovalLinkCreatedBy")
   approvalLinksRevoked ApprovalLink[]      @relation("ApprovalLinkRevokedBy")
+
+  notifications          Notification[]
+  notificationPreference NotificationPreference?
 
   @@index([agencyId])
   @@map("users")
@@ -971,4 +976,69 @@ model ApprovalLink {
   @@unique([id, locationId])
   @@index([locationId, createdAt(sort: Desc)])
   @@map("approval_links")
+}
+
+// ─────────────────────────── Notificações (spec 09) ───────────────────────────
+// Índice parcial (user_id) das não lidas, CHECK de email_disabled sem repetição e RLS na
+// migration (Prisma não expressa).
+
+enum NotificationKind {
+  APPROVAL_REQUESTED
+  APPROVAL_APPROVED
+  APPROVAL_CHANGES_REQUESTED
+  CLIENT_APPROVED
+  CLIENT_CHANGES_REQUESTED
+  APPROVAL_HELD
+  POST_FAILED
+  ACCOUNT_NEEDS_REAUTH
+  ACCOUNT_EXPIRING
+  INVITE_ACCOUNTS_CONNECTED
+  REPORT_FAILED
+
+  @@map("notification_kind")
+}
+
+enum NotificationGroup {
+  APPROVAL
+  PUBLISHING
+  CONNECTIONS
+  REPORTS
+
+  @@map("notification_group")
+}
+
+/// Classe Agência. Uma notificação do sino de uma pessoa (NOT-01); o service sempre filtra
+/// `user_id` da sessão. `data` só leva ids, nomes de exibição, trecho e números (NOT-05.4).
+model Notification {
+  id         String           @id @default(uuid()) @db.Uuid
+  agencyId   String           @map("agency_id") @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  locationId String           @map("location_id") @db.Uuid
+  kind       NotificationKind
+  data       Json
+  /// Chave do evento sufixada por pessoa; único por pessoa (idempotência, NOT-04.3).
+  dedupeKey  String           @map("dedupe_key")
+  readAt     DateTime?        @map("read_at") @db.Timestamptz
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location Location @relation(fields: [locationId, agencyId], references: [id, agencyId], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+/// Classe Agência. Grupos com o e-mail desligado (NOT-04.1); sem linha = tudo ligado.
+model NotificationPreference {
+  userId        String              @id @map("user_id") @db.Uuid
+  agencyId      String              @map("agency_id") @db.Uuid
+  /// Sem repetição (CHECK na migration).
+  emailDisabled NotificationGroup[] @default([]) @map("email_disabled")
+  updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
 }
