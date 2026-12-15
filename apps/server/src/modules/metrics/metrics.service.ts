@@ -34,6 +34,12 @@ import { exportTooLarge } from '../reports/reports.errors';
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const CAPTION_EXCERPT = 120;
+/**
+ * O CSV lê até `EXPORT_MAX_ROWS` numa transação só (contagem + linhas). O prazo padrão do Prisma
+ * (5 s) virava 500 sob carga num recorte grande; a leitura é só de um tenant e o limite de linhas
+ * já segura o custo.
+ */
+const EXPORT_TX = { maxWait: 5_000, timeout: 30_000 } as const;
 
 /** Intervalo de instantes `[start, end)` do período no fuso da sub-conta. */
 interface Window {
@@ -373,7 +379,7 @@ export class MetricsService {
           engagementRate: num(row.engagement_rate),
         })),
       };
-    });
+    }, EXPORT_TX);
   }
 
   /** Fuso da sub-conta e contas do filtro; conta de outra sub-conta → 404 (MET-08.2). */
