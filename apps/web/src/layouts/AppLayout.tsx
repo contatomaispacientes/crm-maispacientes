@@ -11,6 +11,8 @@ import {
   useLocationStatus,
 } from '@/features/location/location-context';
 import { AttentionBanner } from '@/features/connections/attention-banner';
+import { NotificationBell } from '@/features/notifications/notification-bell';
+import { useMediaQuery } from '@/lib/use-media-query';
 import { LocationChip } from '@/components/location-chip';
 import { LocationSwitcher } from '@/components/location-switcher';
 import {
@@ -27,7 +29,8 @@ import { AGENCY_ITEMS, LOCATION_SECTIONS, locationPath } from './navigation';
 
 /**
  * Casca das telas autenticadas (FND-11.2): trilho lateral com o seletor de sub-conta no topo; abaixo
- * de 768 px, barra superior e o mesmo trilho numa gaveta.
+ * de 768 px, barra superior e o mesmo trilho numa gaveta. O sino (NOT-01.1) fica no topo: na barra
+ * do conteúdo no desktop e na barra superior no celular (um só por vez).
  */
 export function AppLayout() {
   return (
@@ -42,6 +45,7 @@ function Shell() {
   const location = useCurrentLocation();
   const status = useLocationStatus();
   const can = useCan();
+  const wide = useMediaQuery('(min-width: 768px)');
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[15.5rem_minmax(0,1fr)]">
@@ -83,14 +87,24 @@ function Shell() {
             {status === 'error' ? 'Sub-conta indisponível' : 'Mais Pacientes'}
           </span>
         )}
+        {!wide && (
+          <NotificationBell className="ml-auto shrink-0 hover:bg-sidebar-hover focus-visible:outline-sidebar-highlight" />
+        )}
       </header>
 
-      <main id="conteudo" tabIndex={-1} className="min-w-0 px-4 py-6 outline-none md:px-8 md:py-8">
-        <div className="mx-auto max-w-6xl">
-          {location && can('SOCIAL_ACCOUNTS_VIEW') && <AttentionBanner locationId={location.id} />}
-          <Outlet />
-        </div>
-      </main>
+      <div className="min-w-0">
+        {wide && (
+          <div className="sticky top-0 z-30 flex h-12 items-center justify-end border-b bg-background/95 px-6 backdrop-blur">
+            <NotificationBell className="text-muted-foreground hover:bg-accent hover:text-foreground" />
+          </div>
+        )}
+        <main id="conteudo" tabIndex={-1} className="min-w-0 px-4 py-6 outline-none md:px-8 md:py-8">
+          <div className="mx-auto max-w-6xl">
+            {location && can('SOCIAL_ACCOUNTS_VIEW') && <AttentionBanner locationId={location.id} />}
+            <Outlet />
+          </div>
+        </main>
+      </div>
     </div>
   );
 }
