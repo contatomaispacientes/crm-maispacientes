@@ -1,6 +1,6 @@
 # 07 — Relatórios e visão da agência (modo entrega) · Spec
 
-> Status: **Aprovado** (15/12/2026, modo entrega) · Prefixo: `REL` · Depende de: 04 (Métricas), 02 (Motor), 01 (Conexões) · Marco: M8 (primeira entrega)
+> Status: **Implementado** (15/12/2026, modo entrega; aprovado em 15/12/2026) · Prefixo: `REL` · Depende de: 04 (Métricas), 02 (Motor), 01 (Conexões) · Marco: M8 (primeira entrega)
 > Modo entrega: um documento só (requisitos + design + tarefas), aprovado uma vez. O escopo foi escolhido pelo dono em 15/12/2026: visão da agência, exportar CSV e relatório mensal em PDF. Metas por conta ficam para depois.
 
 ## 1. Contexto e escopo
@@ -175,7 +175,7 @@ Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`loca
 
 ### Onda 3
 
-- [ ] 7. **Fechamento**
+- [x] 7. **Fechamento**
   - Verificação completa (`verificador`), revisão de código do servidor, E2E Playwright (visão da agência, CSV baixado, PDF baixado), `infra` (montagem do logo e variável no `docker-compose`, `docs/deploy.md`), status desta spec e do `README.md`.
   - _Requisitos: REL-01.1, REL-02.1, REL-03.1, REL-04.2_
 
@@ -202,3 +202,4 @@ Roles: `crm_app` com DML nas duas; `crm_system` lê só `report_settings` (`loca
 | 15/12/2026 | Tarefa 5: a variação dos KPIs do PDF é contra o **mês de calendário anterior inteiro** (o `overview` compara com os N dias antes; o valor do mês continua igual ao das Estatísticas); o gráfico usa o alcance da conta da série diária (`accountReach`). Retentativas: o job tem 4 execuções no BullMQ (envio + novas tentativas após 1, 5 e 15 min), e `attempts` conta as novas tentativas agendadas (0 a 3); na última falha, `FAILED` + `failed_at`. Dois workers com o mesmo envio: a linha `report_deliveries` fica travada (`FOR UPDATE`) durante a geração e o envio, e o segundo sai sem enviar. `AUTO` com o envio desligado depois de enfileirar: a linha é apagada e nada sai; sem destinos: `FAILED` sem novas tentativas. `GET report-settings` usa o limite `metrics_read` (a spec não fixava). A varredura lê as entregas com `groupBy` (só as colunas do grant do `crm_system`). Ligar o envio no meio do mês manda o mês anterior na próxima varredura (ainda não há entrega `AUTO` dele). Falha num destino depois de outro já ter recebido reenvia a todos na nova tentativa. |
 | 15/12/2026 | Tarefa 7 (parte: E2E, infra do logo, download único): o web tem um só helper de download, `lib/download.ts` (`downloadFile` com `authorizedFetch`); o PDF do relatório mensal passou a usá-lo e `features/reports/download-file.ts` (`fetchFile` da tarefa 6) foi apagado. E2E `e2e/tests/reports.spec.ts` com um OWNER novo na Agência E2E (`e2e-owner@e2e.local`, 2 etapas com segredo TOTP fixo só do banco de dev; o teste calcula o código): Visão geral com as sub-contas (REL-01.1), CSV com BOM e o cabeçalho de REL-02.1, PDF começando com `%PDF-` (REL-03.1) e envio automático ligado com um e-mail, conferido depois de recarregar e desligado no fim (REL-04.1/04.2); o db-setup apaga `report_settings` das sub-contas E2E a cada execução. Infra: `infra/docker-compose.yml` monta `infra/branding` em `/app/branding` (somente leitura) na `api` e no `worker` e define `REPORT_LOGO_PATH` (padrão `/app/branding/logo.png`, sobrescrevível no `infra/.env`, exemplo em `infra/.env.production.example`, que é o `.env` do Compose de produção; `infra/.env.example` é só o de dev); instruções em `docs/deploy.md`. |
 | 15/12/2026 | Tarefa 7 (revisão do servidor): a varredura só manda o mês anterior do dia 1º às 08:00 até o fim do dia 3 no fuso da sub-conta (ligar o envio no meio do mês não dispara mais o mês anterior; scheduler parado além do dia 3 perde o envio daquele mês, que pode ser feito por "Enviar agora"). A nova tentativa não reenvia a quem já recebeu: o job guarda `sent: { digest, indexes }` (posições na lista e os 16 primeiros hex do SHA-256 dela, nunca os e-mails); lista alterada entre as tentativas → envia a todos da lista nova. Vale também para o job retomado depois de um reinício do worker. |
+| 15/12/2026 | Tarefa 7 concluída; spec **Implementada**. Verificação completa em 15/12/2026: lint, format, typecheck verdes; shared 928, web 557, server unit 496, integração 1510/1511 (a falha, `queue-shutdown` com 15,09 s contra 15 s sob carga, passa sozinha em 8 s); E2E 17/17. |

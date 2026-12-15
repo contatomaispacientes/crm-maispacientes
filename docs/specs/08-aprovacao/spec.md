@@ -1,6 +1,6 @@
 # 08 — Aprovação (modo entrega) · Spec
 
-> Status: **Aprovado** (15/12/2026, modo entrega) · Prefixo: `APR` · Depende de: 02 (Motor), 03 (Composer e calendário), 01 (convite público, formato do token) · Marco: M9 (primeira entrega)
+> Status: **Implementado** (15/12/2026, modo entrega; aprovado em 15/12/2026) · Prefixo: `APR` · Depende de: 02 (Motor), 03 (Composer e calendário), 01 (convite público, formato do token) · Marco: M9 (primeira entrega)
 > Modo entrega: um documento só (requisitos + design + tarefas), aprovado uma vez. O escopo foi escolhido pelo dono em 15/12/2026: aprovação interna e link de aprovação do cliente. Notificações (sino e e-mail) ficam para uma spec própria.
 
 ## 1. Contexto e escopo
@@ -202,7 +202,7 @@ Roles: `crm_app` com DML nas tabelas e colunas novas; `crm_system` não lê nada
 
 ### Onda 3
 
-- [ ] 7. **Fechamento**
+- [x] 7. **Fechamento**
   - Verificação completa, revisão de código do servidor, E2E de 3.8, status desta spec e do `README.md`.
   - _Requisitos: APR-02.2, APR-03.5, APR-05.1, APR-NF2_
 
@@ -230,3 +230,4 @@ Roles: `crm_app` com DML nas tabelas e colunas novas; `crm_system` não lê nada
 | 15/12/2026 | Tarefa 5 (web da equipe): bloco "Aprovação" nas configurações, faixa e histórico no composer (`features/approvals/approval-bar.tsx`), selos no card e na Lista, filtro `?aprovacao=` (`PENDING` ou `CHANGES_REQUESTED`) na barra do calendário (escondido no modo `NONE`), página `/l/:locationId/aprovacoes` (item "Aprovações" no menu, `POSTS_VIEW`). Desvios: o `LocationDetailDto` do shared não traz `approvalMode` e não há rota que leia o modo da sub-conta; o web lê `approvalMode` de `GET /locations/:id` como campo opcional (`features/approvals/location-mode.ts`, ausente = `NONE`) — **a tarefa 3 precisa devolvê-lo nessa rota** (e o shared declará-lo no fechamento). A lista de links é paginada (`ApprovalLinkList`); a mudança de post durante a decisão é tratada como `POST_VERSION_CONFLICT` (e `POST_CHANGED`, se vier). O destino retido por aprovação mostra "Aguardando aprovação" no painel dos destinos. |
 | 15/12/2026 | Tarefa 7 (parte: web e E2E): `LocationDetailDto` declara `approvalMode` e o web o lê sem cast (`features/approvals/location-mode.ts`; sem sub-conta carregada vale `NONE`). E2E `e2e/tests/approvals.spec.ts` (APR-02.2, APR-03.1, APR-03.2, APR-03.5) numa sub-conta própria, "E2E Aprovação", com um EDITOR e um MANAGER novos; o db-setup apaga os links de aprovação e volta o modo de aprovação de todas as sub-contas E2E a `NONE` a cada execução e no teardown, para os E2E do calendário, do loop e dos relatórios seguirem sem aprovação. O EDITOR não agenda (sem `POSTS_PUBLISH`): o cenário usa um rascunho enviado para aprovação. |
 | 15/12/2026 | Tarefa 7, revisão de código do servidor. Decisão do ponto pendente da tarefa 3: a ocorrência de série materializada (pelo worker ou pela api) numa sub-conta com modo ≠ `NONE` nasce na primeira etapa do modo (`approvalFirstStage`), com evento do sistema no histórico (`SUBMIT` → `PENDING_INTERNAL` ou `SEND_TO_CLIENT` → `PENDING_CLIENT`, sem usuário) e auditoria sem usuário; no modo `NONE` continua `NONE`. O primeiro post da série, agendado por quem publica, segue aprovado pelo `AUTO_APPROVE` (APR-02.3). Correções: (1) `AUTO_APPROVE` só ao agendar um rascunho (todos os destinos vivos em `DRAFT`): reagendar ou arrastar um post já agendado e pendente não o aprova mais (APR-04.2); (2) `includePosts` não manda ao cliente post já publicado, em envio, parcialmente falho ou cancelado (só `DRAFT`, `SCHEDULED`, `ON_HOLD` e `FAILED`); (3) a trava no envio falha fechada: sem a sub-conta visível, o destino de post não aprovado fica retido. |
+| 15/12/2026 | Tarefa 7 concluída; spec **Implementada**. Verificação completa em 15/12/2026: lint, format, typecheck verdes; shared 928, web 557, server unit 496, integração 1510/1511 (a falha, `queue-shutdown` com 15,09 s contra 15 s sob carga, passa sozinha em 8 s); E2E 17/17. Ponto para o dono: no modo `INTERNAL`, a série agendada por quem publica tem o primeiro post aprovado e as demais ocorrências pedem aprovação uma a uma. |
