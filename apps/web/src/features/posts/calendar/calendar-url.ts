@@ -1,5 +1,6 @@
 import {
   addDays,
+  APPROVAL_FILTERS,
   monthGrid,
   POST_STATUSES,
   PostStatusEnum,
@@ -8,6 +9,7 @@ import {
   UuidSchema,
   weekStart,
   z,
+  type ApprovalFilter,
   type PostStatus,
   type SocialPlatform,
 } from '@crmsociais/shared';
@@ -35,6 +37,8 @@ export interface CalendarState {
   status: PostStatus[];
   accountIds: string[];
   platform: SocialPlatform | null;
+  /** "Aguardando aprovação" ou "Ajuste pedido" (APR-02.5). */
+  approval: ApprovalFilter | null;
   /** Busca na legenda; só existe com 3 caracteres ou mais (CMP-03.2). */
   q: string | null;
   page: number;
@@ -58,6 +62,7 @@ const UrlSchema = z.object({
     .catch([]),
   contas: z.preprocess(splitCsv, z.array(UuidSchema).max(MAX_ACCOUNT_FILTER)).transform(unique).catch([]),
   rede: SocialPlatformEnum.nullable().catch(null),
+  aprovacao: z.enum(APPROVAL_FILTERS).nullable().catch(null),
   q: SearchTerm.nullable().catch(null),
   pagina: z.coerce.number().int().min(1).max(100_000).catch(1),
 });
@@ -71,7 +76,7 @@ export function readCalendarUrl(
   { today, fallbackView = DEFAULT_VIEW }: { today: string; fallbackView?: CalendarView },
 ): CalendarState {
   const raw = Object.fromEntries(
-    ['visao', 'data', 'status', 'contas', 'rede', 'q', 'pagina'].map((key) => [
+    ['visao', 'data', 'status', 'contas', 'rede', 'aprovacao', 'q', 'pagina'].map((key) => [
       key,
       params.get(key) ?? undefined,
     ]),
@@ -83,6 +88,7 @@ export function readCalendarUrl(
     status: parsed.status,
     accountIds: parsed.contas,
     platform: parsed.rede,
+    approval: parsed.aprovacao,
     q: parsed.q,
     page: parsed.pagina,
   };
@@ -94,13 +100,18 @@ export function calendarSearch(state: CalendarState): URLSearchParams {
   if (state.status.length > 0) params.set('status', state.status.join(','));
   if (state.accountIds.length > 0) params.set('contas', state.accountIds.join(','));
   if (state.platform) params.set('rede', state.platform);
+  if (state.approval) params.set('aprovacao', state.approval);
   if (state.q) params.set('q', state.q);
   if (state.page > 1) params.set('pagina', String(state.page));
   return params;
 }
 
 export const hasFilters = (state: CalendarState) =>
-  state.status.length > 0 || state.accountIds.length > 0 || state.platform !== null || state.q !== null;
+  state.status.length > 0 ||
+  state.accountIds.length > 0 ||
+  state.platform !== null ||
+  state.approval !== null ||
+  state.q !== null;
 
 /** "Limpar filtros": volta aos padrões e mantém visão e data (CMP-03.5). */
 export const clearFilters = (state: CalendarState): CalendarState => ({
@@ -108,6 +119,7 @@ export const clearFilters = (state: CalendarState): CalendarState => ({
   status: [],
   accountIds: [],
   platform: null,
+  approval: null,
   q: null,
   page: 1,
 });

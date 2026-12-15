@@ -54,6 +54,7 @@ describe('AppLayout: menu por papel', () => {
     await waitFor(() =>
       expect(linkNames(nav)).toEqual([
         'Calendário',
+        'Aprovações',
         'Estatísticas',
         'Mídia',
         'Contas',
@@ -77,6 +78,7 @@ describe('AppLayout: menu por papel', () => {
       await waitFor(() =>
         expect(linkNames(nav)).toEqual([
           'Calendário',
+          'Aprovações',
           'Estatísticas',
           'Mídia',
           'Contas',
