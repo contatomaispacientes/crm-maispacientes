@@ -17,6 +17,7 @@ export class PostsCounter extends ScheduledPostsCounter {
       where: {
         locationId,
         deletedAt: null,
+        isSeriesTemplate: false,
         targets: {
           some: { accountId, status: { in: ['SCHEDULED', 'QUEUED', 'RETRYING', 'ON_HOLD'] } },
         },

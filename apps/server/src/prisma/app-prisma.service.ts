@@ -24,13 +24,17 @@ export class AppPrismaService implements OnModuleDestroy {
     this.db = withTenant(this.base);
   }
 
-  tenantTransaction<T>(fn: (tx: TenantTx) => Promise<T>): Promise<T> {
+  /** `options`: prazos da transação interativa (padrão do Prisma: 2 s para abrir, 5 s no total). */
+  tenantTransaction<T>(
+    fn: (tx: TenantTx) => Promise<T>,
+    options?: { maxWait?: number; timeout?: number },
+  ): Promise<T> {
     const { agencyId = '', locationId = '' } = tenantContext.get();
     return this.base.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.agency_id', ${agencyId}, true)`;
       await tx.$executeRaw`SELECT set_config('app.location_id', ${locationId}, true)`;
       return fn(tx);
-    });
+    }, options);
   }
 
   async onModuleDestroy() {

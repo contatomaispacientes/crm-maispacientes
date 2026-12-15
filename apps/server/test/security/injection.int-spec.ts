@@ -395,6 +395,18 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
     path: (bad) => `/locations/${ids.locationA1}/posts/${bad}/targets/${randomUUID()}/resolve`,
     body: { action: 'CANCEL' },
   },
+  {
+    route: 'PUT /locations/:locationId/series/:seriesId',
+    method: 'put',
+    path: (bad) => `/locations/${ids.locationA1}/series/${bad}`,
+    body: { fromPostId: randomUUID() },
+  },
+  {
+    route: 'POST /locations/:locationId/series/:seriesId/end',
+    method: 'post',
+    path: (bad) => `/locations/${ids.locationA1}/series/${bad}/end`,
+    body: { fromPostId: randomUUID() },
+  },
   { route: 'PATCH /users/:id', method: 'patch', path: (bad) => `/users/${bad}`, body: { name: 'Nome' } },
   ...['resend-invite', 'deactivate', 'activate', 'reset-totp'].map((action) => ({
     route: `POST /users/:id/${action}`,
@@ -612,6 +624,18 @@ const BODIES: Record<string, BodyCase> = {
     path: () => `/locations/${ids.locationA1}/posts/${randomUUID()}/schedule`,
     valid: () => ({ at: '2027-05-10T15:00:00Z' }),
     strict: ['at'],
+  },
+  'PUT /locations/:locationId/series/:seriesId': {
+    method: 'put',
+    path: () => `/locations/${ids.locationA1}/series/${randomUUID()}`,
+    valid: () => ({ fromPostId: randomUUID() }),
+    strict: ['fromPostId'],
+  },
+  'POST /locations/:locationId/series/:seriesId/end': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/series/${randomUUID()}/end`,
+    valid: () => ({ fromPostId: randomUUID() }),
+    strict: ['fromPostId'],
   },
   'POST /locations/:locationId/posts/:postId/targets/:targetId/resolve': {
     method: 'post',

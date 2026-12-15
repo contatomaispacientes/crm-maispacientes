@@ -5,15 +5,18 @@ import { ApiPostDispatcher, PostDispatcher } from './post-dispatcher';
 import { PostsController } from './posts.controller';
 import { PostsDispatchModule } from './posts-dispatch.module';
 import { PostsService } from './posts.service';
+import { SeriesController } from './series.controller';
+import { SeriesService } from './series.service';
 
-/** Posts e destinos (spec 02). */
+/** Posts e destinos (spec 02) e as séries de repetição (spec 06). */
 @Module({
   imports: [PostsDispatchModule],
-  controllers: [PostsController],
+  controllers: [PostsController, SeriesController],
   providers: [
     PostsService,
     CalendarService,
     BulkService,
+    SeriesService,
     { provide: PostDispatcher, useClass: ApiPostDispatcher },
   ],
 })

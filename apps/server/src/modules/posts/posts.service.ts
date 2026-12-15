@@ -13,6 +13,9 @@ import {
   POST_OPTIONS_SCHEMAS,
   POST_RULES,
   type PostDetail,
+  REPEAT_RULE_MESSAGES,
+  type RepeatRuleInput,
+  repeatRuleProblem,
   type PostIdsResponse,
   type PostSummary,
   type PostTargetStatus,
@@ -49,6 +52,7 @@ import {
   postLocked,
   postNotDeletable,
   postNotFound,
+  postAlreadyInSeries,
   postNotScheduled,
   postValidationFailed,
   postVersionConflict,
@@ -58,6 +62,7 @@ import {
   type TargetIssues,
   validationError,
 } from './posts.errors';
+import { createSeries } from './series-store';
 
 /** Regra 1.6: o destino ainda não saiu para publicação. */
 const EDITABLE: ReadonlySet<PostTargetStatus> = new Set(['DRAFT', 'SCHEDULED', 'ON_HOLD', 'FAILED']);
@@ -96,6 +101,14 @@ interface LockedRow {
   firstCommentOverride: string | null;
   options: Prisma.JsonValue;
   runAt: Date | null;
+}
+
+/**
+ * Quem materializa as ocorrências de uma série nova depois do commit (o `SeriesService`, que se
+ * registra aqui; sem ele, a varredura do scheduler materializa).
+ */
+export interface SeriesMaterializer {
+  materialize(locationId: string, seriesId: string): Promise<unknown>;
 }
 
 /** Auditoria de quem chama: `false` quando ele registra a própria ação; `bulkId` na ação em massa. */
@@ -157,6 +170,7 @@ const locked = (row: Pick<LockedRow, 'id' | 'accountId' | 'status'>): LockedTarg
 @Injectable()
 export class PostsService {
   private readonly logger = new Logger(PostsService.name);
+  private seriesMaterializer: SeriesMaterializer | undefined;
 
   constructor(
     private readonly prisma: AppPrismaService,
@@ -165,6 +179,11 @@ export class PostsService {
     private readonly dispatch: DispatchService,
     @Inject(ENV) private readonly env: Env,
   ) {}
+
+  /** O `SeriesService` se registra ao nascer (ele depende deste service, não o contrário). */
+  useSeriesMaterializer(materializer: SeriesMaterializer): void {
+    this.seriesMaterializer = materializer;
+  }
 
   /**
    * AGE-01.1–01.4: o post nasce rascunho, sem passar pelas regras das redes. Com `schedule`, a Regra 2
@@ -175,7 +194,7 @@ export class PostsService {
     assertNoDuplicateAccounts(input.targets);
 
     const now = new Date();
-    const { postId, scheduled } = await this.prisma.tenantTransaction(async (tx) => {
+    const { postId, scheduled, seriesId } = await this.prisma.tenantTransaction(async (tx) => {
       const targets = await this.resolveTargets(tx, locationId, input.targets);
       await this.assertAssetsReady(tx, locationId, input.mediaAssetIds);
 
@@ -211,22 +230,93 @@ export class PostsService {
       const scheduled = input.schedule
         ? await this.scheduleLocked(tx, locationId, post, rows, input.schedule, now)
         : null;
-      return { postId: post.id, scheduled };
+      // LOP-02.1: `repeat` cria a série na mesma transação do agendamento.
+      const seriesId =
+        scheduled && input.schedule?.repeat
+          ? await this.startSeries(tx, locationId, post.id, scheduled.at, input.schedule.repeat, userId)
+          : null;
+      return { postId: post.id, scheduled, seriesId };
     });
     await this.kickIfSoon(locationId, scheduled, now);
+    await this.materializeNewSeries(locationId, seriesId);
     return this.get(locationId, postId);
   }
 
-  /** Regra 2 (AGE-03.1–03.4): agenda ou publica agora os destinos que ainda não saíram. */
+  /**
+   * Regra 2 (AGE-03.1–03.4): agenda ou publica agora os destinos que ainda não saíram. Com `repeat`,
+   * cria a série (LOP-02.1, LOP-02.5).
+   */
   async schedule(locationId: string, postId: string, input: ScheduleInputData): Promise<PostDetail> {
+    await this.applySchedule(locationId, postId, input);
+    return this.get(locationId, postId);
+  }
+
+  /** O mesmo que `schedule`, sem devolver o post: a materialização da série reutiliza (LOP-02.4). */
+  async applySchedule(locationId: string, postId: string, input: ScheduleInputData): Promise<void> {
     const now = new Date();
-    const scheduled = await this.prisma.tenantTransaction(async (tx) => {
+    const { scheduled, seriesId } = await this.prisma.tenantTransaction(async (tx) => {
       const { post, targets } = await this.lockPost(tx, locationId, postId);
-      return this.scheduleLocked(tx, locationId, post, targets, input, now);
+      if (input.repeat && post.seriesId) throw postAlreadyInSeries();
+      const scheduled = await this.scheduleLocked(tx, locationId, post, targets, input, now);
+      let seriesId: string | null = null;
+      if (input.repeat) {
+        const { userId } = tenantContext.get();
+        if (!userId) throw new Error('série sem usuário no contexto');
+        seriesId = await this.startSeries(tx, locationId, post.id, scheduled.at, input.repeat, userId);
+      }
+      return { scheduled, seriesId };
     });
     await this.dispatch.discard(scheduled.discards);
     await this.kickIfSoon(locationId, scheduled, now);
-    return this.get(locationId, postId);
+    await this.materializeNewSeries(locationId, seriesId);
+  }
+
+  /** LOP-02.5 no service: a regra contra o primeiro horário, no fuso da sub-conta. */
+  private async startSeries(
+    tx: TenantTx,
+    locationId: string,
+    postId: string,
+    at: Date,
+    rule: RepeatRuleInput,
+    userId: string,
+  ): Promise<string> {
+    const { timezone } = await tx.location.findFirstOrThrow({
+      where: { id: locationId },
+      select: { timezone: true },
+    });
+    const problem = repeatRuleProblem(rule, at, timezone);
+    if (problem) {
+      const message = REPEAT_RULE_MESSAGES[problem];
+      const path = problem === 'WEEKDAY_NOT_INCLUDED' ? 'repeat.weekdays' : 'repeat.until';
+      throw validationError(message, { issues: [{ path, message }] });
+    }
+    const seriesId = await createSeries(tx, { locationId, postId, at, rule, timeZone: timezone, userId });
+    await this.audit.record(
+      {
+        action: 'post.updated',
+        entity: 'post',
+        entityId: postId,
+        data: { series: 'created', seriesId, weekdays: rule.weekdays, until: rule.until },
+      },
+      tx,
+    );
+    return seriesId;
+  }
+
+  /**
+   * Depois do commit (seção 3.4): as ocorrências das próximas 8 semanas. Falhar aqui não desfaz o
+   * agendamento: a varredura do scheduler completa.
+   */
+  private async materializeNewSeries(locationId: string, seriesId: string | null): Promise<void> {
+    if (!seriesId || !this.seriesMaterializer) return;
+    try {
+      await this.seriesMaterializer.materialize(locationId, seriesId);
+    } catch (error) {
+      this.logger.warn(
+        { locationId, seriesId, err: (error as Error).name },
+        'materialização da série falhou',
+      );
+    }
   }
 
   /** Regra 1, passos 5 a 9 (AGE-04.1, AGE-04.2). */
@@ -659,6 +749,8 @@ export class PostsService {
     return {
       locationId,
       deletedAt: null,
+      // LOP-02: o post-modelo da série nunca aparece.
+      isSeriesTemplate: false,
       // Como no calendário: o horário agendado ou, sem ele, o dia pretendido (CMP-08.1).
       ...(range && { OR: [{ scheduledAt: range }, { scheduledAt: null, plannedAt: range }] }),
       ...(status && { status: { in: status } }),
@@ -675,7 +767,7 @@ export class PostsService {
   /** AGE-11.2, AGE-11.3 */
   async get(locationId: string, postId: string): Promise<PostDetail> {
     const post = await this.prisma.db.post.findFirst({
-      where: { id: postId, locationId, deletedAt: null },
+      where: { id: postId, locationId, deletedAt: null, isSeriesTemplate: false },
       include: POST_DETAIL_INCLUDE,
     });
     if (!post) throw postNotFound();
@@ -836,6 +928,7 @@ export class PostsService {
     const rows = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM posts
       WHERE id = ${postId}::uuid AND location_id = ${locationId}::uuid AND deleted_at IS NULL
+        AND NOT is_series_template
       FOR UPDATE`;
     if (rows.length === 0) throw postNotFound();
     await tx.$queryRaw`SELECT id FROM post_targets WHERE post_id = ${postId}::uuid FOR UPDATE`;

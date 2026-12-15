@@ -400,7 +400,7 @@ Classe Tenant (`ENABLE` + `FORCE`, política por `app.location_id`), com FKs com
 | Coluna | Tipo | Regra |
 | --- | --- | --- |
 | series_id | uuid nulo | FK composta (`series_id`, `location_id`) → post_series, `ON DELETE SET NULL (series_id)` (no Prisma aparece como `NoAction`) |
-| series_occurrence | timestamptz nulo | Instante previsto da ocorrência; único (`series_id`, `series_occurrence`) parcial onde `deleted_at IS NULL AND NOT is_series_template` (LOP-NF3) |
+| series_occurrence | timestamptz nulo | Instante previsto da ocorrência; único (`series_id`, `series_occurrence`) parcial onde `deleted_at IS NULL AND NOT is_series_template` (LOP-NF3). A ocorrência apagada sozinha o guarda (não volta, LOP-03.5); a apagada por "esta e as próximas" ou "encerrar" fica com `NULL` |
 | is_series_template | boolean | Padrão `false`; o modelo oculto nunca aparece em listas, calendário, busca, conflitos, ações em massa nem estatísticas, e seus destinos ficam sempre `DRAFT` |
 | import_id | uuid nulo | FK composta (`import_id`, `location_id`) → post_imports, `ON DELETE RESTRICT`; índice (`import_id`) |
 
@@ -420,3 +420,4 @@ Roles: `crm_app` com DML nas duas tabelas novas; `crm_system` lê só `post_seri
 | 14/12/2026 | Spec 03, tarefa 2 (migration `20261214000000_composer`): extensão `pg_trgm`; único (`target_id`, `location_id`) em `post_comments` (o Prisma exige na relação 1:1 com FK composta); CHECK `attempt >= 0` em `post_comments`; `search_text` dos posts existentes preenchido na migration com `translate` das letras acentuadas e `lower` (sem `unaccent`), e pelo service dali em diante. |
 | 14/12/2026 | Spec 04, tarefa 2 (migration `20261215000000_metricas`): `post_metrics`, `post_metric_snapshots`, `account_metrics_daily`, `metric_syncs`, enums `metric_stage` e `metric_sync_error`, índices parciais de `published_at` em `post_targets`; CHECKs de contagens não negativas e de falhas (0 a 5); único (`target_id`, `location_id`) e (`account_id`, `location_id`) exigidos pelo Prisma nas relações 1:1; `crm_system` lê `post_targets.published_at` e `social_accounts.platform`. |
 | 14/12/2026 | Spec 06, tarefa 2 (migration `20261216000000_loop`): `post_series`, `post_imports`, enum `post_import_mode`, colunas de série e importação em `posts`, único parcial (`series_id`, `series_occurrence`), CHECKs (dias sem repetição por função imutável, minuto do dia, `until_on >= starts_on`, nome do arquivo, contagens); `template_post_id` com `ON DELETE CASCADE` e `import_id` com `ON DELETE RESTRICT` (a spec não fixava as ações); `crm_system` lê só ids e datas de `post_series`. |
+| 15/12/2026 | Spec 06, tarefa 4 (sem migration): regra de uso de `posts.series_occurrence` nas ocorrências apagadas. |

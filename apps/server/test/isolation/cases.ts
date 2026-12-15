@@ -91,4 +91,14 @@ export const ISOLATION_CASES: IsolationCase[] = [
     path: '/locations/:locationId/posts/:postId/targets/:targetId/resolve',
     body: { action: 'CANCEL' },
   },
+  {
+    method: 'PUT',
+    path: '/locations/:locationId/series/:seriesId',
+    body: { fromPostId: '00000000-0000-4000-8000-000000000000' },
+  },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/series/:seriesId/end',
+    body: { fromPostId: '00000000-0000-4000-8000-000000000000' },
+  },
 ];
