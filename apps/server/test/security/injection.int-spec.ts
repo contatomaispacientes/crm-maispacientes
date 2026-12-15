@@ -395,6 +395,11 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
     path: (bad) => `/locations/${ids.locationA1}/posts/${bad}/targets/${randomUUID()}/resolve`,
     body: { action: 'CANCEL' },
   },
+  {
+    route: 'POST /locations/:locationId/imports/:importId/undo',
+    method: 'post',
+    path: (bad) => `/locations/${ids.locationA1}/imports/${bad}/undo`,
+  },
   { route: 'PATCH /users/:id', method: 'patch', path: (bad) => `/users/${bad}`, body: { name: 'Nome' } },
   ...['resend-invite', 'deactivate', 'activate', 'reset-totp'].map((action) => ({
     route: `POST /users/:id/${action}`,
@@ -427,6 +432,9 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['get', '/metrics/overview'],
   ['get', '/metrics/daily'],
   ['get', '/metrics/posts'],
+  ['post', '/imports/preview'],
+  ['post', '/imports'],
+  ['get', '/imports'],
 ];
 
 /**
@@ -498,6 +506,15 @@ interface BodyCase {
 }
 
 const INVITE_TOKEN = 'A'.repeat(43);
+
+/** Linha de importação bem formada, com uma conta que não existe (LOP-04.2). */
+const IMPORT_ROW = {
+  line: 2,
+  date: '10/05/2027',
+  time: '09:00',
+  accounts: 'conta-inexistente',
+  caption: 'Legenda',
+};
 
 const BODIES: Record<string, BodyCase> = {
   'POST /auth/login': {
@@ -625,6 +642,22 @@ const BODIES: Record<string, BodyCase> = {
     valid: () => ({ action: 'SHIFT', postIds: [randomUUID()], amount: 1, unit: 'DAYS' }),
     strict: ['action', 'postIds', 'amount', 'unit'],
     listFields: ['postIds'],
+  },
+  'POST /locations/:locationId/imports/preview': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/imports/preview`,
+    valid: () => ({ rows: [IMPORT_ROW] }),
+    strict: ['rows'],
+    listFields: ['rows'],
+  },
+  'POST /locations/:locationId/imports': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/imports`,
+    valid: () => ({ fileName: 'pauta.csv', mode: 'DRAFTS', rows: [IMPORT_ROW] }),
+    strict: ['mode', 'rows'],
+    // O nome do arquivo é texto livre: chega ao domínio, que recusa a linha (conta inexistente).
+    literal: { fileName: [[422, 'IMPORT_INVALID_ROWS']] },
+    listFields: ['rows'],
   },
   'POST /locations/:locationId/social-oauth/start': {
     method: 'post',
