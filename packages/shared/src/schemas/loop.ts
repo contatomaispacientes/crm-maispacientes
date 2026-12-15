@@ -69,7 +69,20 @@ export const ImportRow = z.strictObject({
 });
 export type ImportRowInput = z.infer<typeof ImportRow>;
 
-const ImportRows = z.array(ImportRow).min(1).max(IMPORT_MAX_ROWS);
+/** Cada linha do arquivo aparece uma vez: o resultado e o post são casados pela linha (LOP-04.2). */
+const ImportRows = z
+  .array(ImportRow)
+  .min(1)
+  .max(IMPORT_MAX_ROWS)
+  .superRefine((rows, ctx) => {
+    const seen = new Set<number>();
+    for (const [index, row] of rows.entries()) {
+      if (seen.has(row.line)) {
+        ctx.addIssue({ code: 'custom', path: [index, 'line'], message: `Linha ${row.line} repetida` });
+      }
+      seen.add(row.line);
+    }
+  });
 
 export const ImportPreviewBody = z.strictObject({ rows: ImportRows });
 export type ImportPreviewInput = z.infer<typeof ImportPreviewBody>;

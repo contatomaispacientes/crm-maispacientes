@@ -92,4 +92,13 @@ describe('[LOP-04.1] importação', () => {
       ImportCommitBody.safeParse({ fileName: 'p.csv', mode: 'SCHEDULE_READY', rows: [row(2)] }).success,
     ).toBe(true);
   });
+
+  it('[LOP-04.2] linha repetida no pedido é recusada, na prévia e na confirmação', () => {
+    const preview = ImportPreviewBody.safeParse({ rows: [row(2), row(3), row(2)] });
+    expect(preview.success).toBe(false);
+    expect(preview.error!.issues).toEqual([
+      expect.objectContaining({ path: ['rows', 2, 'line'], message: 'Linha 2 repetida' }),
+    ]);
+    expect(ImportCommitBody.safeParse({ fileName: 'p.csv', rows: [row(4), row(4)] }).success).toBe(false);
+  });
 });

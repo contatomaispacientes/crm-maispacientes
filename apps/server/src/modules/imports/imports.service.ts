@@ -27,14 +27,18 @@ import { Injectable } from '@nestjs/common';
 import { DomainException } from '../../common/filters/domain-exception.filter';
 import { tenantContext } from '../../common/tenant/tenant-context';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { DispatchService } from '../posts/dispatch.service';
 import { forbidden } from '../posts/posts.errors';
 import { PostsService } from '../posts/posts.service';
 import { importAlreadyUndone, importInvalidRows, importNotFound } from './imports.errors';
 
 /** Destinos que ainda não saíram: o post inteiro pode ser apagado ao desfazer (LOP-04.6, seção 3.4). */
 const NOT_SENT: ReadonlySet<PostTargetStatus> = new Set(['DRAFT', 'SCHEDULED', 'ON_HOLD', 'CANCELED']);
-/** O que precisa ser cancelado antes de apagar pelo fluxo de `remove` (AGE-04.5). */
+/** Com algum destino nestes estados, os vivos são cancelados antes de apagar (AGE-04.5). */
 const NEEDS_CANCEL: ReadonlySet<PostTargetStatus> = new Set(['SCHEDULED', 'ON_HOLD']);
+/** Os destinos vivos que o cancelar leva a `CANCELED` (como `applyCancel`). */
+const CANCELABLE: ReadonlySet<PostTargetStatus> = new Set(['DRAFT', 'SCHEDULED', 'ON_HOLD']);
 
 /** Posts criados ao mesmo tempo no commit: cabe no pool de conexões da api com folga. */
 const CREATE_CONCURRENCY = 4;
@@ -90,6 +94,8 @@ export class ImportsService {
   constructor(
     private readonly prisma: AppPrismaService,
     private readonly posts: PostsService,
+    private readonly dispatch: DispatchService,
+    private readonly audit: AuditService,
   ) {}
 
   /** LOP-04.2: o resultado da validação de cada linha, com o erro em pt-BR por campo. */
@@ -98,7 +104,11 @@ export class ImportsService {
     return { rows: checked.map(toPreview) };
   }
 
-  /** LOP-04.4, LOP-04.5: revalida; com tudo válido, um post por linha, ligado à importação. */
+  /**
+   * LOP-04.4, LOP-04.5: revalida; com tudo válido, um post por linha, ligado à importação assim que
+   * nasce (o desfazer o enxerga mesmo com o commit em andamento). Se a importação for desfeita no
+   * meio, para: o post que nasceu depois do desfazer é apagado e as contagens ficam com o que restou.
+   */
   async commit(locationId: string, userId: string, input: ImportCommitInput): Promise<ImportCommitResponse> {
     if (input.mode === 'SCHEDULE_READY' && !canPublish()) throw forbidden();
     const checked = await this.check(locationId, input.rows);
@@ -118,15 +128,20 @@ export class ImportsService {
       select: { id: true },
     });
 
-    // Posição da linha → post criado; a ordem do arquivo vale para agendar.
+    // Posição da linha → post criado e ligado; a ordem do arquivo vale para agendar.
     const created: (string | undefined)[] = [];
     const createdIds = () => created.filter((id): id is string => id !== undefined);
     let scheduled = 0;
-    const byLine = new Map(input.rows.map((row) => [row.line, row]));
+    let stopped = false;
     try {
       // Rascunhos são independentes entre si: alguns por vez (LOP-NF2).
       await eachLimited(checked, CREATE_CONCURRENCY, async (row, index) => {
-        const raw = byLine.get(row.line)!;
+        if (stopped || (await this.isUndone(locationId, record.id))) {
+          stopped = true;
+          return;
+        }
+        // O schema garante uma linha por número; a linha crua é a da mesma posição.
+        const raw = input.rows[index]!;
         const body: CreatePostInput = {
           caption: raw.caption,
           firstComment: raw.firstComment.trim() === '' ? null : raw.firstComment,
@@ -140,31 +155,34 @@ export class ImportsService {
             options: {},
           })),
         };
-        created[index] = (await this.posts.create(locationId, userId, body)).id;
+        const postId = (await this.posts.create(locationId, userId, body)).id;
+        if (await this.link(locationId, record.id, postId)) {
+          created[index] = postId;
+          return;
+        }
+        // Desfeita entre a criação e a ligação: o rascunho não fica solto.
+        stopped = true;
+        await this.posts.remove(locationId, postId);
       });
       // Agendar um por vez, na ordem do arquivo: o limite diário de cada conta é contado no banco.
       if (input.mode === 'SCHEDULE_READY') {
         for (const [index, row] of checked.entries()) {
+          const postId = created[index];
+          if (!postId) continue;
+          if (await this.isUndone(locationId, record.id)) break;
           try {
-            await this.posts.schedule(locationId, created[index]!, { at: row.at! });
+            await this.posts.schedule(locationId, postId, { at: row.at! });
             scheduled += 1;
           } catch (error) {
-            // LOP-04.4: o que não passa nas regras das redes fica rascunho.
+            // LOP-04.4: o que não passa nas regras das redes fica rascunho (ou já foi desfeito).
             if (!(error instanceof DomainException)) throw error;
           }
         }
       }
     } finally {
-      // Mesmo se algo inesperado parar no meio, o que foi criado fica ligado à importação (desfazer).
-      const ids = createdIds();
-      await this.prisma.tenantTransaction(async (tx) => {
-        if (ids.length > 0) {
-          await tx.post.updateMany({ where: { id: { in: ids }, locationId }, data: { importId: record.id } });
-        }
-        await tx.postImport.update({
-          where: { id: record.id },
-          data: { createdCount: ids.length, scheduledCount: scheduled },
-        });
+      await this.prisma.db.postImport.update({
+        where: { id: record.id },
+        data: { createdCount: createdIds().length, scheduledCount: scheduled },
       });
     }
     const count = createdIds().length;
@@ -195,8 +213,10 @@ export class ImportsService {
   }
 
   /**
-   * LOP-04.6: apaga, pelo fluxo de `remove` (cancelando antes o que estava agendado), os posts cujos
-   * destinos ainda não saíram; os outros ficam e são contados.
+   * LOP-04.6: apaga os posts cujos destinos ainda não saíram; os outros ficam e são contados. A
+   * importação é reivindicada (`undone_at`) de forma atômica antes de apagar, para dois pedidos não
+   * desfazerem juntos e o commit em andamento parar; um erro inesperado no meio devolve a
+   * reivindicação, para o pedido poder ser repetido (o que já foi apagado não volta).
    */
   async undo(locationId: string, importId: string): Promise<ImportUndoResponse> {
     const record = await this.prisma.db.postImport.findFirst({
@@ -206,18 +226,17 @@ export class ImportsService {
     if (!record) throw importNotFound();
     if (record.undoneAt) throw importAlreadyUndone();
 
-    const posts = await this.prisma.db.post.findMany({
-      where: { importId, locationId, deletedAt: null },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true, targets: { select: { status: true } } },
-    });
-    const removable = posts.filter((post) => post.targets.every((t) => NOT_SENT.has(t.status)));
     // Como no apagar de um post: EDITOR só mexe em rascunho (AGE-01.4); nada muda se faltar permissão.
-    if (!canPublish() && removable.some((post) => post.targets.some((t) => t.status !== 'DRAFT'))) {
-      throw forbidden();
+    const editorOnly = !canPublish();
+    if (editorOnly) {
+      const posts = await this.livePosts(locationId, importId);
+      const blocked = posts.some(
+        (post) =>
+          post.targets.every((t) => NOT_SENT.has(t.status)) && post.targets.some((t) => t.status !== 'DRAFT'),
+      );
+      if (blocked) throw forbidden();
     }
 
-    // Marca antes de apagar: dois pedidos ao mesmo tempo não desfazem duas vezes.
     const claimed = await this.prisma.db.postImport.updateMany({
       where: { id: importId, locationId, undoneAt: null },
       data: { undoneAt: new Date() },
@@ -225,19 +244,108 @@ export class ImportsService {
     if (claimed.count === 0) throw importAlreadyUndone();
 
     let removed = 0;
-    for (const post of removable) {
-      try {
-        if (post.targets.some((t) => NEEDS_CANCEL.has(t.status))) {
-          await this.posts.applyCancel(locationId, post.id);
-        }
-        await this.posts.remove(locationId, post.id);
-        removed += 1;
-      } catch (error) {
-        // Saiu para publicação entre a leitura e a trava: fica, como os já enviados.
-        if (!(error instanceof DomainException)) throw error;
+    let kept = 0;
+    try {
+      // Lido depois da reivindicação: o commit em andamento não liga mais nenhum post.
+      for (const post of await this.livePosts(locationId, importId)) {
+        const result = await this.undoPost(locationId, post.id, editorOnly);
+        if (result === 'REMOVED') removed += 1;
+        else if (result === 'KEPT') kept += 1;
       }
+    } catch (error) {
+      await this.prisma.db.postImport.updateMany({
+        where: { id: importId, locationId },
+        data: { undoneAt: null },
+      });
+      throw error;
     }
-    return { removed, kept: posts.length - removed };
+    return { removed, kept };
+  }
+
+  /**
+   * Um post do desfazer, numa transação: trava o post e os destinos (a ordem de `lockPost`, que o
+   * dispatcher espera), reconfere que nada saiu e só então cancela o que estava vivo e apaga (lógico),
+   * como `applyCancel` + `remove`. O preparado é descartado depois do commit.
+   */
+  private async undoPost(
+    locationId: string,
+    postId: string,
+    editorOnly: boolean,
+  ): Promise<'REMOVED' | 'KEPT' | 'GONE'> {
+    const { result, discards } = await this.prisma.tenantTransaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM posts
+        WHERE id = ${postId}::uuid AND location_id = ${locationId}::uuid AND deleted_at IS NULL
+          AND NOT is_series_template
+        FOR UPDATE`;
+      if (rows.length === 0) return { result: 'GONE' as const, discards: [] };
+      const targets = await tx.$queryRaw<{ id: string; status: PostTargetStatus }[]>`
+        SELECT id, status::text AS status FROM post_targets
+        WHERE post_id = ${postId}::uuid AND location_id = ${locationId}::uuid
+        FOR UPDATE`;
+      const sent = !targets.every((t) => NOT_SENT.has(t.status));
+      // EDITOR: um post agendado depois da conferência de permissão também fica.
+      if (sent || (editorOnly && targets.some((t) => t.status !== 'DRAFT'))) {
+        return { result: 'KEPT' as const, discards: [] };
+      }
+      const now = new Date();
+      if (targets.some((t) => NEEDS_CANCEL.has(t.status))) {
+        const toCancel = targets.filter((t) => CANCELABLE.has(t.status)).map((t) => t.id);
+        await tx.postTarget.updateMany({
+          where: { id: { in: toCancel }, locationId, status: { in: [...CANCELABLE] } },
+          data: { status: 'CANCELED', statusChangedAt: now },
+        });
+        await this.audit.record(
+          { action: 'post.canceled', entity: 'post', entityId: postId, data: { targets: toCancel } },
+          tx,
+        );
+      }
+      await tx.post.update({ where: { id: postId }, data: { deletedAt: now } });
+      await this.audit.record(
+        {
+          action: 'post.deleted',
+          entity: 'post',
+          entityId: postId,
+          data: { targets: targets.map((t) => ({ id: t.id, status: t.status })) },
+        },
+        tx,
+      );
+      return { result: 'REMOVED' as const, discards: await this.dispatch.takePrepared(tx, postId) };
+    });
+    await this.dispatch.discard(discards);
+    return result;
+  }
+
+  private livePosts(locationId: string, importId: string) {
+    return this.prisma.db.post.findMany({
+      where: { importId, locationId, deletedAt: null },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, targets: { select: { status: true } } },
+    });
+  }
+
+  private async isUndone(locationId: string, importId: string): Promise<boolean> {
+    const record = await this.prisma.db.postImport.findFirst({
+      where: { id: importId, locationId },
+      select: { undoneAt: true },
+    });
+    return !record || record.undoneAt !== null;
+  }
+
+  /**
+   * Liga o post à importação se ela não foi desfeita. A trava compartilhada na importação faz o
+   * desfazer (que a atualiza) esperar a ligação, ou a ligação ver a importação já desfeita.
+   */
+  private link(locationId: string, importId: string, postId: string): Promise<boolean> {
+    return this.prisma.tenantTransaction(async (tx) => {
+      const [row] = await tx.$queryRaw<{ undone_at: Date | null }[]>`
+        SELECT undone_at FROM post_imports
+        WHERE id = ${importId}::uuid AND location_id = ${locationId}::uuid
+        FOR SHARE`;
+      if (!row || row.undone_at !== null) return false;
+      await tx.post.updateMany({ where: { id: postId, locationId }, data: { importId } });
+      return true;
+    });
   }
 
   /** Validação de cada linha (LOP-04.2), com as contas e o fuso da sub-conta. */

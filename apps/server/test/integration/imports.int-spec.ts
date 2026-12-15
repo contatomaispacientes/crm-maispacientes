@@ -10,9 +10,11 @@ import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import Redis from 'ioredis';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import type { PrismaClient, SocialAccountStatus, SocialPlatform } from '../../src/generated/prisma/client';
 import { REDIS, whenRedisReady } from '../../src/infra/redis/redis.module';
+import { ImportsService } from '../../src/modules/imports/imports.service';
+import { PostsService } from '../../src/modules/posts/posts.service';
 import { seedTenants, superClient, type TenantFixture } from '../db';
 import { createTestApi, TEST_JWT_SECRET } from '../test-api';
 
@@ -114,6 +116,10 @@ beforeEach(async () => {
   instagram = await newAccount(ids.locationA1, 'INSTAGRAM', 'Clínica Sorriso', 'sorriso.ig');
   await newAccount(ids.locationA1, 'TIKTOK', 'Conta Antiga', 'antiga', 'DISCONNECTED');
   await newAccount(ids.locationA2, 'FACEBOOK', 'Outra Clínica', 'outraclinica');
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 afterAll(async () => {
@@ -370,6 +376,137 @@ describe('[LOP-04.6] desfazer a importação', () => {
     expect(res.body.error.code).toBe('FORBIDDEN');
     expect(await db.post.count({ where: { importId, deletedAt: null } })).toBe(1);
     expect((await db.postImport.findUniqueOrThrow({ where: { id: importId } })).undoneAt).toBeNull();
+  });
+});
+
+describe('[LOP-04.6] desfazer com envio e commit concorrentes', () => {
+  type UndoPost = (locationId: string, postId: string, editorOnly: boolean) => Promise<string>;
+  /** Espiona o passo por post do desfazer (privado), que roda depois da leitura sem trava. */
+  const spyUndoPost = () => {
+    const service = app.get(ImportsService) as unknown as { undoPost: UndoPost };
+    const original = service.undoPost.bind(service);
+    return { spy: vi.spyOn(service, 'undoPost'), original };
+  };
+
+  it('[LOP-04.6] post publicado entre a leitura e o apagar fica em kept, sem cancelar o outro destino', async () => {
+    const api = await as('MANAGER');
+    // Um post com dois destinos (Facebook agendado e Instagram rascunho) e um rascunho só do Facebook.
+    const rows = [row({ accounts: '@clinicasorriso|@sorriso.ig' }), row({ date: dayAhead(21) })];
+    const { importId } = (await api.commit(rows)).body as ImportCommitResponse;
+    const posts = await db.post.findMany({ where: { importId }, include: { targets: true } });
+    const both = posts.find((p) => p.targets.length === 2)!;
+    const fbTarget = both.targets.find((t) => t.platform === 'FACEBOOK')!;
+    // O Instagram sem mídia não agenda: só o destino do Facebook fica agendado.
+    await db.postTarget.update({
+      where: { id: fbTarget.id },
+      data: { status: 'SCHEDULED', runAt: new Date(Date.now() + 3_600_000), statusChangedAt: new Date() },
+    });
+
+    const { spy, original } = spyUndoPost();
+    spy.mockImplementationOnce(async (...args) => {
+      // O dispatcher publica o destino do Facebook depois da leitura do desfazer.
+      await db.postTarget.update({
+        where: { id: fbTarget.id },
+        data: { status: 'PUBLISHED', publishedAt: new Date(), externalId: 'fb-race' },
+      });
+      return original(...args);
+    });
+
+    const res = await api.undo(importId);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body as ImportUndoResponse).toEqual({ removed: 1, kept: 1 });
+    expect(spy).toHaveBeenCalledTimes(2);
+    const after = await db.post.findUniqueOrThrow({ where: { id: both.id }, include: { targets: true } });
+    expect(after.deletedAt).toBeNull();
+    // O destino que não saiu continua como estava: nada foi cancelado no post que fica.
+    expect(after.targets.map((t) => [t.platform, t.status]).sort()).toEqual([
+      ['FACEBOOK', 'PUBLISHED'],
+      ['INSTAGRAM', 'DRAFT'],
+    ]);
+    const other = posts.find((p) => p.id !== both.id)!;
+    expect((await db.post.findUniqueOrThrow({ where: { id: other.id } })).deletedAt).not.toBeNull();
+  });
+
+  it('[LOP-04.6] falha no meio devolve a importação e o desfazer pode ser repetido', async () => {
+    const api = await as('EDITOR');
+    const { importId } = (await api.commit([row(), row(), row()])).body as ImportCommitResponse;
+    const { spy, original } = spyUndoPost();
+    spy.mockImplementationOnce((...args) => original(...args));
+    spy.mockImplementationOnce(() => Promise.reject(new Error('falha simulada')));
+
+    const failed = await api.undo(importId);
+    expect(failed.status).toBe(500);
+    expect((await db.postImport.findUniqueOrThrow({ where: { id: importId } })).undoneAt).toBeNull();
+    expect(await db.post.count({ where: { importId, deletedAt: null } })).toBe(2);
+
+    const again = await api.undo(importId);
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body).toEqual({ removed: 2, kept: 0 });
+    expect(await db.post.count({ where: { importId, deletedAt: null } })).toBe(0);
+    expect((await db.postImport.findUniqueOrThrow({ where: { id: importId } })).undoneAt).not.toBeNull();
+  });
+
+  it('[LOP-04.6] cada post é ligado à importação ao nascer, antes do fim do commit', async () => {
+    const api = await as('MANAGER');
+    const posts = app.get(PostsService);
+    const schedule = posts.schedule.bind(posts);
+    const linkedAtSchedule: number[] = [];
+    vi.spyOn(posts, 'schedule').mockImplementation(async (...args) => {
+      // O agendamento roda antes das contagens finais: os posts já precisam estar ligados.
+      linkedAtSchedule.push(
+        await db.post.count({ where: { locationId: ids.locationA1, importId: { not: null } } }),
+      );
+      return schedule(...args);
+    });
+    const res = await api.commit([row(), row(), row()], 'SCHEDULE_READY');
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(linkedAtSchedule).toEqual([3, 3, 3]);
+  });
+
+  it('[LOP-04.6] desfeita durante o commit: o commit para e nenhum post fica solto', async () => {
+    const api = await as('EDITOR');
+    const posts = app.get(PostsService);
+    const create = posts.create.bind(posts);
+    let undone = false;
+    vi.spyOn(posts, 'create').mockImplementation(async (...args) => {
+      const created = await create(...args);
+      if (!undone) {
+        undone = true;
+        // Um desfazer reivindica a importação logo depois do primeiro post nascer.
+        await db.postImport.updateMany({
+          where: { locationId: ids.locationA1 },
+          data: { undoneAt: new Date() },
+        });
+      }
+      return created;
+    });
+    const rows = Array.from({ length: 12 }, () => row());
+    const res = await api.commit(rows);
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const body = res.body as ImportCommitResponse;
+    expect(body.created).toBe(0);
+    expect(posts.create).toHaveBeenCalled();
+    expect((posts.create as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBeLessThan(12);
+    // Os criados depois da reivindicação foram apagados; nada vivo fora da importação.
+    expect(await db.post.count({ where: { locationId: ids.locationA1, deletedAt: null } })).toBe(0);
+    expect(await db.postImport.findUniqueOrThrow({ where: { id: body.importId } })).toMatchObject({
+      createdCount: 0,
+      scheduledCount: 0,
+    });
+  });
+});
+
+describe('[LOP-04.2] linha repetida', () => {
+  it('[LOP-04.2] line repetido na prévia e na confirmação → 400 VALIDATION_ERROR', async () => {
+    const api = await as('EDITOR');
+    const first = row();
+    const dup = { ...row({ caption: 'Outra legenda' }), line: first.line };
+    const preview = await api.preview([first, dup]);
+    expect(preview.status).toBe(400);
+    expect(preview.body.error.code).toBe('VALIDATION_ERROR');
+    const commit = await api.commit([first, dup]);
+    expect(commit.status).toBe(400);
+    expect(await db.post.count({ where: { locationId: ids.locationA1 } })).toBe(0);
   });
 });
 
