@@ -1,10 +1,15 @@
 import { Toaster as Sonner, type ToasterProps } from 'sonner';
 
+/**
+ * Toasts no canto inferior direito: no superior ficavam sobre "Importar CSV" e a troca de
+ * visão do calendário e bloqueavam os cliques. O app não tem barra fixa embaixo (a de ações
+ * em massa fica no topo da Lista).
+ */
 export function Toaster(props: ToasterProps) {
   return (
     <Sonner
       theme="light"
-      position="top-right"
+      position="bottom-right"
       closeButton
       containerAriaLabel="Notificações"
       toastOptions={{

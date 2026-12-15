@@ -154,17 +154,26 @@ test('[LOP-04.1] [LOP-04.2] [LOP-04.4] importa um CSV do Excel (";", Windows-125
   await expect(card).toContainText('Rascunho');
   await shot('08-csv-calendario');
 
-  // O toast da importação ainda cobre a barra do calendário: volta pela URL.
-  await spaGoto(page, `/l/${LOCATION}/importar`);
+  // Os toasts ficam embaixo, à direita: "Importar CSV" na barra do calendário segue clicável.
+  await page.getByRole('link', { name: 'Importar CSV' }).click();
+  await expect(page).toHaveURL(new RegExp(`/l/${LOCATION}/importar`));
   await recent.getByRole('button', { name: `Desfazer a importação ${fileName}` }).click();
   await page.getByRole('button', { name: 'Desfazer importação' }).click();
   await expect(page.getByText('1 post apagado.')).toBeVisible();
   await expect(importRow).toContainText('Desfeita');
   await shot('09-csv-desfeito');
 
+  // Com o toast do desfazer ainda na tela, ele não cobre "Importar CSV" e o botão responde.
   await spaGoto(page, calendarPath(LOCATION, 'mes', data.monthB));
   await expect(page.getByRole('grid', { name: 'Posts do mês' })).toBeVisible();
   await expect(dayCell(page, importDay).getByRole('link', { name: new RegExp(importCaption) })).toHaveCount(
     0,
   );
+  const toastBox = await page.getByText('1 post apagado.').boundingBox();
+  const importLink = page.getByRole('link', { name: 'Importar CSV' });
+  const linkBox = await importLink.boundingBox();
+  expect(toastBox && linkBox).toBeTruthy();
+  expect(toastBox!.y).toBeGreaterThan(linkBox!.y + linkBox!.height);
+  await importLink.click();
+  await expect(page.getByRole('heading', { name: 'Importar CSV', level: 1 })).toBeVisible();
 });
