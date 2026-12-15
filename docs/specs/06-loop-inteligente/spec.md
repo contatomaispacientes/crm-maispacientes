@@ -184,7 +184,7 @@ Roles: `crm_app` com DML nas duas tabelas novas; `crm_system` lê só `post_seri
 
 ### Onda 2 (em paralelo, depois da 1 e da 2)
 
-- [ ] 3. **Melhor horário na api**
+- [x] 3. **Melhor horário na api**
   - Rota `best-times`, service, teste de integração com histórico/padrão/ocupados, isolamento e LOP-NF1.
   - _Requisitos: LOP-01.1–01.4, LOP-05.1–05.3, LOP-NF1_
 - [ ] 4. **Recorrência na api, no worker e no scheduler**
