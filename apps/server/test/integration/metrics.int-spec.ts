@@ -4,7 +4,9 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  engagementBaseOf,
   engagementOf,
+  engagementRateOf,
   type MetricsDailyResponse,
   type MetricsOverviewResponse,
   type MetricsPostItem,
@@ -64,13 +66,15 @@ async function newAccount(
     data: {
       locationId,
       platform,
-      authProvider: platform === 'TIKTOK' ? 'TIKTOK' : 'META_FACEBOOK',
+      authProvider: platform === 'TIKTOK' ? 'TIKTOK' : platform === 'YOUTUBE' ? 'GOOGLE' : 'META_FACEBOOK',
       type:
         platform === 'FACEBOOK'
           ? 'FACEBOOK_PAGE'
           : platform === 'TIKTOK'
             ? 'TIKTOK_PROFILE'
-            : 'INSTAGRAM_BUSINESS',
+            : platform === 'YOUTUBE'
+              ? 'YOUTUBE_CHANNEL'
+              : 'INSTAGRAM_BUSINESS',
       externalId: randomUUID(),
       name,
       status,
@@ -89,7 +93,8 @@ interface SeedPublished {
   platform?: SocialPlatform;
   publishedAt: Date;
   metrics?: Metrics | null;
-  stage?: MetricStage;
+  stage?: MetricStage | null;
+  done?: boolean;
   caption?: string;
   status?: 'PUBLISHED' | 'FAILED';
   deleted?: boolean;
@@ -129,8 +134,9 @@ async function seedPublished(s: SeedPublished) {
       data: {
         targetId: target.id,
         locationId,
-        stage: s.stage ?? 'T24H',
-        collectedAt: new Date(s.publishedAt.getTime() + 24 * HOUR),
+        stage: s.stage === undefined ? 'T24H' : s.stage,
+        collectedAt: s.stage === null ? null : new Date(s.publishedAt.getTime() + 24 * HOUR),
+        done: s.done ?? false,
         views: m.views ?? null,
         reach: m.reach ?? null,
         likes: m.likes ?? null,
@@ -213,28 +219,35 @@ afterAll(async () => {
 });
 
 describe('[MET-07] consistência KPI × tabela × ranking', () => {
-  it('[MET-07.1][MET-04.4][MET-06.2] soma da tabela em todas as páginas = total = KPI, com filtros aleatórios', async () => {
+  it('[MET-07.1][MET-04.4][MET-06.2][MTY-03.2] soma da tabela em todas as páginas = total = KPI, com filtros aleatórios e as quatro redes', async () => {
     const random = rng(42);
     const ig2 = await newAccount(ids.locationA1, 'INSTAGRAM', { name: 'Outra IG' });
-    const accounts = [ig, fb, ig2];
+    const tt = await newAccount(ids.locationA1, 'TIKTOK');
+    const yt = await newAccount(ids.locationA1, 'YOUTUBE');
+    const accounts = [ig, fb, ig2, tt, yt];
+    const platformOf = (id: string): SocialPlatform =>
+      id === fb ? 'FACEBOOK' : id === tt ? 'TIKTOK' : id === yt ? 'YOUTUBE' : 'INSTAGRAM';
     const pick = (n: number) => (random() < 0.2 ? null : Math.floor(random() * n));
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 70; i++) {
       const accountId = accounts[i % accounts.length]!;
+      const platform = platformOf(accountId);
+      // TikTok e YouTube não informam alcance; o YouTube não dá compartilhamentos (spec 10, seção 2).
+      const noReach = platform === 'TIKTOK' || platform === 'YOUTUBE';
       await seedPublished({
         accountId,
-        platform: accountId === fb ? 'FACEBOOK' : 'INSTAGRAM',
+        platform,
         // Março inteiro e alguns dias antes e depois.
         publishedAt: new Date(Date.UTC(2027, 1, 25) + Math.floor(random() * 40 * 24) * HOUR),
         metrics:
           random() < 0.15
             ? null
             : {
-                views: pick(5000),
-                reach: random() < 0.1 ? 0 : pick(3000),
+                views: random() < 0.1 ? 0 : pick(5000),
+                reach: noReach ? null : random() < 0.1 ? 0 : pick(3000),
                 likes: pick(300),
                 comments: pick(50),
-                shares: pick(40),
-                saves: accountId === fb ? null : pick(30),
+                shares: platform === 'YOUTUBE' ? null : pick(40),
+                saves: accountId === fb || noReach ? null : pick(30),
               },
         deleted: random() < 0.05,
         status: random() < 0.05 ? 'FAILED' : 'PUBLISHED',
@@ -246,7 +259,10 @@ describe('[MET-07] consistência KPI × tabela × ranking', () => {
       { from: '2027-03-05', to: '2027-03-20' },
       { ...RANGE, platforms: 'INSTAGRAM' },
       { ...RANGE, platforms: 'FACEBOOK' },
+      { ...RANGE, platforms: 'TIKTOK,YOUTUBE' },
+      { ...RANGE, platforms: 'INSTAGRAM,FACEBOOK,TIKTOK,YOUTUBE' },
       { ...RANGE, accountIds: `${ig},${ig2}` },
+      { ...RANGE, accountIds: `${tt},${fb}` },
       { from: '2027-02-20', to: '2027-04-10', accountIds: fb },
     ];
     for (const filter of filters) {
@@ -261,17 +277,29 @@ describe('[MET-07] consistência KPI × tabela × ranking', () => {
         expect(first.totals[key], `${label} ${key}`).toBe(sumOf(items, key));
         expect(kpis[key].value, `${label} ${key}`).toBe(first.totals[key]);
       }
-      // Taxa a partir dos totais: Σ engajamento ÷ Σ alcance dos posts com alcance > 0.
-      const withReach = items.filter((i) => i.reach !== null && i.reach > 0);
+      // Taxa a partir dos totais: Σ engajamento ÷ Σ base dos posts com base (alcance > 0, senão
+      // visualizações > 0; MTY-03.2).
+      const withBase = items.filter((i) => engagementBaseOf(i.reach, i.views) !== null);
       const rate =
-        withReach.length === 0
+        withBase.length === 0
           ? null
-          : withReach.reduce((a, i) => a + (i.engagement ?? 0), 0) /
-            withReach.reduce((a, i) => a + i.reach!, 0);
-      expect(first.totals.engagementRate, label).toBeCloseTo(rate ?? NaN, 12);
+          : withBase.reduce((a, i) => a + (i.engagement ?? 0), 0) /
+            withBase.reduce((a, i) => a + engagementBaseOf(i.reach, i.views)!, 0);
+      if (rate === null) expect(first.totals.engagementRate, label).toBeNull();
+      else expect(first.totals.engagementRate, label).toBeCloseTo(rate, 12);
       expect(kpis.engagementRate.value, label).toBe(first.totals.engagementRate);
       for (const item of items) {
         expect(item.engagement).toBe(engagementOf(item));
+        const expectedRate = engagementRateOf(item.engagement, engagementBaseOf(item.reach, item.views));
+        if (expectedRate === null) expect(item.engagementRate, label).toBeNull();
+        else expect(item.engagementRate, label).toBeCloseTo(expectedRate, 12);
+      }
+      if (filter.platforms === 'TIKTOK,YOUTUBE') {
+        expect(items.length, label).toBeGreaterThan(0);
+        expect(items.every((i) => i.platform === 'TIKTOK' || i.platform === 'YOUTUBE')).toBe(true);
+        // Sem alcance, a taxa existe pelas visualizações.
+        expect(first.totals.reach, label).toBeNull();
+        expect(first.totals.engagementRate, label).not.toBeNull();
       }
       // MET-06.3: o ranking são os 5 primeiros por engajamento, da mesma base.
       const top = (
@@ -671,5 +699,117 @@ describe('[MET-NF1] volume', () => {
     expect(await timed(() => api.posts({ ...query, sort: 'engagement', pageSize: 100 }))).toBeLessThan(500);
     const body = (await api.overview(query)).body as MetricsOverviewResponse;
     expect(body.kpis.posts.value).toBe(1000);
+  });
+});
+
+describe('[MTY] TikTok e YouTube nas estatísticas (spec 10)', () => {
+  it('[MTY-01.4][MTY-03.2] destino encerrado sem coleta vem com done e sem marco; taxa pelas visualizações sem alcance', async () => {
+    const tt = await newAccount(ids.locationA1, 'TIKTOK');
+    const yt = await newAccount(ids.locationA1, 'YOUTUBE');
+    const privado = await seedPublished({
+      accountId: tt,
+      platform: 'TIKTOK',
+      publishedAt: new Date('2027-03-10T15:00:00Z'),
+      metrics: {},
+      stage: null,
+      done: true,
+    });
+    const aguardando = await seedPublished({
+      accountId: yt,
+      platform: 'YOUTUBE',
+      publishedAt: new Date('2027-03-09T15:00:00Z'),
+      metrics: null,
+    });
+    const video = await seedPublished({
+      accountId: yt,
+      platform: 'YOUTUBE',
+      publishedAt: new Date('2027-03-08T15:00:00Z'),
+      metrics: { views: 400, likes: 30, comments: 10 },
+    });
+    const body = (await (await as()).posts({ ...RANGE, platforms: 'TIKTOK,YOUTUBE' }))
+      .body as MetricsPostsResponse;
+    const byId = new Map(body.items.map((i) => [i.targetId, i]));
+    expect(byId.get(privado.targetId)).toMatchObject({ platform: 'TIKTOK', stage: null, done: true });
+    expect(byId.get(aguardando.targetId)).toMatchObject({ platform: 'YOUTUBE', stage: null, done: false });
+    expect(byId.get(video.targetId)).toMatchObject({
+      stage: 'T24H',
+      done: false,
+      reach: null,
+      shares: null,
+      views: 400,
+      engagement: 40,
+      engagementRate: 0.1,
+    });
+    expect(body.totals).toMatchObject({
+      posts: 3,
+      reach: null,
+      views: 400,
+      engagement: 40,
+      engagementRate: 0.1,
+    });
+  });
+
+  it('[MTY-03.4] frescor e alertas consideram as contas TikTok e YouTube filtradas', async () => {
+    const now = Date.now();
+    const tt = await newAccount(ids.locationA1, 'TIKTOK');
+    const yt = await newAccount(ids.locationA1, 'YOUTUBE');
+    const sync = (accountId: string, lastSuccessAt: Date, lastError: 'PERMISSION_MISSING' | null) =>
+      db.metricSync.create({
+        data: {
+          accountId,
+          locationId: ids.locationA1,
+          lastSuccessAt,
+          nextRunAt: new Date(now + HOUR),
+          lastError,
+        },
+      });
+    await sync(tt, new Date(now - 30 * HOUR), null);
+    await sync(yt, new Date(now - 2 * HOUR), 'PERMISSION_MISSING');
+    await sync(ig, new Date(now - HOUR), null);
+
+    const api = await as();
+    const body = (await api.overview({ ...RANGE, platforms: 'TIKTOK,YOUTUBE' }))
+      .body as MetricsOverviewResponse;
+    expect(Object.fromEntries(body.freshness.accounts.map((a) => [a.accountId, a.alert]))).toEqual({
+      [tt]: 'STALE',
+      [yt]: 'PERMISSION_MISSING',
+    });
+    expect(body.freshness.oldestSuccessAt).toBe(new Date(now - 30 * HOUR).toISOString());
+    // Sem filtro, as quatro redes entram.
+    const all = (await api.overview()).body as MetricsOverviewResponse;
+    expect(all.freshness.accounts.map((a) => a.accountId)).toEqual(expect.arrayContaining([ig, fb, tt, yt]));
+  });
+
+  it('[MTY-04.1] A não vê TikTok/YouTube de B com platforms=TIKTOK,YOUTUBE; conta de B no filtro → 404', async () => {
+    const ttB = await newAccount(ids.locationB1, 'TIKTOK');
+    const ytB = await newAccount(ids.locationB1, 'YOUTUBE');
+    for (const [accountId, platform] of [
+      [ttB, 'TIKTOK'],
+      [ytB, 'YOUTUBE'],
+    ] as const) {
+      await seedPublished({
+        accountId,
+        platform,
+        publishedAt: new Date('2027-03-10T15:00:00Z'),
+        metrics: { views: 999, likes: 99 },
+        locationId: ids.locationB1,
+      });
+    }
+    const api = await as();
+    const q = { ...RANGE, platforms: 'TIKTOK,YOUTUBE' };
+    const overview = (await api.overview(q)).body as MetricsOverviewResponse;
+    expect(overview.kpis.posts.value).toBe(0);
+    expect(overview.freshness.accounts).toEqual([]);
+    expect(((await api.posts(q)).body as MetricsPostsResponse).items).toEqual([]);
+    const daily = (await api.daily(q)).body as MetricsDailyResponse;
+    expect(daily.days.every((d) => d.posts === 0 && d.followers === null)).toBe(true);
+    for (const res of [
+      await api.overview({ ...q, accountIds: ttB }),
+      await api.daily({ ...q, accountIds: ytB }),
+      await api.posts({ ...q, accountIds: `${ttB},${ytB}` }),
+    ]) {
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe('SOCIAL_ACCOUNT_NOT_FOUND');
+    }
   });
 });

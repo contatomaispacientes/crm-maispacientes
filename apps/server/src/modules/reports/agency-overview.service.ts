@@ -111,7 +111,7 @@ export class AgencyOverviewService {
       alerts: {
         noScheduled: scheduled === 0,
         needsReauth,
-        // Regra de frescor da spec 04 (MET-03.2): conta IG/FB ativa sem coleta há mais de 26 h.
+        // Regra de frescor da spec 04 (MET-03.2, MTY-03.4): conta ativa de qualquer das quatro redes sem coleta há mais de 26 h.
         staleMetrics: overview.freshness.accounts.some((account) => account.alert === 'STALE'),
       },
     };

@@ -78,8 +78,15 @@ async function newAccount(locationId: string, platform: SocialPlatform, name = `
     data: {
       locationId,
       platform,
-      authProvider: 'META_FACEBOOK',
-      type: platform === 'FACEBOOK' ? 'FACEBOOK_PAGE' : 'INSTAGRAM_BUSINESS',
+      authProvider: platform === 'TIKTOK' ? 'TIKTOK' : platform === 'YOUTUBE' ? 'GOOGLE' : 'META_FACEBOOK',
+      type:
+        platform === 'FACEBOOK'
+          ? 'FACEBOOK_PAGE'
+          : platform === 'TIKTOK'
+            ? 'TIKTOK_PROFILE'
+            : platform === 'YOUTUBE'
+              ? 'YOUTUBE_CHANNEL'
+              : 'INSTAGRAM_BUSINESS',
       externalId: randomUUID(),
       name,
       status: 'ACTIVE',
@@ -309,6 +316,43 @@ describe('[REL-02] arquivo', () => {
         );
       }
     }
+  });
+
+  it('[MTY-03.1][MTY-03.2] TikTok e YouTube no CSV: nome da rede, alcance vazio e taxa pelas visualizações', async () => {
+    const tt = await newAccount(ids.locationA1, 'TIKTOK');
+    const yt = await newAccount(ids.locationA1, 'YOUTUBE');
+    await seedPublished({
+      accountId: tt,
+      platform: 'TIKTOK',
+      publishedAt: new Date('2027-03-10T15:00:00Z'),
+      metrics: { views: 2000, likes: 80, comments: 10, shares: 10 },
+    });
+    await seedPublished({
+      accountId: yt,
+      platform: 'YOUTUBE',
+      publishedAt: new Date('2027-03-11T15:00:00Z'),
+      metrics: { views: 0, likes: 5 },
+    });
+    await seedPublished({
+      accountId: ig,
+      publishedAt: new Date('2027-03-12T15:00:00Z'),
+      metrics: { views: 900, reach: 500, likes: 25 },
+    });
+    const api = await as();
+    const query = { ...RANGE, platforms: 'TIKTOK,YOUTUBE', sort: 'publishedAt', order: 'asc' };
+    const rows = readCsv((await api.csv(query)).body as Buffer);
+    expect(rows.map((r) => r['Rede'])).toEqual(['TikTok', 'YouTube']);
+    expect(rows[0]).toMatchObject({
+      Alcance: '',
+      Visualizações: '2000',
+      Engajamento: '100',
+      'Taxa de engajamento (%)': '5,00',
+    });
+    // Sem alcance e sem visualizações: sem base, taxa vazia.
+    expect(rows[1]).toMatchObject({ Alcance: '', Visualizações: '0', 'Taxa de engajamento (%)': '' });
+    const all = readCsv((await api.csv({ ...RANGE, sort: 'publishedAt', order: 'asc' })).body as Buffer);
+    expect(all.map((r) => r['Rede'])).toEqual(['TikTok', 'YouTube', 'Instagram']);
+    expect(all[2]!['Taxa de engajamento (%)']).toBe('5,00');
   });
 
   it('[REL-02.5] célula de texto que começa com = + - @ tabulação ou retorno ganha o prefixo apóstrofo', async () => {

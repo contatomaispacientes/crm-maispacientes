@@ -93,7 +93,7 @@ export class MetricsSweepService {
     this.logger.log({ msg: 'metrics_sweep', bucket, posts, accounts });
   }
 
-  /** Destinos IG/FB publicados há 1 h a 8 dias, com marco devido e sem espera pendente. */
+  /** Destinos das quatro redes (`METRIC_PLATFORMS`) publicados há 1 h a 8 dias, com marco devido e sem espera pendente. */
   private sweepPosts(now: Date): Promise<number> {
     return forEachBatch(
       (afterId, take) =>
@@ -139,7 +139,7 @@ export class MetricsSweepService {
     );
   }
 
-  /** Contas IG/FB `ACTIVE` sem sincronização ou com a coleta diária vencida. */
+  /** Contas `ACTIVE` das quatro redes sem sincronização ou com a coleta diária vencida. */
   private sweepAccounts(now: Date): Promise<number> {
     return forEachBatch(
       (afterId, take) =>

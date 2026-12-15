@@ -16,7 +16,12 @@ import { createScheduler, createWorker } from '../../src/app/bootstrap';
 import type { PrismaClient } from '../../src/generated/prisma/client';
 import { REDIS, whenRedisReady } from '../../src/infra/redis/redis.module';
 import { MailAdapter, type MailMessage } from '../../src/integrations/mail/mail.adapter';
-import { formatCount, formatKpi, NO_POSTS_TEXT } from '../../src/modules/reports/monthly-report.pdf';
+import {
+  formatCount,
+  formatKpi,
+  NO_POSTS_TEXT,
+  SOURCES_TEXT,
+} from '../../src/modules/reports/monthly-report.pdf';
 import { addMonths, currentMonth, lastDayOf } from '../../src/modules/reports/report-month';
 import {
   MONTHLY_REPORT_JOB,
@@ -80,13 +85,22 @@ async function as(role: 'MANAGER' | 'EDITOR' | 'VIEWER' = 'MANAGER', locationId 
   };
 }
 
-async function newAccount(locationId: string, platform: 'INSTAGRAM' | 'FACEBOOK') {
+const PLATFORM_OF = new Map<string, 'INSTAGRAM' | 'FACEBOOK' | 'TIKTOK' | 'YOUTUBE'>();
+
+async function newAccount(locationId: string, platform: 'INSTAGRAM' | 'FACEBOOK' | 'TIKTOK' | 'YOUTUBE') {
   const account = await db.socialAccount.create({
     data: {
       locationId,
       platform,
-      authProvider: 'META_FACEBOOK',
-      type: platform === 'FACEBOOK' ? 'FACEBOOK_PAGE' : 'INSTAGRAM_BUSINESS',
+      authProvider: platform === 'TIKTOK' ? 'TIKTOK' : platform === 'YOUTUBE' ? 'GOOGLE' : 'META_FACEBOOK',
+      type:
+        platform === 'FACEBOOK'
+          ? 'FACEBOOK_PAGE'
+          : platform === 'TIKTOK'
+            ? 'TIKTOK_PROFILE'
+            : platform === 'YOUTUBE'
+              ? 'YOUTUBE_CHANNEL'
+              : 'INSTAGRAM_BUSINESS',
       externalId: randomUUID(),
       name: `Conta ${platform}`,
       status: 'ACTIVE',
@@ -94,6 +108,7 @@ async function newAccount(locationId: string, platform: 'INSTAGRAM' | 'FACEBOOK'
       connectedAt: new Date(),
     },
   });
+  PLATFORM_OF.set(account.id, platform);
   return account.id;
 }
 
@@ -102,6 +117,8 @@ interface Seed {
   publishedAt: Date;
   reach: number | null;
   likes: number | null;
+  /** Sem `views`, o dobro do alcance (TikTok e YouTube não têm alcance: passe as visualizações). */
+  views?: number | null;
   caption?: string;
 }
 
@@ -120,7 +137,7 @@ async function seedPublished(rows: Seed[], locationId = ids.locationA1) {
     postId: posts[i]!.id,
     locationId,
     accountId: r.accountId,
-    platform: (r.accountId === ig ? 'INSTAGRAM' : 'FACEBOOK') as 'INSTAGRAM' | 'FACEBOOK',
+    platform: PLATFORM_OF.get(r.accountId) ?? (r.accountId === ig ? 'INSTAGRAM' : 'FACEBOOK'),
     format: 'PHOTO' as const,
     status: 'PUBLISHED' as const,
     runAt: r.publishedAt,
@@ -135,7 +152,7 @@ async function seedPublished(rows: Seed[], locationId = ids.locationA1) {
       stage: 'T24H' as const,
       collectedAt: new Date(r.publishedAt.getTime() + 24 * HOUR),
       reach: r.reach,
-      views: r.reach === null ? null : r.reach * 2,
+      views: r.views !== undefined ? r.views : r.reach === null ? null : r.reach * 2,
       likes: r.likes,
       comments: r.likes === null ? null : 1,
     })),
@@ -238,9 +255,12 @@ afterAll(async () => {
 });
 
 describe('PDF mensal', () => {
-  it('[REL-03.1][REL-03.2] PDF do mês com os números da página Estatísticas e o top 5', async () => {
+  it('[REL-03.1][REL-03.2][MTY-03.1][MTY-03.2] PDF do mês com os números da página Estatísticas e o top 5, com TikTok', async () => {
     const month = lastMonth();
+    const tt = await newAccount(ids.locationA1, 'TIKTOK');
     await seedPublished([
+      // TikTok sem alcance: entra na taxa pelas visualizações e no top 5 com o nome em pt-BR.
+      { accountId: tt, publishedAt: spInstant(month, 5, 12), reach: null, views: 3_000, likes: 50 },
       {
         accountId: ig,
         publishedAt: spInstant(month, 3, 10),
@@ -283,7 +303,10 @@ describe('PDF mensal', () => {
     const text = pdfText(res.body as Buffer);
 
     const overview = (await api.overview(`${month}-01`, lastDayOf(month))).body as MetricsOverviewResponse;
-    expect(overview.kpis.posts.value).toBe(3);
+    expect(overview.kpis.posts.value).toBe(4);
+    // Σ engajamento ÷ Σ base: (81 + 31 + 51) ÷ (1.200 + 900 + 3.000).
+    expect(overview.kpis.engagementRate.value).toBeCloseTo((81 + 31 + 51) / (1_200 + 900 + 3_000), 12);
+    expect(text).toContain('TikTok');
     for (const kpi of ['posts', 'reach', 'views', 'engagement', 'engagementRate', 'followers'] as const) {
       expect(text, kpi).toContain(formatKpi(kpi, overview.kpis[kpi].value));
     }
@@ -291,7 +314,7 @@ describe('PDF mensal', () => {
     expect(text).toContain('Post campeão');
     expect(text).toContain('Clínica A1');
     expect(text.some((t) => t.startsWith('Agência A '))).toBe(true);
-    expect(text.some((t) => t.includes('dados de Instagram e Facebook'))).toBe(true);
+    expect(text.some((t) => t.includes(SOURCES_TEXT))).toBe(true);
     expect(text).not.toContain(NO_POSTS_TEXT);
   });
 

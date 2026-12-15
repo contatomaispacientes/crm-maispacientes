@@ -151,7 +151,7 @@ Sem tabela nova. Migration `<timestamp>_metricas_tiktok_youtube`:
   - _Requisitos: MTY-01.2, MTY-01.3, MTY-02.1, MTY-NF1, MTY-NF2_
 
 ### Onda 2 (em paralelo, depois da 1)
-- [ ] 4. **Coleta e consultas no servidor**
+- [x] 4. **Coleta e consultas no servidor**
   - `INSIGHTS_PLATFORMS` e registro com as quatro, `dailyWindowDays` no `collect.service`, sweep, CTE com a base, CSV, PDF, melhor horário; testes de integração de 4.6.
   - _Requisitos: MTY-01.1, MTY-01.4, MTY-02.1, MTY-02.2, MTY-03.1–03.4, MTY-04.1, MTY-NF3_
 - [x] 5. **Web**
@@ -185,3 +185,4 @@ Sem tabela nova. Migration `<timestamp>_metricas_tiktok_youtube`:
 | 15/12/2026 | Merge das tarefas 2 e 3: o 401 do YouTube na coleta passa a temporário (`ProviderTemporaryError`), como na publicação e na verificação da spec 01; a reconexão fica com a renovação do token (`invalid_grant`). Tabela de erros da seção 2 ajustada. |
 | 15/12/2026 | Tarefa 1: além de 4.2, o shared exporta `METRIC_NETWORK_DAY_LABEL` ("Dia da rede (horário do Pacífico)") para o rótulo do dia da rede, que hoje fica só no web; o melhor horário já usa a base (`m.views` no SELECT e `reach > 0 OR views > 0`), mudança mínima para compilar. |
 | 15/12/2026 | Tarefa 5 (web): `MetricsPostItem` do shared ganha `done?: boolean` (a linha não dizia se a coleta estava encerrada; a tarefa 4 preenche no servidor, opcional até lá); o rótulo "dia da rede" também aparece abaixo da tabela da série diária (o tooltip do gráfico não é acessível a leitor de tela); textos de estado vazio genéricos ("Conecte uma rede social…", "Nenhuma conta conectada.") e o resumo do relatório mensal cita as quatro redes. A visão da agência não tem filtro de redes na tela (consulta todas). |
+| 15/12/2026 | Tarefa 4 (servidor): `INSIGHTS_PLATFORMS` e registro com as quatro redes (TikTok com `TIKTOK_CLIENT_KEY`/`SECRET`, YouTube com `GOOGLE_CLIENT_ID`/`SECRET`); a coleta diária pede `lastCompleteMetaDays(now, adapter.dailyWindowDays)` (com 0 a janela fica vazia e a chamada traz só os seguidores; sai a constante `ACCOUNT_METRIC_DAYS`); CTE com `base` e totais `Σ engajamento ÷ Σ base` só dos posts com base; a tabela preenche `done` (`coalesce(post_metrics.done, false)`; o campo `done?` do shared criado pela tarefa 5 fica como está); PDF com o `PLATFORM_LABELS` do shared e rodapé "dados de Instagram, Facebook, TikTok e YouTube"; a visão da agência segue sem filtro de redes (usa as quatro pelo padrão do `MetricsService`). MTY-NF3 medido com 120 destinos TikTok/YouTube, sweep e worker reais e falhas temporárias no meio (100% coletados até T+24h); a medição MET-NF2 com 1.000 destinos da spec 04 continua pendente. |
