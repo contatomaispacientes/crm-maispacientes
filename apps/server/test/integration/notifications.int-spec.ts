@@ -240,13 +240,24 @@ describe('[NOT-04] notify', () => {
     expect(rows.map((r) => r.userId)).toEqual([manager]);
   });
 
-  it('[NOT-NF2][NOT-05.4] falha é engolida e logada só com ids; data com e-mail é recusada', async () => {
+  it('[NOT-05.4] e-mail num nome ou trecho vira [e-mail]: a notificação não se perde', async () => {
+    const postId = randomUUID();
+    await notify(
+      event({
+        kind: 'APPROVAL_CHANGES_REQUESTED',
+        data: { postId, actorName: 'ana@clinica.example', excerpt: 'Fale com joao@clinica.example' },
+      }),
+    );
+    const rows = await db.notification.findMany({ where: { userId: { in: [owner, manager] } } });
+    expect(rows).toHaveLength(2);
+    expect(JSON.stringify(rows.map((r) => r.data))).not.toContain('@');
+    expect(rows[0]!.data).toEqual({ postId, actorName: '[e-mail]', excerpt: 'Fale com [e-mail]' });
+  });
+
+  it('[NOT-NF2][NOT-05.4] falha é engolida e logada só com ids; data fora do schema é recusada', async () => {
     const logs = captureLogs();
     // Sub-conta de outra agência: a FK composta recusa a gravação.
     await expect(notify(event({ locationId: ids.locationB1 }))).resolves.toBeUndefined();
-    await expect(
-      notify(event({ data: { postId: randomUUID(), actorName: 'ana@clinica.example' } })),
-    ).resolves.toBeUndefined();
     await expect(
       notify(event({ data: { postId: randomUUID(), actorName: 'Ana', token: 'segredo' } as never })),
     ).resolves.toBeUndefined();

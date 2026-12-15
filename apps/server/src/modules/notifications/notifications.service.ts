@@ -5,6 +5,7 @@ import {
   type NotificationKind,
   notificationGroupOf,
   parseNotificationData,
+  redactEmails,
 } from '@crmsociais/shared';
 import { Injectable, Logger } from '@nestjs/common';
 import { runInTenant } from '../../common/tenant/tenant-context';
@@ -42,6 +43,19 @@ export const NOTIFICATION_EMAIL_KINDS: ReadonlySet<NotificationKind> = new Set<N
 
 /** Chave gravada para uma pessoa: o único (`user_id`, `dedupe_key`) faz o evento repetido não duplicar. */
 export const personalDedupeKey = (dedupeKey: string, userId: string) => `${dedupeKey}:${userId}`;
+
+/**
+ * NOT-05.4: e-mail escrito num nome (pessoa, cliente, conta) ou no trecho vira `[e-mail]`. O schema
+ * recusa `data` com e-mail; sem isto, um nome de link "dr@clinica.com" faria a decisão do cliente
+ * nunca chegar ao sino nem ao resumo.
+ */
+const redactData = (data: NotificationData): NotificationData =>
+  Object.fromEntries(
+    Object.entries(data).map(([key, value]) => [
+      key,
+      typeof value === 'string' ? redactEmails(value) : value,
+    ]),
+  ) as NotificationData;
 
 const errorName = (error: unknown) => (error instanceof Error ? error.name : 'unknown');
 
@@ -97,7 +111,7 @@ export class NotificationsService {
   }
 
   private async write(e: NotifyEvent): Promise<void> {
-    const data = parseNotificationData(e.kind, e.data) as Prisma.InputJsonObject;
+    const data = parseNotificationData(e.kind, redactData(e.data)) as Prisma.InputJsonObject;
     const wanted = [...new Set(e.recipients)].filter((id) => id !== e.excludeUserId);
     if (wanted.length === 0) return;
     // `users` é classe Sistema: só pessoas ativas desta agência recebem, venha de onde vier a lista.

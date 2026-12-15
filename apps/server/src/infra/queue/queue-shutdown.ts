@@ -3,15 +3,15 @@ import { DiscoveryModule, DiscoveryService } from '@nestjs/core';
 import { Queue } from 'bullmq';
 
 /**
- * Quanto o fechamento gracioso das filas pode esperar, contado da primeira fila a fechar, antes de
- * forçar a desconexão. O prazo é um só para todas: o Nest fecha os módulos em sequência, e um prazo
- * por fila somaria vários com o Redis fora.
+ * Quanto o fechamento gracioso das filas pode esperar antes de forçar a desconexão. O prazo é um só
+ * para todas: as filas fecham em paralelo, então o tempo total não cresce com o número de filas.
  */
 export const QUEUE_CLOSE_TIMEOUT_MS = 5_000;
 /** Depois de forçar, quanto ainda se espera a desconexão e o fechamento original terminarem. */
 export const QUEUE_FORCE_WAIT_MS = 1_000;
 
-type Closable = Queue & { onApplicationShutdown?: (signal?: string) => Promise<unknown> };
+type ShutdownHook = (signal?: string) => Promise<unknown>;
+type Closable = Queue & { onApplicationShutdown?: ShutdownHook };
 
 const settle = <T>(promise: Promise<T>, ms: number) =>
   Promise.race([
@@ -27,12 +27,18 @@ const settle = <T>(promise: Promise<T>, ms: number) =>
  * manda entra na fila offline do ioredis atrás de algum comando pendente e espera para sempre por
  * uma reconexão: o processo não termina. Passado o prazo, desconecta à força (os comandos
  * pendentes são rejeitados, e quem enfileirou já trata a falha).
+ *
+ * O Nest chama o `onApplicationShutdown` de cada módulo em sequência; cada fila registrada num
+ * módulo é uma instância (e uma conexão) própria. Fechar uma por vez somaria a espera da força
+ * (`QUEUE_FORCE_WAIT_MS`) por fila: com uma dúzia de filas, mais de 15 s. Por isso a primeira
+ * chamada fecha todas em paralelo, e as seguintes só esperam esse mesmo fechamento: o total fica
+ * em `QUEUE_CLOSE_TIMEOUT_MS + 2 * QUEUE_FORCE_WAIT_MS`, qualquer que seja o número de filas.
  */
 @Injectable()
 export class QueueShutdownGuard implements OnApplicationBootstrap {
   private readonly logger = new Logger('QueueShutdown');
-  /** Fim do prazo comum, fixado quando a primeira fila começa a fechar. */
-  private deadline: number | null = null;
+  private readonly originals = new Map<Closable, ShutdownHook>();
+  private closing: Promise<void> | null = null;
 
   constructor(private readonly discovery: DiscoveryService) {}
 
@@ -40,17 +46,26 @@ export class QueueShutdownGuard implements OnApplicationBootstrap {
     for (const wrapper of this.discovery.getProviders()) {
       const queue = wrapper.instance as Closable | undefined;
       if (!(queue instanceof Queue) || typeof queue.onApplicationShutdown !== 'function') continue;
-      const original = queue.onApplicationShutdown.bind(queue);
-      queue.onApplicationShutdown = async (signal?: string) => {
-        this.deadline ??= Date.now() + QUEUE_CLOSE_TIMEOUT_MS;
-        const closing = original(signal);
-        const left = Math.max(0, this.deadline - Date.now());
-        if ((await settle(closing, left)) === 'done') return closing;
-        this.logger.warn({ msg: 'queue_close_timeout', queue: queue.name });
-        await settle(queue.disconnect(), QUEUE_FORCE_WAIT_MS);
-        await settle(closing, QUEUE_FORCE_WAIT_MS);
-      };
+      if (this.originals.has(queue)) continue;
+      this.originals.set(queue, queue.onApplicationShutdown.bind(queue));
+      queue.onApplicationShutdown = (signal?: string) => this.closeAll(signal);
     }
+  }
+
+  /** Fecha todas as filas uma vez só, em paralelo, sob o mesmo prazo. */
+  closeAll(signal?: string): Promise<void> {
+    this.closing ??= Promise.all(
+      [...this.originals].map(([queue, original]) => this.closeOne(queue, original, signal)),
+    ).then(() => undefined);
+    return this.closing;
+  }
+
+  private async closeOne(queue: Closable, original: ShutdownHook, signal?: string): Promise<void> {
+    const closing = original(signal);
+    if ((await settle(closing, QUEUE_CLOSE_TIMEOUT_MS)) === 'done') return;
+    this.logger.warn({ msg: 'queue_close_timeout', queue: queue.name });
+    await settle(queue.disconnect(), QUEUE_FORCE_WAIT_MS);
+    await settle(closing, QUEUE_FORCE_WAIT_MS);
   }
 }
 
