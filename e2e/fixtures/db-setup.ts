@@ -4,12 +4,15 @@
  *   tsx ../../e2e/fixtures/db-setup.ts <arquivo-de-saída.json>
  *   tsx ../../e2e/fixtures/db-setup.ts --clean   (global-teardown: apaga os posts do E2E)
  *
- * Agência própria ("Agência E2E"), isolada da agência do seed: três sub-contas, três MANAGER
- * (um por arquivo de teste, para não esbarrar no limite de login nem na rotação do refresh), um
+ * Agência própria ("Agência E2E"), isolada da agência do seed: quatro sub-contas, quatro MANAGER e um
+ * EDITOR (um login por arquivo de teste, para não esbarrar no limite de login nem na rotação do
+ * refresh), um
  * OWNER com 2 etapas (segredo TOTP fixo do E2E, cifrado com a `TOKEN_ENCRYPTION_KEY` de dev), contas
  * falsas ACTIVE (as quatro redes na principal, só o Facebook nas outras; sem grant nem token: o
  * publisher é o falso, com `NODE_ENV=test`).
- * A cada execução apaga os posts e as importações das sub-contas E2E e recria os posts de base.
+ * A cada execução apaga os posts, as importações, os links de aprovação e o envio mensal das
+ * sub-contas E2E, volta o modo de aprovação a `NONE` (os outros E2E assumem sem aprovação) e recria
+ * os posts de base.
  * Nunca escreve senha nem e-mail na saída.
  */
 import { randomUUID } from 'node:crypto';
@@ -30,18 +33,21 @@ const ACCOUNTS: { platform: SocialPlatform; type: string; authProvider: string; 
   { platform: 'YOUTUBE', type: 'YOUTUBE_CHANNEL', authProvider: 'GOOGLE', name: 'YouTube E2E' },
 ];
 
-const LOCATIONS = [E2E.locationId, E2E.volumeLocationId, E2E.loopLocationId] as const;
+const LOCATIONS = [E2E.locationId, E2E.volumeLocationId, E2E.loopLocationId, E2E.approvalLocationId] as const;
 
 /**
- * Apaga os posts da sub-conta (o post-modelo leva a série junto), depois as importações, que os
- * posts referenciam com `ON DELETE RESTRICT`, e o envio mensal do relatório (um scheduler de dev
- * não manda e-mail do E2E; o teste da spec 07 começa do envio desligado).
+ * Apaga os posts da sub-conta (o post-modelo leva a série junto; o histórico de aprovação vai em
+ * cascata), depois as importações e os links de aprovação, que os posts e o histórico referenciam
+ * com `ON DELETE RESTRICT`, e o envio mensal do relatório (um scheduler de dev não manda e-mail do
+ * E2E; o teste da spec 07 começa do envio desligado). Volta o modo de aprovação a `NONE`.
  */
 async function clearPosts(prisma: AppPrismaService, locationId: string) {
   await prisma.tenantTransaction(async (tx) => {
     await tx.post.deleteMany({ where: { locationId } });
     await tx.postImport.deleteMany({ where: { locationId } });
+    await tx.approvalLink.deleteMany({ where: { locationId } });
     await tx.reportSettings.deleteMany({ where: { locationId } });
+    await tx.location.update({ where: { id: locationId }, data: { approvalMode: 'NONE' } });
   });
 }
 
@@ -95,6 +101,7 @@ async function main() {
           [E2E.locationId, 'E2E Calendário'],
           [E2E.volumeLocationId, 'E2E Volume'],
           [E2E.loopLocationId, 'E2E Loop'],
+          [E2E.approvalLocationId, 'E2E Aprovação'],
         ] as const) {
           await tx.location.upsert({
             where: { id },
@@ -103,10 +110,12 @@ async function main() {
           });
         }
         const users: Record<string, string> = {};
-        for (const [key, email, locationId] of [
-          ['manager', E2E.managerEmail, E2E.locationId],
-          ['perf', E2E.perfEmail, E2E.volumeLocationId],
-          ['loop', E2E.loopEmail, E2E.loopLocationId],
+        for (const [key, email, locationId, role] of [
+          ['manager', E2E.managerEmail, E2E.locationId, 'MANAGER'],
+          ['perf', E2E.perfEmail, E2E.volumeLocationId, 'MANAGER'],
+          ['loop', E2E.loopEmail, E2E.loopLocationId, 'MANAGER'],
+          ['editor', E2E.editorEmail, E2E.approvalLocationId, 'EDITOR'],
+          ['approver', E2E.approverEmail, E2E.approvalLocationId, 'MANAGER'],
         ] as const) {
           const found = await tx.user.findUnique({ where: { email } });
           if (found && found.agencyId !== E2E.agencyId)
@@ -124,8 +133,8 @@ async function main() {
               });
           await tx.locationUser.upsert({
             where: { locationId_userId: { locationId, userId: user.id } },
-            create: { locationId, userId: user.id, agencyId: E2E.agencyId, role: 'MANAGER' },
-            update: { role: 'MANAGER' },
+            create: { locationId, userId: user.id, agencyId: E2E.agencyId, role },
+            update: { role },
           });
           users[key] = user.id;
         }
@@ -223,6 +232,7 @@ async function main() {
               runAt: post.runAt,
             })),
           });
+          return ids;
         }),
       );
 
@@ -244,7 +254,31 @@ async function main() {
       })),
     );
 
-    writeFileSync(out, JSON.stringify({ monthA, monthB, accounts: accountIds[E2E.locationId] }, null, 2));
+    // Aprovação (APR-03.5): 2 posts agendados no mês A, sem aprovação, que o link leva ao cliente.
+    const approvalCaptions = ['E2E cliente aprova', 'E2E cliente pede ajuste'] as const;
+    const [approveId, changesId] = await seedPosts(
+      E2E.approvalLocationId,
+      data.users['approver']!,
+      accountIds[E2E.approvalLocationId]!['FACEBOOK']!,
+      approvalCaptions.map((caption, i) => ({ caption, runAt: at(monthA, 3 + i, 10) })),
+    );
+
+    writeFileSync(
+      out,
+      JSON.stringify(
+        {
+          monthA,
+          monthB,
+          accounts: accountIds[E2E.locationId],
+          approvalPosts: {
+            approve: { id: approveId, caption: approvalCaptions[0] },
+            changes: { id: changesId, caption: approvalCaptions[1] },
+          },
+        },
+        null,
+        2,
+      ),
+    );
     process.stdout.write('Dados do E2E prontos.\n');
   } finally {
     await prisma.onModuleDestroy();

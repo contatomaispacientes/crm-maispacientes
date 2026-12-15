@@ -5,9 +5,14 @@ export const E2E = {
   volumeLocationId: 'e2e00000-0000-4000-8000-000000000011',
   /** Sub-conta do E2E do loop inteligente (spec 06): séries e importações não tocam o calendário. */
   loopLocationId: 'e2e00000-0000-4000-8000-000000000012',
+  /** Sub-conta do E2E da aprovação (spec 08): o modo muda no teste e volta a `NONE` no db-setup. */
+  approvalLocationId: 'e2e00000-0000-4000-8000-000000000013',
   managerEmail: 'e2e-manager@e2e.local',
   perfEmail: 'e2e-perf@e2e.local',
   loopEmail: 'e2e-loop@e2e.local',
+  /** EDITOR e MANAGER da sub-conta da aprovação (spec 08). */
+  editorEmail: 'e2e-editor@e2e.local',
+  approverEmail: 'e2e-approver@e2e.local',
   /** OWNER da Agência E2E (spec 07: visão da agência e relatórios), com 2 etapas ligadas. */
   ownerEmail: 'e2e-owner@e2e.local',
   /** Segredo TOTP (base32) do OWNER, só do banco de dev: o teste calcula o código. */
