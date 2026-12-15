@@ -447,11 +447,12 @@ export class PublishService {
    * aprovação o libera (APR-05.2).
    */
   private async holdForApproval(tx: TenantTx, job: PublishJob): Promise<boolean> {
-    const [gate] = await tx.$queryRaw<{ mode: string; status: string }[]>`
+    // Falha fechada: sem a sub-conta visível (modo nulo), o destino também fica retido.
+    const [gate] = await tx.$queryRaw<{ mode: string | null; status: string }[]>`
       SELECT l.approval_mode::text AS mode, p.approval_status::text AS status
         FROM post_targets t
         JOIN posts p ON p.id = t.post_id
-        JOIN locations l ON l.id = p.location_id
+        LEFT JOIN locations l ON l.id = p.location_id
        WHERE t.id = ${job.targetId}::uuid AND t.status = 'QUEUED' AND t.attempt = ${job.attempt}`;
     if (!gate || gate.mode === 'NONE' || gate.status === 'APPROVED') return false;
     const held = await tx.$queryRaw<HeldRow[]>`

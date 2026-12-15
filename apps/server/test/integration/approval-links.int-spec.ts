@@ -185,6 +185,25 @@ describe('[APR-03] link de aprovação: rotas internas', () => {
     expect(list.body.items).toHaveLength(1);
   });
 
+  it('[APR-03.1] includePosts não manda ao cliente post já publicado, em envio ou cancelado', async () => {
+    const pending = await newPost('2027-05-09T12:00:00Z');
+    const gone: string[] = [];
+    for (const status of ['PUBLISHED', 'PUBLISHING', 'PARTIALLY_FAILED', 'CANCELED'] as const) {
+      const id = await newPost('2027-05-10T12:00:00Z');
+      await db.post.update({ where: { id }, data: { status } });
+      gone.push(id);
+    }
+    const { body } = await createLink({ includePosts: true });
+
+    expect((await db.post.findUniqueOrThrow({ where: { id: pending } })).approvalStatus).toBe(
+      'PENDING_CLIENT',
+    );
+    const untouched = await db.post.findMany({ where: { id: { in: gone } } });
+    expect(untouched.map((p) => p.approvalStatus)).toEqual(['NONE', 'NONE', 'NONE', 'NONE']);
+    expect(await db.postApprovalEvent.count({ where: { postId: { in: gone } } })).toBe(0);
+    expect(body.link.counts).toEqual({ approved: 0, pending: 1, changesRequested: 0 });
+  });
+
   it('[APR-03.1] sem includePosts, nada muda de status', async () => {
     const post = await newPost('2027-05-10T12:00:00Z');
     await createLink();

@@ -260,6 +260,8 @@ export class PostsService {
     const { scheduled, seriesId } = await this.prisma.tenantTransaction(async (tx) => {
       const { post, targets } = await this.lockPost(tx, locationId, postId);
       if (input.repeat && post.seriesId) throw postAlreadyInSeries();
+      // APR-02.3 × APR-04.2: agendar um rascunho aprova; reagendar (arrastar, mover) não muda nada.
+      const fromDraft = targets.every((t) => t.status === 'DRAFT' || t.status === 'CANCELED');
       const scheduled = await this.scheduleLocked(tx, locationId, post, targets, input, now);
       let seriesId: string | null = null;
       const { userId } = tenantContext.get();
@@ -267,7 +269,7 @@ export class PostsService {
         if (!userId) throw new Error('série sem usuário no contexto');
         seriesId = await this.startSeries(tx, locationId, post.id, scheduled.at, input.repeat, userId);
       }
-      if (userId && canPublish()) await this.autoApprove(tx, locationId, post.id, userId);
+      if (userId && canPublish() && fromDraft) await this.autoApprove(tx, locationId, post.id, userId);
       return { scheduled, seriesId };
     });
     await this.dispatch.discard(scheduled.discards);

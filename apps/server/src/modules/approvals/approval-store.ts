@@ -4,6 +4,7 @@ import {
   type ApprovalMode,
   type ApprovalStatus,
   type AuditAction,
+  approvalFirstStage,
   approvalTransition,
 } from '@crmsociais/shared';
 import type { TenantTx } from '../../prisma/app-prisma.service';
@@ -109,13 +110,42 @@ export async function applyApprovalStep(
         ...(step.action === 'AUTO_APPROVE' && { auto: true }),
         ...(by.kind === 'CLIENT' && { linkId: by.linkId }),
       },
-      // O reinício pela edição (`SYSTEM`) fica na auditoria com quem editou, quando há requisição.
-      system: by.kind === 'CLIENT',
+      // O reinício pela edição (`SYSTEM`) fica na auditoria com quem editou, quando há requisição;
+      // as outras ações do sistema (ocorrência de série) ficam sem usuário.
+      system: by.kind === 'CLIENT' || (by.kind === 'SYSTEM' && step.action !== 'RESET'),
     },
     tx,
   );
   const released = to === 'APPROVED' ? await releaseApprovalHolds(tx, audit, locationId, [postId]) : [];
   return { ok: true, to, released };
+}
+
+/**
+ * APR-05.1: ocorrência de série recém-criada (spec 06) numa sub-conta que exige aprovação nasce na
+ * primeira etapa do modo, com o evento do sistema no histórico (`SUBMIT` ou `SEND_TO_CLIENT`, sem
+ * usuário): assim ela aparece em "Aguardando aprovação" e no link do cliente, em vez de ficar
+ * retida no envio sem ninguém saber. No modo `NONE`, continua `NONE`.
+ */
+export async function startOccurrenceApproval(
+  tx: TenantTx,
+  audit: AuditService,
+  locationId: string,
+  postId: string,
+): Promise<void> {
+  const mode = await approvalModeOf(tx, locationId);
+  const first = approvalFirstStage(mode);
+  if (!first) return;
+  const result = await applyApprovalStep(tx, audit, {
+    locationId,
+    postId,
+    postVersion: 1,
+    mode,
+    from: 'NONE',
+    action: first === 'PENDING_CLIENT' ? 'SEND_TO_CLIENT' : 'SUBMIT',
+    actor: 'MANAGER',
+    by: { kind: 'SYSTEM' },
+  });
+  if (!result.ok || result.to !== first) throw new Error(`ocorrência sem etapa de aprovação: ${mode}`);
 }
 
 /**

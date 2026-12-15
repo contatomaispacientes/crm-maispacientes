@@ -276,6 +276,8 @@ export class ApprovalLinksService {
         SELECT p.id, p.version FROM posts p
         WHERE p.location_id = ${locationId}::uuid AND p.deleted_at IS NULL AND NOT p.is_series_template
           AND p.approval_status IN ('NONE', 'CHANGES_REQUESTED')
+          -- Só o que ainda vai sair: post publicado, em envio ou cancelado não pede aprovação.
+          AND p.status IN ('DRAFT', 'SCHEDULED', 'ON_HOLD', 'FAILED')
           AND coalesce(p.scheduled_at, p.planned_at) >= ${start}::timestamptz
           AND coalesce(p.scheduled_at, p.planned_at) < ${end}::timestamptz
         ORDER BY coalesce(p.scheduled_at, p.planned_at), p.id`,

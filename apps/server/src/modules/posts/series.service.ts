@@ -11,6 +11,7 @@ import { DomainException } from '../../common/filters/domain-exception.filter';
 import { tenantContext } from '../../common/tenant/tenant-context';
 import { Prisma } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
+import { startOccurrenceApproval } from '../approvals/approval-store';
 import { AuditService } from '../audit/audit.service';
 import { DispatchService, type PreparedToDiscard } from './dispatch.service';
 import { postNotFound, seriesNotFound } from './posts.errors';
@@ -327,6 +328,9 @@ export class SeriesService implements SeriesMaterializer {
         },
         tx,
       );
+      // Spec 08: com aprovação exigida, a ocorrência nasce na primeira etapa (não fica retida em
+      // silêncio no envio).
+      await startOccurrenceApproval(tx, this.audit, locationId, id);
       return id;
     };
     try {
