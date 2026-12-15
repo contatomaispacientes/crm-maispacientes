@@ -316,11 +316,13 @@ describe('[NOT-02] aprovação interna', () => {
     expect(scheduled.status, JSON.stringify(scheduled.body)).toBe(200);
     expect(scheduled.body.approvalStatus).toBe('APPROVED');
 
+    // Rascunho aprovado editado pelo EDITOR: o reinício é do sistema.
+    const approved = await seedPost('APPROVED');
     const edit = await api()
-      .patch(`${base()}/posts/${postId}`)
+      .patch(`${base()}/posts/${approved.postId}`)
       .set('Authorization', bearer(editor))
       .send({
-        version: (await db.post.findUniqueOrThrow({ where: { id: postId } })).version,
+        version: (await db.post.findUniqueOrThrow({ where: { id: approved.postId } })).version,
         caption: 'Nova',
       });
     expect(edit.status, JSON.stringify(edit.body)).toBe(200);
@@ -363,16 +365,13 @@ describe('[NOT-02] aprovação interna', () => {
 
 describe('[NOT-02.3] decisões do cliente pelo link', () => {
   async function createLink() {
-    const res = await api()
-      .post(`${base()}/approval-links`)
-      .set('Authorization', bearer(manager))
-      .send({
-        fromDate: '2027-05-01',
-        toDate: '2027-05-31',
-        clientName: 'Dra. Ana',
-        expiresInDays: 7,
-        includePosts: false,
-      });
+    const res = await api().post(`${base()}/approval-links`).set('Authorization', bearer(manager)).send({
+      fromDate: '2027-05-01',
+      toDate: '2027-05-31',
+      clientName: 'Dra. Ana',
+      expiresInDays: 7,
+      includePosts: false,
+    });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     return { token: (res.body.url as string).split('#')[1]!, linkId: res.body.link.id as string };
   }
@@ -414,7 +413,7 @@ describe('[NOT-02.3] decisões do cliente pelo link', () => {
     let jobs = await digestJobs();
     const windows = new Set((await notifications()).map((n) => digestWindowStart(n.createdAt)));
     expect(jobs).toHaveLength(2 * windows.size);
-    expect(new Set(jobs.map((j) => (j.data as ClientDecisionsDigestJob).userId))).toEqual(
+    expect(new Set(jobs.map((j) => (j.data as unknown as ClientDecisionsDigestJob).userId))).toEqual(
       new Set([editor, manager]),
     );
     for (const job of jobs) {
@@ -609,20 +608,18 @@ describe('[NOT-03.2] relatório automático que falhou', () => {
     vi.spyOn(worker.get(MailAdapter), 'send').mockRejectedValue(new Error('smtp fora'));
   const deliver = (kind: 'AUTO' | 'MANUAL', last: boolean, deliveryId?: string) =>
     inTenant(() =>
-      worker
-        .get(ReportDeliveryService)
-        .deliver(
-          kind === 'AUTO'
-            ? { agencyId: ids.agencyA, locationId: ids.locationA1, month: '2026-11', kind }
-            : {
-                agencyId: ids.agencyA,
-                locationId: ids.locationA1,
-                month: '2026-11',
-                kind,
-                deliveryId: deliveryId!,
-              },
-          { number: last ? 3 : 1, last },
-        ),
+      worker.get(ReportDeliveryService).deliver(
+        kind === 'AUTO'
+          ? { agencyId: ids.agencyA, locationId: ids.locationA1, month: '2026-11', kind }
+          : {
+              agencyId: ids.agencyA,
+              locationId: ids.locationA1,
+              month: '2026-11',
+              kind,
+              deliveryId: deliveryId!,
+            },
+        { number: last ? 3 : 1, last },
+      ),
     ).catch(() => undefined);
 
   beforeEach(async () => {
@@ -662,6 +659,7 @@ describe('[NOT-03.2] relatório automático que falhou', () => {
         kind: 'MANUAL',
         status: 'PENDING',
         requestedBy: manager,
+        recipientsCount: 0,
       },
     });
     await deliver('MANUAL', true, manual.id);

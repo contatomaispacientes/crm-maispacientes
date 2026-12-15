@@ -177,7 +177,7 @@ Sem linha = tudo ligado. Roles: `crm_app` com DML nas duas; `crm_system` sem ace
 - [ ] 3. **Núcleo na api e no worker**
   - `NotificationsService.notify`, `RecipientsService` novos, rotas de `/me`, preferências, job `notification-email` e e-mail, limpeza (scheduler + worker), testes (inclusive NOT-NF1) e suítes de isolamento/injeção.
   - _Requisitos: NOT-01.1–01.7, NOT-04.1–04.4, NOT-05.1–05.4, NOT-NF1, NOT-NF2_
-- [ ] 4. **Ganchos dos eventos e digest**
+- [x] 4. **Ganchos dos eventos e digest**
   - Ganchos de 3.4 (aprovação, retenção, falha, avisos de conta, convite, relatório), digest do cliente, e-mails existentes respeitando preferências; testes por evento. Contra o contrato de `notify` (até a tarefa 3 chegar ao main, um stub com a mesma assinatura em `modules/notifications/notifications.service.ts`, trocado no merge).
   - _Requisitos: NOT-02.1–02.5, NOT-03.1, NOT-03.2, NOT-04.2, NOT-04.3_
 - [ ] 5. **Web**
