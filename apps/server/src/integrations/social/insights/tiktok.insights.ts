@@ -13,15 +13,23 @@ import {
   InsightsPermissionError,
   InsightsTargetGoneError,
   type MetricValues,
+  type PostMetricsResult,
+  type PostMetricsTarget,
   type PublishCredentials,
   type SocialInsights,
 } from './social-insights';
 
 const VIDEO_QUERY_URL = 'https://open.tiktokapis.com/v2/video/query/';
 const USER_INFO_URL = 'https://open.tiktokapis.com/v2/user/info/';
+const STATUS_URL = 'https://open.tiktokapis.com/v2/post/publish/status/fetch/';
 export const TT_VIDEO_FIELDS = 'id,view_count,like_count,comment_count,share_count';
+/** Na primeira coleta de um `publish_id`, o link do vídeo também (o username não fica guardado). */
+const TT_RESOLVE_FIELDS = `${TT_VIDEO_FIELDS},share_url`;
 
-/** Id de vídeo do TikTok: só dígitos. O `publish_id` de um vídeo privado (AGE-07.5) não é. */
+/**
+ * Id de vídeo do TikTok: só dígitos. Quando o `PUBLISH_COMPLETE` vem sem id público (vídeo privado,
+ * ou ainda em moderação), o motor guarda o `publish_id` (AGE-07.5), que não é.
+ */
 const VIDEO_ID = /^\d+$/;
 
 const envelope = z.object({ error: z.object({ code: z.string() }).optional() });
@@ -36,9 +44,18 @@ const videoQuerySchema = z.object({
           like_count: z.number().optional(),
           comment_count: z.number().optional(),
           share_count: z.number().optional(),
+          share_url: z.string().optional(),
         }),
       )
       .default([]),
+  }),
+});
+
+const statusSchema = z.object({
+  data: z.object({
+    status: z.string(),
+    /** Grafia da API. Vazio enquanto o vídeo não é público. */
+    publicaly_available_post_id: z.array(z.union([z.string(), z.number()])).optional(),
   }),
 });
 
@@ -76,20 +93,71 @@ const check = (response: SocialResponse) => {
   if (!response.ok || (code && code !== 'ok')) throw apiError(response.status, code);
 };
 
+/** Só um link `https` do próprio TikTok, sem os parâmetros de rastreio do `share_url`. */
+const permalinkOf = (shareUrl: string | undefined): string | null => {
+  if (!shareUrl) return null;
+  try {
+    const url = new URL(shareUrl);
+    const host = url.hostname;
+    if (url.protocol !== 'https:' || (host !== 'tiktok.com' && !host.endsWith('.tiktok.com'))) return null;
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return null;
+  }
+};
+
 export class TikTokInsights implements SocialInsights {
   readonly platform = 'TIKTOK' as const;
   readonly dailyWindowDays = 0;
 
   async postMetrics(
     credentials: PublishCredentials,
-    videoId: string,
+    externalId: string,
     _format: PostFormat,
-  ): Promise<MetricValues> {
-    // Vídeo privado: não há id de vídeo para consultar (MTY-01.4).
-    if (!VIDEO_ID.test(videoId)) throw new InsightsTargetGoneError();
+    target?: PostMetricsTarget,
+  ): Promise<PostMetricsResult> {
+    if (VIDEO_ID.test(externalId)) return this.video(credentials, externalId, TT_VIDEO_FIELDS);
+    // Vídeo privado: não há id de vídeo nem métricas; não chama a rede (MTY-01.4).
+    if (target?.privateVideo) throw new InsightsTargetGoneError();
+    // `publish_id` de vídeo não privado: o id público chega depois da moderação.
+    const videoId = await this.publicVideoId(credentials, externalId);
+    const { share_url: shareUrl, ...values } = await this.video(credentials, videoId, TT_RESOLVE_FIELDS);
+    return { ...values, resolved: { externalId: videoId, permalink: permalinkOf(shareUrl) } };
+  }
 
+  /** Id público do vídeo pelo status do `publish_id`, como a verificação do publisher. */
+  private async publicVideoId(credentials: PublishCredentials, publishId: string): Promise<string> {
+    const response = await socialRequest({
+      provider: 'TIKTOK',
+      operation: 'tt_publish_status',
+      url: STATUS_URL,
+      method: 'POST',
+      headers: { Authorization: `Bearer ${credentials.accessToken}` },
+      json: { publish_id: publishId },
+      keepLargeIntegers: true,
+      isRateLimit,
+    });
+    check(response);
+    const status = parse(statusSchema, response.body).data;
+    // A publicação falhou depois de concluída (removido na moderação): não há o que coletar.
+    if (status.status === 'FAILED') throw new InsightsTargetGoneError();
+    const postId = status.publicaly_available_post_id?.[0];
+    // Ainda sem id público (moderação): nova tentativa pela escada normal (MET-01.4).
+    if (status.status !== 'PUBLISH_COMPLETE' || postId === undefined) {
+      throw new ProviderTemporaryError('BAD_RESPONSE');
+    }
+    const id = String(postId);
+    if (!VIDEO_ID.test(id)) throw new ProviderTemporaryError('BAD_RESPONSE');
+    return id;
+  }
+
+  private async video(
+    credentials: PublishCredentials,
+    videoId: string,
+    fields: string,
+  ): Promise<MetricValues & { share_url?: string }> {
     const url = new URL(VIDEO_QUERY_URL);
-    url.search = new URLSearchParams({ fields: TT_VIDEO_FIELDS }).toString();
+    url.search = new URLSearchParams({ fields }).toString();
     const response = await socialRequest({
       provider: 'TIKTOK',
       operation: 'tt_video_query',
@@ -113,6 +181,7 @@ export class TikTokInsights implements SocialInsights {
       shares: count(video.share_count),
       // A API pública não expõe `collect_count` (⚠ seção 2).
       saves: null,
+      ...(fields === TT_RESOLVE_FIELDS ? { share_url: video.share_url } : {}),
     };
   }
 

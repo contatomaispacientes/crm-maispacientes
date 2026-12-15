@@ -2,7 +2,7 @@
  * Coleta de métricas de TikTok e YouTube (spec 10, tarefa 4), com Postgres, RLS e Redis reais, o
  * worker e o scheduler (sweep) e o adapter de métricas falso: marcos do post com as métricas que a
  * rede não oferece nulas, erros da spec 04 nas duas redes, TikTok privado, coleta diária pela janela
- * do adapter (TikTok 0 = só seguidores; YouTube 3 dias) e a meta MET-NF2 estendida (MTY-NF3).
+ * do adapter (TikTok 0 = só seguidores; YouTube 5 dias) e a meta MET-NF2 estendida (MTY-NF3).
  */
 import { randomUUID } from 'node:crypto';
 import { localDate, type MetricStage } from '@crmsociais/shared';
@@ -10,7 +10,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import type { INestApplicationContext } from '@nestjs/common';
 import type { Job, Queue } from 'bullmq';
 import Redis from 'ioredis';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { createScheduler, createWorker } from '../../src/app/bootstrap';
 import { SecretCipher } from '../../src/common/security/secret-cipher';
 import type { PrismaClient } from '../../src/generated/prisma/client';
@@ -26,6 +26,8 @@ import { TikTokInsights } from '../../src/integrations/social/insights/tiktok.in
 import { METRICS_QUEUE, type MetricsJob } from '../../src/modules/metrics/metrics-queue';
 import { MetricsProcessor } from '../../src/modules/metrics/metrics.processor';
 import { MetricsSweepService } from '../../src/modules/scheduling/metrics-sweep';
+import { GrantTokensService } from '../../src/modules/connections/grant-tokens.service';
+import type { SocialInsights } from '../../src/integrations/social/insights/social-insights';
 import { LOCK_KEY } from '../../src/modules/scheduling/scheduler-keys';
 import { seedTenants, superClient, type TenantFixture } from '../db';
 import { TEST_TOKEN_ENCRYPTION_KEY, testEnv } from '../test-api';
@@ -137,6 +139,7 @@ async function seedPublished(
   platform: Platform,
   age = 2 * HOUR,
   externalId = `${Date.now()}${Math.random()}`,
+  options: Record<string, string> = {},
 ) {
   const post = await db.post.create({
     data: { locationId: ids.locationA1, caption: 'Legenda', createdBy: userId },
@@ -153,6 +156,7 @@ async function seedPublished(
       runAt: ago(age + MINUTE),
       publishedAt: ago(age),
       externalId: externalId.replace('.', ''),
+      options,
     },
   });
 }
@@ -207,7 +211,9 @@ describe('[MTY-01] coleta do post do TikTok e do YouTube', () => {
       saves: null,
     });
     expect(await collectPost(row.id, 'T1H')).toBe('COLLECTED');
-    expect(tt.postCalls).toEqual([{ accountId: ttAccount, externalPostId: row.externalId, format: 'VIDEO' }]);
+    expect(tt.postCalls).toEqual([
+      { accountId: ttAccount, externalPostId: row.externalId, format: 'VIDEO', privateVideo: false },
+    ]);
     expect(await metric(row.id)).toMatchObject({
       stage: 'T1H',
       views: 5000,
@@ -259,25 +265,89 @@ describe('[MTY-01] coleta do post do TikTok e do YouTube', () => {
     expect(await account(ttAccount)).toMatchObject({ status: 'NEEDS_REAUTH', statusReason: 'TOKEN_REVOKED' });
   });
 
-  it('[MTY-01.4] TikTok privado: o adapter não chama a rede; o destino encerra sem marco e sai do sweep', async () => {
-    // O adapter real reconhece o `publish_id` pelo formato e não faz chamada (a rede está bloqueada).
+  it('[MTY-01.4] TikTok privado (SELF_ONLY): o adapter não chama a rede; o destino encerra sem marco e sai do sweep', async () => {
+    // O adapter real não faz chamada para o vídeo privado (a rede está bloqueada nos testes).
     await expect(
       new TikTokInsights().postMetrics(
         { accountId: ttAccount, externalId: 'open-id', accessToken: 'x' },
         'v_pub_file~v2-1.7340',
         'VIDEO',
+        { privateVideo: true },
       ),
     ).rejects.toBeInstanceOf(InsightsTargetGoneError);
 
-    const row = await seedPublished('TIKTOK', 2 * HOUR, 'v_pub_file~v2-1.7340');
+    const row = await seedPublished('TIKTOK', 2 * HOUR, 'v_pub_file~v2-1.7340', { privacy: 'SELF_ONLY' });
     tt.willPost({ type: 'gone' });
     expect(await collectPost(row.id, 'T1H')).toBe('GONE');
+    // A coleta diz ao adapter que o destino é privado, pelas opções do destino.
+    expect(tt.postCalls[0]).toMatchObject({ externalPostId: row.externalId, privateVideo: true });
     expect(await metric(row.id)).toMatchObject({ done: true, stage: null, nextAttemptAt: null });
     expect(await snapshots(row.id)).toEqual([]);
 
     await sweepNow();
     await drained();
     expect(tt.postCalls).toHaveLength(1);
+  });
+
+  it('[MTY-01.4] TikTok público com publish_id (moderação): o id do vídeo resolvido vai para o destino', async () => {
+    const row = await seedPublished('TIKTOK', 2 * HOUR, 'v_pub_file~v2-1.7341', {
+      privacy: 'PUBLIC_TO_EVERYONE',
+    });
+    // Ainda em moderação: temporário, pela escada normal.
+    tt.willPost({ type: 'temporary' });
+    expect(await collectPost(row.id, 'T1H')).toBe('RETRY');
+    expect(tt.postCalls[0]).toMatchObject({ privateVideo: false });
+
+    await db.postMetric.update({ where: { targetId: row.id }, data: { nextAttemptAt: ago(MINUTE) } });
+    const permalink = 'https://www.tiktok.com/@clinica/video/7450000000000000001';
+    tt.willPost({ type: 'resolved', externalId: '7450000000000000001', permalink });
+    expect(await collectPost(row.id, 'T1H')).toBe('COLLECTED');
+    expect(await db.postTarget.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+      externalId: '7450000000000000001',
+      permalink,
+    });
+    expect(await metric(row.id)).toMatchObject({ stage: 'T1H', views: 100, done: false });
+
+    // O próximo marco já consulta o id do vídeo.
+    await db.postTarget.update({ where: { id: row.id }, data: { publishedAt: ago(25 * HOUR) } });
+    expect(await collectPost(row.id, 'T24H')).toBe('COLLECTED');
+    expect(tt.postCalls.at(-1)).toMatchObject({ externalPostId: '7450000000000000001' });
+  });
+
+  it('[MTY-01.1] rede sem app configurado: espera de 24 h, TEMPORARY, sem pedir token', async () => {
+    const registry = worker.get(InsightsRegistry);
+    const adapters = (registry as unknown as { adapters: Map<string, SocialInsights> }).adapters;
+    const getCredentials = vi.spyOn(worker.get(GrantTokensService), 'getCredentials');
+    adapters.delete('TIKTOK');
+    try {
+      const row = await seedPublished('TIKTOK');
+      const before = Date.now();
+      expect(await collectPost(row.id, 'T1H')).toBe('NOT_CONFIGURED');
+      const m = await metric(row.id);
+      expect(m).toMatchObject({ lastError: 'TEMPORARY', failures: 0, stage: null });
+      expect(m!.nextAttemptAt!.getTime()).toBeGreaterThanOrEqual(before + 24 * HOUR - MINUTE);
+      const s = await sync(ttAccount);
+      expect(s).toMatchObject({ lastError: 'TEMPORARY' });
+      expect(s!.lastErrorAt).toBeInstanceOf(Date);
+
+      // O sweep não manda outro job enquanto a espera não vence.
+      await sweepNow();
+      await drained();
+      expect((await metric(row.id))!.nextAttemptAt).toEqual(m!.nextAttemptAt);
+
+      await db.metricSync.update({ where: { accountId: ttAccount }, data: { nextRunAt: ago(MINUTE) } });
+      expect(await collectAccount(ttAccount)).toBe('NOT_CONFIGURED');
+      const after = await sync(ttAccount);
+      expect(after).toMatchObject({ lastError: 'TEMPORARY', failures: 0 });
+      // Próxima coleta diária: o próximo 06:00 local, não o ciclo seguinte do sweep.
+      expect(after!.nextRunAt.getTime()).toBeGreaterThan(Date.now());
+      expect(getCredentials).not.toHaveBeenCalledWith(ttAccount, expect.anything());
+      expect(tt.postCalls).toHaveLength(0);
+      expect(tt.accountCalls).toHaveLength(0);
+    } finally {
+      adapters.set('TIKTOK', tt);
+      getCredentials.mockRestore();
+    }
   });
 });
 
@@ -305,18 +375,18 @@ describe('[MTY-02] coleta diária da conta', () => {
     expect(again.get(localDate(before, TZ))?.followers).toBe(4330);
   });
 
-  it('[MTY-02.1][MTY-02.2] YouTube (janela 3): inscritos no dia local e visualizações dos três dias da rede', async () => {
+  it('[MTY-02.1][MTY-02.2] YouTube (janela 5): inscritos no dia local e visualizações dos cinco dias da rede', async () => {
     const before = new Date();
     yt.followers.set(ytAccount, 1200);
     yt.dayValues = { reach: null, views: 350 };
     expect(await collectAccount(ytAccount)).toBe('COLLECTED');
-    const window = lastCompleteMetaDays(before, 3);
+    const window = lastCompleteMetaDays(before, 5);
     expect(yt.accountCalls[0]).toMatchObject({ accountId: ytAccount, ...window });
 
     const rows = await dailyRows(ytAccount);
     expect(rows.get(localDate(before, TZ))?.followers).toBe(1200);
     const first = metaDate(window.since);
-    for (const date of [first, addDays(first, 1), addDays(first, 2)]) {
+    for (const date of [0, 1, 2, 3, 4].map((n) => addDays(first, n))) {
       expect(rows.get(date), date).toMatchObject({ reach: null, views: 350 });
     }
     expect((await sync(ytAccount))?.lastError).toBeNull();
@@ -331,6 +401,24 @@ describe('[MTY-02] coleta diária da conta', () => {
     expect(await collectAccount(ttAccount)).toBe('PERMISSION_MISSING');
     expect((await account(ttAccount)).status).toBe('ACTIVE');
     expect((await sync(ttAccount))?.lastError).toBe('PERMISSION_MISSING');
+  });
+
+  it('[MTY-01.3][MTY-02.1] YouTube sem a Analytics: grava os inscritos e registra PERMISSION_MISSING sem reconectar', async () => {
+    const before = new Date();
+    yt.followers.set(ytAccount, 2500);
+    yt.willAccount({ type: 'dailyPermission' });
+    expect(await collectAccount(ytAccount)).toBe('PERMISSION_MISSING');
+
+    const rows = await dailyRows(ytAccount);
+    expect([...rows.keys()]).toEqual([localDate(before, TZ)]);
+    expect(rows.get(localDate(before, TZ))).toMatchObject({ followers: 2500, views: null });
+    expect((await account(ytAccount)).status).toBe('ACTIVE');
+    const s = await sync(ytAccount);
+    expect(s).toMatchObject({ lastError: 'PERMISSION_MISSING', failures: 0 });
+    expect(s!.lastErrorAt).toBeInstanceOf(Date);
+    expect(s!.lastSuccessAt).toBeInstanceOf(Date);
+    // Só amanhã: o próximo 06:00 local.
+    expect(s!.nextRunAt.getTime()).toBeGreaterThan(Date.now());
   });
 });
 

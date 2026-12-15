@@ -13,6 +13,7 @@ const PUBLISH_ID = 'v_pub_file~v2-1.7450000000000000099';
 const FIXTURES = join(__dirname, '../../../../test/fixtures/social/tiktok');
 const fixture = (name: string) => JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), 'utf8'));
 const errors = fixture('insights-errors');
+const statuses = fixture('insights-publish-status');
 
 type Reply = { status?: number; body: unknown };
 type Call = { url: URL; method: string; headers: Record<string, string>; body: unknown };
@@ -90,13 +91,77 @@ describe('TikTokInsights.postMetrics', () => {
     });
   });
 
-  it('[MTY-01.4] publish_id de vídeo privado: InsightsTargetGoneError sem chamar a rede', async () => {
+  it('[MTY-01.4] publish_id de vídeo privado (SELF_ONLY): InsightsTargetGoneError sem chamar a rede', async () => {
     const calls = api();
+
+    await expect(
+      insights.postMetrics(credentials, PUBLISH_ID, 'VIDEO', { privateVideo: true }),
+    ).rejects.toBeInstanceOf(InsightsTargetGoneError);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('[MTY-01.4] publish_id de vídeo não privado: resolve o id pelo status, coleta e devolve o id e o link', async () => {
+    const video = fixture('insights-video');
+    video.data.videos[0].share_url = `https://www.tiktok.com/@clinica/video/${VIDEO_ID}?is_from_webapp=1&sender_device=pc`;
+    const calls = api(ok(statuses.PUBLISH_COMPLETE), ok(video));
+
+    const result = await insights.postMetrics(credentials, PUBLISH_ID, 'VIDEO', { privateVideo: false });
+
+    expect(result).toEqual({
+      views: 12840,
+      reach: null,
+      likes: 931,
+      comments: 47,
+      shares: 22,
+      saves: null,
+      // Sem os parâmetros de rastreio do `share_url`.
+      resolved: { externalId: VIDEO_ID, permalink: `https://www.tiktok.com/@clinica/video/${VIDEO_ID}` },
+    });
+    expect(calls).toHaveLength(2);
+    const [status, query] = calls;
+    expect(status!.method).toBe('POST');
+    expect(status!.url.toString()).toBe('https://open.tiktokapis.com/v2/post/publish/status/fetch/');
+    expect(status!.body).toEqual({ publish_id: PUBLISH_ID });
+    expect(status!.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    expect(query!.body).toEqual({ filters: { video_ids: [VIDEO_ID] } });
+    expect(query!.url.searchParams.get('fields')).toBe(
+      'id,view_count,like_count,comment_count,share_count,share_url',
+    );
+  });
+
+  it('[MTY-01.4] link fora do TikTok no share_url: só o id, sem link', async () => {
+    const video = fixture('insights-video');
+    video.data.videos[0].share_url = 'https://exemplo.com/video';
+    api(ok(statuses.PUBLISH_COMPLETE), ok(video));
+
+    await expect(insights.postMetrics(credentials, PUBLISH_ID, 'VIDEO')).resolves.toMatchObject({
+      resolved: { externalId: VIDEO_ID, permalink: null },
+    });
+  });
+
+  it('[MTY-01.4] publish_id ainda sem id público (moderação): ProviderTemporaryError, sem consultar o vídeo', async () => {
+    const calls = api(ok(statuses.PUBLISH_COMPLETE_MODERATION));
+
+    await expect(
+      insights.postMetrics(credentials, PUBLISH_ID, 'VIDEO', { privateVideo: false }),
+    ).rejects.toBeInstanceOf(ProviderTemporaryError);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('[MTY-01.4] publish_id com publicação FAILED: InsightsTargetGoneError', async () => {
+    api(ok(statuses.FAILED));
 
     await expect(insights.postMetrics(credentials, PUBLISH_ID, 'VIDEO')).rejects.toBeInstanceOf(
       InsightsTargetGoneError,
     );
-    expect(calls).toHaveLength(0);
+  });
+
+  it('[MTY-01.3] permissão negada no status do publish_id: InsightsPermissionError', async () => {
+    api(fail('scope_not_authorized', 401));
+
+    await expect(insights.postMetrics(credentials, PUBLISH_ID, 'VIDEO')).rejects.toBeInstanceOf(
+      InsightsPermissionError,
+    );
   });
 
   it('[MTY-01.2] vídeo ausente de data.videos (post sumido): InsightsTargetGoneError', async () => {

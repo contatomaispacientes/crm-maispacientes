@@ -1,0 +1,14 @@
+{
+  "PUBLISH_COMPLETE": {
+    "data": { "status": "PUBLISH_COMPLETE", "publicaly_available_post_id": ["7450000000000000001"] },
+    "error": { "code": "ok", "message": "", "log_id": "20261215000000FAKE" }
+  },
+  "PUBLISH_COMPLETE_MODERATION": {
+    "data": { "status": "PUBLISH_COMPLETE", "publicaly_available_post_id": [] },
+    "error": { "code": "ok", "message": "", "log_id": "20261215000000FAKE" }
+  },
+  "FAILED": {
+    "data": { "status": "FAILED", "fail_reason": "spam_risk_text" },
+    "error": { "code": "ok", "message": "", "log_id": "20261215000000FAKE" }
+  }
+}
