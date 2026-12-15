@@ -1,7 +1,7 @@
 /** Contratos de métricas e dashboard (spec 04, modo entrega): dicionário, fórmulas e textos pt-BR. */
 
-/** Redes cobertas nesta entrega (decisão 2 da spec 04). */
-export const METRIC_PLATFORMS = ['INSTAGRAM', 'FACEBOOK'] as const;
+/** Redes com coleta de métricas (decisão 2 da spec 04; TikTok e YouTube na spec 10, MTY-03.1). */
+export const METRIC_PLATFORMS = ['INSTAGRAM', 'FACEBOOK', 'TIKTOK', 'YOUTUBE'] as const;
 export type MetricPlatform = (typeof METRIC_PLATFORMS)[number];
 
 /** Marcos de coleta do post (MET-01.1), contados de `published_at`. */
@@ -19,6 +19,15 @@ export const METRIC_STAGE_LABELS: Readonly<Record<MetricStage, string>> = Object
   T24H: '24h',
   T7D: '7d',
 });
+
+/** Destino encerrado sem nenhuma coleta (post sumido ou TikTok privado, MTY-01.4). */
+export const METRIC_STAGE_GONE_LABEL = 'Sem métricas na rede';
+
+/**
+ * Rótulo do dia das séries diárias da conta: Meta e YouTube Analytics fecham o dia no horário
+ * do Pacífico, não no fuso da sub-conta (seção 2 das specs 04 e 10).
+ */
+export const METRIC_NETWORK_DAY_LABEL = 'Dia da rede (horário do Pacífico)';
 
 /** Coleta atrasada só acontece com `published_at` de até 8 dias (MET-01.3). */
 export const METRIC_COLLECT_MAX_AGE_DAYS = 8;
@@ -130,7 +139,7 @@ export const KPI_TOOLTIPS: Readonly<Record<Kpi, string>> = Object.freeze({
   shares: 'Soma dos compartilhamentos dos posts publicados no período',
   saves: 'Soma dos salvamentos (só Instagram)',
   engagement: 'Curtidas + comentários + compartilhamentos + salvamentos',
-  engagementRate: 'Engajamento ÷ alcance, só dos posts com alcance maior que zero',
+  engagementRate: 'Engajamento ÷ alcance (ou ÷ visualizações, nas redes que não informam alcance)',
   followers: 'Soma dos seguidores das contas no fim do período',
   followerGrowth: 'Seguidores no fim − seguidores no início, só contas com as duas fotos',
 });
@@ -171,10 +180,20 @@ export function engagementOf(
   return parts.reduce<number>((sum, part) => sum + (part ?? 0), 0);
 }
 
-/** `engagement ÷ reach` (fração, não %); nulo sem alcance positivo ou sem engajamento. */
-export function engagementRateOf(engagement: number | null, reach: number | null): number | null {
-  if (engagement === null || reach === null || reach <= 0) return null;
-  return engagement / reach;
+/**
+ * Base do engajamento (MTY-03.2): o alcance quando positivo; senão as visualizações quando
+ * positivas (TikTok e YouTube não informam alcance); senão nulo.
+ */
+export function engagementBaseOf(reach: number | null, views: number | null): number | null {
+  if (reach !== null && reach > 0) return reach;
+  if (views !== null && views > 0) return views;
+  return null;
+}
+
+/** `engagement ÷ base` (fração, não %); nulo sem base positiva ou sem engajamento. Base: `engagementBaseOf`. */
+export function engagementRateOf(engagement: number | null, base: number | null): number | null {
+  if (engagement === null || base === null || base <= 0) return null;
+  return engagement / base;
 }
 
 /** Variação % contra o período anterior (MET-04.3); nulo ("—") quando a base é 0 ou nula. */

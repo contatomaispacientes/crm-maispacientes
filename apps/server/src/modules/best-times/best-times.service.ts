@@ -8,6 +8,7 @@ import {
   type BestTimesResponse,
   bestTimeGrid,
   DEFAULT_BEST_TIMES,
+  engagementBaseOf,
   engagementOf,
   engagementRateOf,
   pickBestSlots,
@@ -26,7 +27,8 @@ interface SampleRow {
   /** ISO 1–7 e 0–23 no fuso da sub-conta, calculados no banco. */
   weekday: number;
   hour: number;
-  reach: number;
+  reach: number | null;
+  views: number | null;
   likes: number | null;
   comments: number | null;
   shares: number | null;
@@ -63,7 +65,7 @@ export class BestTimesService {
         SELECT t.account_id::text AS account_id, t.published_at,
                extract(isodow FROM t.published_at AT TIME ZONE ${timezone})::int AS weekday,
                extract(hour FROM t.published_at AT TIME ZONE ${timezone})::int AS hour,
-               m.reach, m.likes, m.comments, m.shares, m.saves
+               m.reach, m.views, m.likes, m.comments, m.shares, m.saves
         FROM post_targets t
         JOIN posts p ON p.id = t.post_id AND p.location_id = t.location_id
         JOIN post_metrics m ON m.target_id = t.id AND m.location_id = t.location_id
@@ -71,13 +73,13 @@ export class BestTimesService {
           AND t.account_id IN (${uuidList(accountIds)})
           AND t.status = 'PUBLISHED'
           AND t.published_at >= ${since.toISOString()}::timestamptz
-          AND m.reach > 0
+          AND (m.reach > 0 OR m.views > 0)
           AND p.deleted_at IS NULL
           AND NOT p.is_series_template`;
 
       const samples = new Map<string, BestTimeSample[]>(accountIds.map((id) => [id, []]));
       for (const row of rows) {
-        const rate = engagementRateOf(engagementOf(row), row.reach) ?? 0;
+        const rate = engagementRateOf(engagementOf(row), engagementBaseOf(row.reach, row.views)) ?? 0;
         samples.get(row.account_id)?.push({
           weekday: row.weekday,
           hour: row.hour,

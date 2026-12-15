@@ -357,12 +357,10 @@ describe('[MET-04] período, fuso e comparação', () => {
     expect(body.kpis.followers.previous).toBe(1000);
   });
 
-  it('[MET-01.8] post apagado, destino não publicado e TikTok ficam de fora', async () => {
-    const tiktok = await newAccount(ids.locationA1, 'TIKTOK');
+  it('[MET-01.8] post apagado e destino não publicado ficam de fora', async () => {
     const at = new Date('2027-03-10T15:00:00Z');
     await seedPublished({ accountId: ig, publishedAt: at, metrics: { likes: 1 }, deleted: true });
     await seedPublished({ accountId: ig, publishedAt: at, metrics: { likes: 1 }, status: 'FAILED' });
-    await seedPublished({ accountId: tiktok, platform: 'TIKTOK', publishedAt: at, metrics: { likes: 1 } });
     const kept = await seedPublished({ accountId: fb, publishedAt: at, metrics: { likes: 2 } });
     const body = (await (await as()).posts()).body as MetricsPostsResponse;
     expect(body.items.map((i) => i.targetId)).toEqual([kept.targetId]);
@@ -376,7 +374,7 @@ describe('[MET-04] período, fuso e comparação', () => {
       await api.posts({ ...RANGE, sort: 'caption' }),
       await api.posts({ ...RANGE, pageSize: 101 }),
       await api.overview({ ...RANGE, sort: 'reach' }),
-      await api.overview({ ...RANGE, platforms: 'TIKTOK' }),
+      await api.overview({ ...RANGE, platforms: 'LINKEDIN' }),
     ]) {
       expect(res.status, JSON.stringify(res.body)).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');

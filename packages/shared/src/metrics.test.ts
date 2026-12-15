@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   deltaPct,
   dueMetricStage,
+  engagementBaseOf,
   engagementOf,
   engagementRateOf,
   KPI_LABELS,
+  KPI_TOOLTIPS,
   KPIS,
   METRIC_ALERTS,
+  METRIC_NETWORK_DAY_LABEL,
+  METRIC_PLATFORMS,
+  METRIC_STAGE_GONE_LABEL,
   METRIC_SYNC_MESSAGES,
   metricRetryDelayMin,
 } from './metrics.js';
@@ -34,11 +39,14 @@ describe('[MET-04.1] filtro das métricas', () => {
     expect(MetricsFilter.safeParse({ from: '2026-01-01', to: '2026-04-04' }).success).toBe(false);
   });
 
-  it('[MET-04.1] período invertido, chave desconhecida, rede fora de IG/FB e conta repetida são recusados', () => {
+  it('[MET-04.1] período invertido, chave desconhecida, rede fora das quatro e conta repetida são recusados', () => {
     expect(MetricsFilter.safeParse({ from: '2026-02-02', to: '2026-02-01' }).success).toBe(false);
     expect(MetricsFilter.safeParse({ from: '2026-02-01', to: '2026-02-02', x: 1 }).success).toBe(false);
     expect(
-      MetricsFilter.safeParse({ from: '2026-02-01', to: '2026-02-02', platforms: 'TIKTOK' }).success,
+      MetricsFilter.safeParse({ from: '2026-02-01', to: '2026-02-02', platforms: 'LINKEDIN' }).success,
+    ).toBe(false);
+    expect(
+      MetricsFilter.safeParse({ from: '2026-02-01', to: '2026-02-02', platforms: 'TIKTOK,TIKTOK' }).success,
     ).toBe(false);
     expect(
       MetricsFilter.safeParse({ from: '2026-02-01', to: '2026-02-02', accountIds: `${A},${A}` }).success,
@@ -83,6 +91,24 @@ describe('[MET-04.3] fórmulas e comparação', () => {
     expect(engagementRateOf(5, 0)).toBeNull();
     expect(engagementRateOf(5, null)).toBeNull();
     expect(engagementRateOf(null, 100)).toBeNull();
+  });
+
+  it('[MTY-03.2] base do engajamento: alcance positivo; senão visualizações positivas; senão nulo', () => {
+    expect(engagementBaseOf(200, 1000)).toBe(200);
+    expect(engagementBaseOf(null, 1000)).toBe(1000);
+    expect(engagementBaseOf(0, 1000)).toBe(1000);
+    expect(engagementBaseOf(0, 0)).toBeNull();
+    expect(engagementBaseOf(null, null)).toBeNull();
+    expect(engagementBaseOf(null, 0)).toBeNull();
+  });
+
+  it('[MTY-03.2] taxa usa a base: TikTok e YouTube (sem alcance) dividem pelas visualizações', () => {
+    expect(engagementRateOf(50, engagementBaseOf(null, 1000))).toBe(0.05);
+    expect(engagementRateOf(50, engagementBaseOf(500, 1000))).toBe(0.1);
+    expect(engagementRateOf(50, engagementBaseOf(null, null))).toBeNull();
+    expect(KPI_TOOLTIPS.engagementRate).toBe(
+      'Engajamento ÷ alcance (ou ÷ visualizações, nas redes que não informam alcance)',
+    );
   });
 
   it('[MET-04.3] variação % contra o anterior; base 0 ou nula → nulo ("—")', () => {
@@ -134,5 +160,21 @@ describe('[MET-08.1] [MET-08.3] acesso e limite', () => {
   });
   it('[MET-08.3] metrics_read: 120 leituras por minuto por usuário e sub-conta', () => {
     expect(RATE_LIMITS.metrics_read).toEqual({ limit: 120, ttlMs: 60_000, key: 'user+location' });
+  });
+});
+
+describe('[MTY-03.1] quatro redes nas métricas', () => {
+  it('[MTY-03.1] METRIC_PLATFORMS traz Instagram, Facebook, TikTok e YouTube', () => {
+    expect([...METRIC_PLATFORMS]).toEqual(['INSTAGRAM', 'FACEBOOK', 'TIKTOK', 'YOUTUBE']);
+  });
+
+  it('[MTY-03.1] filtro aceita TikTok e YouTube', () => {
+    const parsed = MetricsFilter.parse({ from: '2026-02-01', to: '2026-02-02', platforms: 'TIKTOK,YOUTUBE' });
+    expect(parsed.platforms).toEqual(['TIKTOK', 'YOUTUBE']);
+  });
+
+  it('[MTY-01.4] rótulos de destino sem métricas e do dia da rede', () => {
+    expect(METRIC_STAGE_GONE_LABEL).toBe('Sem métricas na rede');
+    expect(METRIC_NETWORK_DAY_LABEL).toBe('Dia da rede (horário do Pacífico)');
   });
 });

@@ -140,7 +140,7 @@ Sem tabela nova. Migration `<timestamp>_metricas_tiktok_youtube`:
 > Regras do modo entrega: cada tarefa cabe num agente, com testes e `graphify update .`, commit `feat(metricas): <resumo> [IDs]`. **Onda 1** em paralelo (três agentes); **onda 2** em paralelo, depois da 1; **onda 3** fecha. Os contratos de 4.2 são o acordo entre as tarefas paralelas: quem precisar mudá-los atualiza esta spec antes.
 
 ### Onda 1 (em paralelo)
-- [ ] 1. **Shared e schema**
+- [x] 1. **Shared e schema**
   - `METRIC_PLATFORMS` com as quatro, `engagementBaseOf`/`engagementRateOf`, rótulos e tooltip (4.2); migration do índice (4.3) e `data-model.md`; testes do shared.
   - _Requisitos: MTY-03.1, MTY-03.2_
 - [ ] 2. **Adapter do TikTok**
@@ -180,3 +180,4 @@ Sem tabela nova. Migration `<timestamp>_metricas_tiktok_youtube`:
 | --- | --- |
 | 15/12/2026 | Versão inicial em modo entrega (adapters TikTok e YouTube, quatro redes nas estatísticas, base do engajamento). |
 | 15/12/2026 | Aprovada pelo dono, com as cinco decisões da seção 6. |
+| 15/12/2026 | Tarefa 1: além de 4.2, o shared exporta `METRIC_NETWORK_DAY_LABEL` ("Dia da rede (horário do Pacífico)") para o rótulo do dia da rede, que hoje fica só no web; o melhor horário já usa a base (`m.views` no SELECT e `reach > 0 OR views > 0`), mudança mínima para compilar. |
