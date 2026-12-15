@@ -36,6 +36,7 @@ Os cenários Gherkin de `docs/reference/spec-gestao-marketing-crm.md` (seções 
 | 06 | [Loop inteligente](06-loop-inteligente/) (spec enxuta, modo entrega: melhor horário, recorrência, CSV) | LOP | Implementado (spec.md única) | Aprovado | Aprovado · 8/8 | M7 |
 | 07 | [Relatórios e visão da agência](07-relatorios-e-agencia/) (spec enxuta, modo entrega: visão da agência, CSV, PDF mensal) | REL | Implementado (spec.md única) | Aprovado | Aprovado · 7/7 | M8 |
 | 08 | [Aprovação](08-aprovacao/) (spec enxuta, modo entrega: aprovação interna e link do cliente; notificações depois) | APR | Implementado (spec.md única) | Aprovado | Aprovado · 7/7 | M9 |
+| 09 | [Notificações](09-notificacoes/) (spec enxuta, modo entrega: sino, e-mail de aprovação, preferências) | NOT | Aprovado (spec.md única) | Aprovado | Aprovado · 0/6 | M10 |
 
 ## Roadmap
 
