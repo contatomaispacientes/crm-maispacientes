@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { axe } from 'vitest-axe';
@@ -16,6 +16,7 @@ import { apiError, json, mockApi, type MockRequest } from '@/test/fetch-mock';
 import { LOCATION_A, location, renderApp, signIn } from '@/test/render';
 import { PostCard } from '../../calendar/post-card';
 import { ListView } from '../../calendar/list-view';
+import { WIDE_QUERY } from '../../previews/preview-layout';
 
 const toastSuccess = vi.hoisted(() => vi.fn());
 const toastError = vi.hoisted(() => vi.fn());
@@ -346,6 +347,58 @@ describe('repetir no modal de agendar', () => {
     renderApp(URL_POST);
     const dialog = await abrirAgendar(user, 'Reagendar');
     expect(within(dialog).queryByRole('checkbox', { name: 'Repetir' })).not.toBeInTheDocument();
+  });
+
+  it('[LOP-02.1] cruzar 1280 px com o modal aberto mantém dia, hora e "Repetir"', async () => {
+    // matchMedia controlável: só a consulta do composer muda; avisa quem assinou, como o navegador.
+    let wide = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return query === WIDE_QUERY && wide;
+      },
+      media: query,
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    }));
+    const setWide = (value: boolean) =>
+      act(() => {
+        wide = value;
+        listeners.forEach((fn) => fn());
+      });
+
+    const user = userEvent.setup();
+    mockApi(handlers());
+    renderApp(URL_POST);
+    expect(await screen.findByRole('tab', { name: 'Editar' })).toBeInTheDocument();
+    const dialog = await abrirAgendar(user);
+
+    await user.click(within(dialog).getByRole('button', { name: /22\/12\/2026/ }));
+    const hora = within(dialog).getByLabelText('Hora (24 h)');
+    await user.clear(hora);
+    await user.type(hora, '10:30');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Repetir' }));
+    await user.click(within(dialog).getByRole('button', { name: 'quinta' }));
+    const resumo = 'Toda terça e quinta às 10:30';
+    expect(within(dialog).getByText(resumo)).toBeInTheDocument();
+
+    const confere = () => {
+      const aberto = screen.getByRole('dialog', { name: 'Agendar' });
+      expect(aberto).toBe(dialog);
+      expect(within(aberto).getByLabelText('Hora (24 h)')).toHaveValue('10:30');
+      expect(within(aberto).getByRole('checkbox', { name: 'Repetir' })).toBeChecked();
+      expect(within(aberto).getByText(resumo)).toBeInTheDocument();
+    };
+
+    // Com o modal aberto o resto da página fica aria-hidden: as consultas do layout não filtram por isso.
+    setWide(true);
+    expect(screen.queryByRole('tablist', { name: 'Composer', hidden: true })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Pré-visualização')).toBeInTheDocument();
+    confere();
+
+    setWide(false);
+    expect(screen.getByRole('tablist', { name: 'Composer', hidden: true })).toBeInTheDocument();
+    confere();
   });
 
   it('[LOP-01.3] [LOP-02.1] modal com sugestões e "Repetir" sem violações do axe', async () => {
