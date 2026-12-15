@@ -131,7 +131,12 @@ export function pickBestSlots(
     let score = 0;
     for (const grid of normalized) score += grid?.[weekday - 1]?.[parts.hour] ?? 0;
     if (score <= 0) continue;
-    candidates.push({ at, score, day: `${parts.year}-${parts.month}-${parts.day}` });
+    // Arredonda: notas iguais na prática (diferença de ponto flutuante) desempatam pela mais cedo.
+    candidates.push({
+      at,
+      score: Math.round(score * 1e9) / 1e9,
+      day: `${parts.year}-${parts.month}-${parts.day}`,
+    });
   }
   candidates.sort((a, b) => b.score - a.score || a.at - b.at);
 
