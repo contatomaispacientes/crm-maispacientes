@@ -12,6 +12,8 @@ export interface E2EData {
   accounts: Record<'FACEBOOK' | 'INSTAGRAM' | 'TIKTOK' | 'YOUTUBE', string>;
   /** Posts agendados no mês A da sub-conta da aprovação, que o link leva ao cliente (spec 08). */
   approvalPosts: { approve: { id: string; caption: string }; changes: { id: string; caption: string } };
+  /** Post agendado no mês B da sub-conta da aprovação, para o pedido de ajuste do cliente (spec 09). */
+  notifyPost: { id: string; caption: string };
 }
 
 export const readData = (): E2EData => JSON.parse(readFileSync(DATA_FILE, 'utf8')) as E2EData;
