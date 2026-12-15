@@ -26,6 +26,12 @@ const MESSAGES: Record<string, string> = {
   POST_VALIDATION_FAILED: 'O post não atende às regras de alguma rede. Confira os avisos.',
   SCHEDULE_IN_PAST: 'Escolha um horário no futuro.',
   SCHEDULE_TOO_FAR: 'O horário pode ser no máximo daqui a um ano.',
+  // Spec 06 (seção 3.6).
+  POST_ALREADY_IN_SERIES: 'Este post já faz parte de uma repetição.',
+  SERIES_NOT_FOUND: 'Não encontramos esta repetição. Ela pode ter sido encerrada.',
+  IMPORT_NOT_FOUND: 'Não encontramos esta importação.',
+  IMPORT_ALREADY_UNDONE: 'Esta importação já foi desfeita.',
+  IMPORT_INVALID_ROWS: 'Há linhas com erro. Corrija a planilha e envie de novo.',
 };
 
 /** Texto de um erro das rotas de posts. Sem entrada própria, vale a regra da agência. */

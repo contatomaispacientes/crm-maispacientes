@@ -86,23 +86,40 @@ export const TargetInput = z.strictObject({
 });
 export type TargetInputData = z.infer<typeof TargetInput>;
 
+const hasNoRepeats = (values: readonly unknown[]) => new Set(values).size === values.length;
+const NO_REPEATS_ERROR = { error: 'Há itens repetidos' };
+
+/**
+ * Repetição semanal (LOP-02.1, seção 3.4): dias ISO (1 = segunda … 7 = domingo), de 1 a 7, sem
+ * repetir, e o último dia local (`YYYY-MM-DD`) ou `null` (sem fim). A relação com o primeiro
+ * horário (dia incluído, até 365 dias) é conferida no service com `repeatRuleProblem`.
+ */
+export const RepeatRule = z.strictObject({
+  weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7).refine(hasNoRepeats, NO_REPEATS_ERROR),
+  until: z.iso.date().nullable().default(null),
+});
+export type RepeatRuleInput = z.infer<typeof RepeatRule>;
+
 /**
  * Um horário (`at`, truncado ao minuto no servidor) ou publicar agora (`now: true`), nunca os dois.
- * Objeto único em vez de união: o erro aponta o campo (`at`), não o corpo inteiro.
+ * Objeto único em vez de união: o erro aponta o campo (`at`), não o corpo inteiro. `repeat` cria
+ * uma série (LOP-02.1) e não vale com `now` (LOP-02.5).
  */
 export const ScheduleInput = z
   .strictObject({
     at: z.iso.datetime({ offset: true }).optional(),
     now: z.literal(true).optional(),
+    repeat: RepeatRule.optional(),
   })
   .refine((v) => (v.at === undefined) !== (v.now === undefined), {
     error: 'Informe o horário ou escolha publicar agora',
     path: ['at'],
+  })
+  .refine((v) => v.repeat === undefined || v.now === undefined, {
+    error: 'Não dá para repetir um post publicado agora',
+    path: ['repeat'],
   });
 export type ScheduleInputData = z.infer<typeof ScheduleInput>;
-
-const hasNoRepeats = (values: readonly string[]) => new Set(values).size === values.length;
-const NO_REPEATS_ERROR = { error: 'Há itens repetidos' };
 
 const MediaAssetIds = z.array(UuidSchema).max(10);
 // Conta repetida não é recusada aqui: o service responde `DUPLICATE_TARGET` (AGE-01.2).
@@ -223,6 +240,18 @@ export interface PostSummary {
   targets: Pick<PostTargetView, 'id' | 'accountId' | 'platform' | 'status'>[];
   createdBy: { id: string; name: string };
   updatedAt: string;
+  /** Série de repetição do post (LOP-02.6); `null` fora de série. */
+  seriesId: string | null;
+}
+
+/** Regra da série vista de uma ocorrência (seção 3.4). */
+export interface PostSeriesInfo {
+  /** ISO 1 (segunda) a 7 (domingo). */
+  weekdays: number[];
+  /** Último dia local `YYYY-MM-DD`; `null` = sem fim. */
+  until: string | null;
+  /** Quando a série foi encerrada; `null` = ativa. */
+  endedAt: string | null;
 }
 
 export interface PostDetail extends Omit<PostSummary, 'targets' | 'captionPreview'> {
@@ -231,6 +260,7 @@ export interface PostDetail extends Omit<PostSummary, 'targets' | 'captionPrevie
   firstComment: string | null;
   mediaAssetIds: string[];
   targets: PostTargetView[];
+  series: PostSeriesInfo | null;
 }
 
 /** Detalhe do 422 `POST_VALIDATION_FAILED` (AGE-02.2). */

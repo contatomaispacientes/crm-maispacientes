@@ -27,3 +27,4 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [021](ADR-021-medicao-de-midia-sem-ffprobe.md) | Medir largura, altura e duração da mídia sem ffprobe | Aceito (spec 02) |
 | [022](ADR-022-calendario-proprio-com-dnd-kit.md) | Calendário próprio com `@dnd-kit/core` para arrastar | Aceito (spec 03) |
 | [023](ADR-023-metricas-em-tabelas-comuns.md) | Métricas em tabelas comuns do Postgres, sem TimescaleDB nem partição | Aceito (spec 04) |
+| [024](ADR-024-recorrencia-materializada-e-csv-sem-biblioteca.md) | Recorrência materializada com post-modelo oculto; CSV e regra de repetição sem biblioteca | Aceito (spec 06) |

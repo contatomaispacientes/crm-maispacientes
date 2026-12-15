@@ -17,11 +17,17 @@ describe('[FND-07.1] limites de entrada', () => {
       posts_bulk: { limit: 10, ttlMs: 60_000, key: 'user+location' },
       // Spec 04 (MET-08.3).
       metrics_read: { limit: 120, ttlMs: 60_000, key: 'user+location' },
+      // Spec 06 (LOP-05.3).
+      imports: { limit: 10, ttlMs: 60_000, key: 'user+location' },
     });
   });
 
   it('[AGE-NF7] posts_write: 120 escritas por minuto por usuário e sub-conta', () => {
     expect(RATE_LIMITS.posts_write).toEqual({ limit: 120, ttlMs: 60_000, key: 'user+location' });
+  });
+
+  it('[LOP-05.3] imports: 10 importações por minuto por usuário e sub-conta', () => {
+    expect(RATE_LIMITS.imports).toEqual({ limit: 10, ttlMs: 60_000, key: 'user+location' });
   });
 
   it('[FND-07.1] os limites não podem ser alterados em tempo de execução', () => {

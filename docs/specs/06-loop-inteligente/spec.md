@@ -175,7 +175,7 @@ Roles: `crm_app` com DML nas duas tabelas novas; `crm_system` lê só `post_seri
 
 ### Onda 1
 
-- [ ] 1. **Contratos no shared + ADR-024**
+- [x] 1. **Contratos no shared + ADR-024**
   - `best-time.ts`, `recurrence.ts`, `csv.ts` (com testes), schemas (`RepeatRule`, `repeat` em `ScheduleInput`, `BestTimesQuery/Response`, `ImportRow`, `ImportPreviewBody`, `ImportCommitBody` e respostas, `SeriesUpdateBody`, `SeriesEndBody`), `seriesId`/`series` em `PostSummary`/`PostDetail`, limite `imports`, códigos de erro e mensagens pt-BR. ADR-024 (recorrência materializada com post-modelo oculto; CSV e RRULE sem biblioteca).
   - _Requisitos: LOP-01.1, LOP-01.2, LOP-02.3, LOP-02.5, LOP-04.1, LOP-05.3_
 - [ ] 2. **Schema com RLS**
@@ -222,3 +222,4 @@ Roles: `crm_app` com DML nas duas tabelas novas; `crm_system` lê só `post_seri
 | --- | --- |
 | 14/12/2026 | Versão inicial em modo entrega (melhor horário, recorrência semanal, importação CSV). `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
 | 14/12/2026 | Aprovada pelo dono, com as sete decisões da seção 5. |
+| 14/12/2026 | Tarefa 1: contratos detalhados no shared sem mudar o acordo. `pickBestSlots` devolve as sugestões em ordem cronológica; a taxa usa `engagementOf`/`engagementRateOf` de `metrics.ts` (a mesma do dashboard). `csv.ts` ganha `readImportCsv` (arquivo → linhas cruas com as recusas de LOP-04.3), `parseImportFormat`, `parseImportDateTime`, `splitImportAccounts` e `IMPORT_TEMPLATE_CSV`; `recurrence.ts` ganha `repeatRuleProblem` (regras de LOP-02.5 para o service) e `describeRepeat` (resumo do modal). `ImportRow.line` ≥ 2 (o cabeçalho é a linha 1); `firstComment` e `format` opcionais (vazio). Lista de importações em `ImportListResponse { items }`. |

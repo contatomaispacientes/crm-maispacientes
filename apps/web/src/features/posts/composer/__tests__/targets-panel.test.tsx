@@ -70,6 +70,8 @@ const post = (targets: PostTargetView[], over: Partial<PostDetail> = {}): PostDe
   mediaCount: 0,
   createdBy: { id: 'u1', name: 'Ana Souza' },
   updatedAt: '2026-12-10T12:00:00.000Z',
+  seriesId: null,
+  series: null,
   version: 3,
   caption: 'Legenda salva',
   firstComment: null,

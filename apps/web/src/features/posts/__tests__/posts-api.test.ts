@@ -31,6 +31,8 @@ const detail: PostDetail = {
   mediaCount: 0,
   createdBy: { id: 'u1', name: 'Ana' },
   updatedAt: '2026-12-11T12:00:00.000Z',
+  seriesId: null,
+  series: null,
   version: 2,
   caption: 'Dica de saúde',
   firstComment: null,

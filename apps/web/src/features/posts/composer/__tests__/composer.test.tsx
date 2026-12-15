@@ -138,6 +138,8 @@ const post = (over: Partial<PostDetail> = {}): PostDetail => ({
   mediaCount: 2,
   createdBy: { id: 'u1', name: 'Ana Souza' },
   updatedAt: '2026-12-10T12:00:00.000Z',
+  seriesId: null,
+  series: null,
   version: 3,
   caption: 'Legenda salva do post',
   firstComment: null,

@@ -57,6 +57,7 @@ const scheduled: PostSummary = {
   ],
   createdBy: { id: 'u1', name: 'Ana' },
   updatedAt: '2026-12-10T12:00:00.000Z',
+  seriesId: null,
 };
 const video: PostSummary = {
   ...scheduled,

@@ -152,3 +152,15 @@ export const bulkTooLarge = (max: number) =>
     HttpStatus.UNPROCESSABLE_ENTITY,
     { max },
   );
+
+/** LOP-02.5: o post já é uma ocorrência de série. */
+export const postAlreadyInSeries = () =>
+  new DomainException(
+    'POST_ALREADY_IN_SERIES',
+    'Este post já faz parte de uma repetição',
+    HttpStatus.CONFLICT,
+  );
+
+/** LOP-05.2: inexistente ou de outra sub-conta, a mesma resposta. */
+export const seriesNotFound = () =>
+  new DomainException('SERIES_NOT_FOUND', 'Repetição não encontrada', HttpStatus.NOT_FOUND);
