@@ -25,6 +25,16 @@ import { errorKind, publishCredentials } from '../posts/publish-target.loader';
 import type { CollectAccountJob, CollectPostJob } from './metrics-queue';
 
 const MINUTE_MS = 60_000;
+/** Espera do destino quando a rede não tem app configurado neste ambiente (revisão da spec 10). */
+const NOT_CONFIGURED_WAIT_MS = 24 * 60 * MINUTE_MS;
+
+/** TikTok publicado como "só eu" (`options.privacy`, AGE-07.5): a rede não tem métricas dele. */
+const isPrivateVideo = (platform: string, options: unknown): boolean =>
+  platform === 'TIKTOK' &&
+  typeof options === 'object' &&
+  options !== null &&
+  (options as { privacy?: unknown }).privacy === 'SELF_ONLY';
+
 /** Hora local da próxima coleta diária (seção 4.5). */
 export const ACCOUNT_COLLECT_HOUR = 6;
 
@@ -37,7 +47,8 @@ export type CollectOutcome =
   | 'GONE'
   | 'PERMISSION_MISSING'
   | 'NEEDS_REAUTH'
-  | 'ACCOUNT_NOT_USABLE';
+  | 'ACCOUNT_NOT_USABLE'
+  | 'NOT_CONFIGURED';
 
 /** Próximo 06:00 local estritamente depois de `now` (seção 4.5). */
 export function nextAccountRunAt(now: Date, timeZone: string): Date {
@@ -86,6 +97,7 @@ export class MetricsCollectService {
         status: true,
         publishedAt: true,
         externalId: true,
+        options: true,
         post: { select: { deletedAt: true } },
         metrics: { select: { stage: true, failures: true, nextAttemptAt: true, done: true } },
       },
@@ -114,12 +126,23 @@ export class MetricsCollectService {
     }
 
     try {
+      // Antes do token: rede sem app configurado não renova token nem repete a cada ciclo.
+      const adapter = this.insights.get(target.platform);
       const credentials = await this.tokens.getCredentials(target.accountId, now);
-      const values = await this.insights
-        .get(target.platform)
-        .postMetrics(publishCredentials(credentials), target.externalId, target.format);
-      await this.savePost(target, job.stage, values, now);
-      this.log('metrics_post_collected', job, { stage: job.stage });
+      const { resolved, ...values } = await adapter.postMetrics(
+        publishCredentials(credentials),
+        target.externalId,
+        target.format,
+        { privateVideo: isPrivateVideo(target.platform, target.options) },
+      );
+      await this.savePost(
+        target,
+        job.stage,
+        values,
+        now,
+        resolved && { from: target.externalId, ...resolved },
+      );
+      this.log('metrics_post_collected', job, { stage: job.stage, resolved: Boolean(resolved) });
       return 'COLLECTED';
     } catch (error) {
       return this.onPostError(job, target, metric?.failures ?? 0, error, now);
@@ -147,9 +170,10 @@ export class MetricsCollectService {
     const timeZone = account.location.timezone;
 
     try {
-      const credentials = await this.tokens.getCredentials(account.id, now);
+      // Antes do token: rede sem app configurado não renova token nem repete a cada ciclo.
       const adapter = this.insights.get(account.platform);
-      // Dias completos da rede pedidos (spec 10, 4.2): Meta 2, YouTube 3, TikTok 0. Com 0 a janela
+      const credentials = await this.tokens.getCredentials(account.id, now);
+      // Dias completos da rede pedidos (spec 10, 4.2): Meta 2, YouTube 5, TikTok 0. Com 0 a janela
       // fica vazia e a chamada traz só os seguidores (MTY-02.1).
       const { since, until } = lastCompleteMetaDays(now, adapter.dailyWindowDays);
       const result = await adapter.accountMetrics(publishCredentials(credentials), since, until);
@@ -182,16 +206,21 @@ export class MetricsCollectService {
             update: { reach: day.reach, views: day.views, collectedAt: now },
           });
         }
+        // Seguidores gravados, mas a série diária sem permissão (YouTube sem a Analytics): o alerta
+        // de permissão fica, sem reconexão (MTY-01.3).
         await this.upsertSync(tx, account, {
           lastSuccessAt: now,
           nextRunAt: nextAccountRunAt(now, timeZone),
           failures: 0,
-          lastError: null,
-          lastErrorAt: null,
+          lastError: result.permissionMissing ? 'PERMISSION_MISSING' : null,
+          lastErrorAt: result.permissionMissing ? now : null,
         });
       });
-      this.log('metrics_account_collected', job, { days: result.days.length });
-      return 'COLLECTED';
+      this.log('metrics_account_collected', job, {
+        days: result.days.length,
+        permissionMissing: Boolean(result.permissionMissing),
+      });
+      return result.permissionMissing ? 'PERMISSION_MISSING' : 'COLLECTED';
     } catch (error) {
       return this.onAccountError(job, account, timeZone, error, now);
     }
@@ -199,8 +228,25 @@ export class MetricsCollectService {
 
   // ── Post ──────────────────────────────────────────────────────────────────────────────────────
 
-  private async savePost(target: PostRef, stage: MetricStage, values: MetricValues, now: Date) {
+  private async savePost(
+    target: PostRef,
+    stage: MetricStage,
+    values: MetricValues,
+    now: Date,
+    resolved?: { from: string; externalId: string; permalink: string | null },
+  ) {
     await this.prisma.tenantTransaction(async (tx) => {
+      // TikTok: o `publish_id` guardado vira o id do vídeo (e o link, se a rede deu); só se o
+      // destino ainda tem o id antigo (outro job pode ter resolvido antes).
+      if (resolved) {
+        await tx.postTarget.updateMany({
+          where: { id: target.id, externalId: resolved.from },
+          data: {
+            externalId: resolved.externalId,
+            ...(resolved.permalink ? { permalink: resolved.permalink } : {}),
+          },
+        });
+      }
       const snapshot = { collectedAt: now, ...values };
       await tx.postMetricSnapshot.upsert({
         where: { targetId_stage: { targetId: target.id, stage } },
@@ -235,7 +281,16 @@ export class MetricsCollectService {
     this.log('metrics_post_error', job, { stage: job.stage, error: errorKind(error) });
     // Sem nova tentativa agendada: o sweep só volta quando a conta estiver ACTIVE. O
     // `next_attempt_at` muda mesmo assim, para o job da volta ter `jobId` novo (o concluído fica 24 h).
-    if (error instanceof AccountNotUsableError || error instanceof InsightsNotConfiguredError) {
+    if (error instanceof InsightsNotConfiguredError) {
+      // Sem app da rede neste ambiente: espera longa, sem token nem escada (revisão da spec 10).
+      await this.recordSyncError(target, 'TEMPORARY', now);
+      await this.upsertPostMetric(this.prisma.db, target, {
+        nextAttemptAt: new Date(now.getTime() + NOT_CONFIGURED_WAIT_MS),
+        lastError: 'TEMPORARY',
+      });
+      return 'NOT_CONFIGURED';
+    }
+    if (error instanceof AccountNotUsableError) {
       await this.upsertPostMetric(this.prisma.db, target, { nextAttemptAt: now });
       return 'ACCOUNT_NOT_USABLE';
     }
@@ -303,10 +358,18 @@ export class MetricsCollectService {
     now: Date,
   ): Promise<CollectOutcome> {
     this.log('metrics_account_error', job, { error: errorKind(error) });
-    if (error instanceof AccountNotUsableError || error instanceof InsightsNotConfiguredError) {
-      return 'ACCOUNT_NOT_USABLE';
-    }
+    if (error instanceof AccountNotUsableError) return 'ACCOUNT_NOT_USABLE';
     const tomorrow = nextAccountRunAt(now, timeZone);
+    if (error instanceof InsightsNotConfiguredError) {
+      // Sem app da rede neste ambiente: só amanhã, sem token nem escada (revisão da spec 10).
+      await this.upsertSync(this.prisma.db, account, {
+        nextRunAt: tomorrow,
+        failures: 0,
+        lastError: 'TEMPORARY',
+        lastErrorAt: now,
+      });
+      return 'NOT_CONFIGURED';
+    }
     if (error instanceof ProviderAuthError) {
       await this.markNeedsReauth(account.id, error);
       await this.upsertSync(this.prisma.db, account, {

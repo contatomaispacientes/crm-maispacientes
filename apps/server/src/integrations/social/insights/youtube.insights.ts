@@ -18,7 +18,7 @@ import {
   InsightsPermissionError,
   InsightsTargetGoneError,
   metaDate,
-  type MetricValues,
+  type PostMetricsResult,
   type PublishCredentials,
   type SocialInsights,
 } from './social-insights';
@@ -115,14 +115,17 @@ const counterValue = (value: string | number | undefined): number | null => {
 
 export class YouTubeInsights implements SocialInsights {
   readonly platform = 'YOUTUBE' as const;
-  /** A Analytics chega com atraso: três dias, e o upsert por dia completa o que faltava. */
-  readonly dailyWindowDays = 3;
+  /**
+   * A Analytics chega com até ~72 h de atraso: cinco dias, e o upsert por dia completa o que
+   * faltava (revisão da spec 10).
+   */
+  readonly dailyWindowDays = 5;
 
   async postMetrics(
     credentials: PublishCredentials,
     videoId: string,
     _format: PostFormat,
-  ): Promise<MetricValues> {
+  ): Promise<PostMetricsResult> {
     const body = await this.get(credentials, 'yt_video_stats', VIDEOS_URL, 'video', {
       part: 'statistics',
       id: videoId,
@@ -162,8 +165,8 @@ export class YouTubeInsights implements SocialInsights {
     const endDate = addDays(metaDate(until), -1);
     if (startDate > endDate) return { followers, days: [] };
 
-    // Regra do Facebook: permissão negada na chamada diária sobe (`InsightsPermissionError`, a
-    // coleta registra `PERMISSION_MISSING`); relatório indisponível mantém os inscritos, sem dias.
+    // Permissão negada só na Analytics: os inscritos já vieram da Data API e não se perdem; a coleta
+    // registra `PERMISSION_MISSING` (MTY-01.3). Relatório indisponível mantém os inscritos, sem dias.
     let body: unknown;
     try {
       body = await this.get(credentials, 'yt_analytics_views', ANALYTICS_URL, 'report', {
@@ -175,6 +178,7 @@ export class YouTubeInsights implements SocialInsights {
       });
     } catch (error) {
       if (error instanceof ReportUnavailableError) return { followers, days: [] };
+      if (error instanceof InsightsPermissionError) return { followers, days: [], permissionMissing: true };
       throw error;
     }
 

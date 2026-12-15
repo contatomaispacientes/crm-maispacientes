@@ -9,6 +9,8 @@ import {
   type InsightsPlatform,
   metaDate,
   type MetricValues,
+  type PostMetricsResult,
+  type PostMetricsTarget,
   type PublishCredentials,
   type SocialInsights,
 } from './social-insights';
@@ -16,6 +18,10 @@ import {
 /** O que a próxima chamada faz. Sem roteiro, responde com os valores configurados. */
 export type FakeInsightsOutcome =
   | { type: 'ok' }
+  /** `postMetrics`: valores e o id definitivo do post (TikTok: `publish_id` resolvido). */
+  | { type: 'resolved'; externalId: string; permalink: string | null }
+  /** `accountMetrics`: seguidores sem a série diária, com `permissionMissing` (YouTube sem Analytics). */
+  | { type: 'dailyPermission' }
   | { type: 'permission' }
   | { type: 'gone' }
   | { type: 'auth'; reason: SocialReauthReason }
@@ -25,6 +31,7 @@ export interface FakePostCall {
   accountId: string;
   externalPostId: string;
   format: PostFormat;
+  privateVideo: boolean | undefined;
 }
 
 export interface FakeAccountCall {
@@ -37,7 +44,7 @@ const FAKE_DAILY_WINDOW_DAYS: Record<InsightsPlatform, number> = {
   INSTAGRAM: 2,
   FACEBOOK: 2,
   TIKTOK: 0,
-  YOUTUBE: 3,
+  YOUTUBE: 5,
 };
 
 const DEFAULT_POST: MetricValues = { views: 100, reach: 80, likes: 10, comments: 2, shares: 1, saves: 3 };
@@ -60,7 +67,7 @@ export class FakeInsights implements SocialInsights {
   private postScript: FakeInsightsOutcome[] = [];
   private accountScript: FakeInsightsOutcome[] = [];
 
-  /** A mesma janela do adapter real da rede (Meta 2, YouTube 3, TikTok 0). */
+  /** A mesma janela do adapter real da rede (Meta 2, YouTube 5, TikTok 0). */
   readonly dailyWindowDays: number;
 
   constructor(readonly platform: InsightsPlatform) {
@@ -95,23 +102,32 @@ export class FakeInsights implements SocialInsights {
     credentials: PublishCredentials,
     externalPostId: string,
     format: PostFormat,
-  ): Promise<MetricValues> {
-    this.postCalls.push({ accountId: credentials.accountId, externalPostId, format });
+    target?: PostMetricsTarget,
+  ): Promise<PostMetricsResult> {
+    this.postCalls.push({
+      accountId: credentials.accountId,
+      externalPostId,
+      format,
+      privateVideo: target?.privateVideo,
+    });
     const outcome = this.postScript.shift() ?? { type: 'ok' };
-    if (outcome.type !== 'ok') return Promise.reject(failure(outcome));
+    if (outcome.type !== 'ok' && outcome.type !== 'resolved') return Promise.reject(failure(outcome));
     const values = this.postValues.get(externalPostId) ?? this.defaultPost;
     // Saves não existem no Facebook (seção 2).
     return Promise.resolve({
       ...EMPTY_METRICS,
       ...values,
       ...(this.platform === 'FACEBOOK' ? { saves: null } : {}),
+      ...(outcome.type === 'resolved'
+        ? { resolved: { externalId: outcome.externalId, permalink: outcome.permalink } }
+        : {}),
     });
   }
 
   accountMetrics(credentials: PublishCredentials, since: Date, until: Date): Promise<AccountMetrics> {
     this.accountCalls.push({ accountId: credentials.accountId, since, until });
     const outcome = this.accountScript.shift() ?? { type: 'ok' };
-    if (outcome.type !== 'ok') return Promise.reject(failure(outcome));
+    if (outcome.type !== 'ok' && outcome.type !== 'dailyPermission') return Promise.reject(failure(outcome));
     const days = [];
     for (let date = metaDate(since); date < metaDate(until); date = addDays(date, 1)) {
       days.push({ date, ...this.dayValues });
@@ -119,11 +135,17 @@ export class FakeInsights implements SocialInsights {
     const followers = this.followers.has(credentials.accountId)
       ? (this.followers.get(credentials.accountId) ?? null)
       : this.defaultFollowers;
+    if (outcome.type === 'dailyPermission')
+      return Promise.resolve({ followers, days: [], permissionMissing: true });
     return Promise.resolve({ followers, days });
   }
 }
 
-function failure(outcome: Exclude<FakeInsightsOutcome, { type: 'ok' }>): Error {
+/** Erro do roteiro; `ok`, `resolved` e `dailyPermission` não são erro (roteiro trocado de método). */
+function failure(outcome: FakeInsightsOutcome): Error {
+  if (outcome.type === 'ok' || outcome.type === 'resolved' || outcome.type === 'dailyPermission') {
+    return new Error(`Roteiro ${outcome.type} usado no método errado`);
+  }
   if (outcome.type === 'permission') return new InsightsPermissionError();
   if (outcome.type === 'gone') return new InsightsTargetGoneError();
   if (outcome.type === 'auth') return new ProviderAuthError(outcome.reason);

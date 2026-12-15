@@ -187,7 +187,9 @@ describe('[MET-01] coleta das métricas do post', () => {
     });
     expect(await collectPost(row.id, 'T1H')).toBe('COLLECTED');
 
-    expect(ig.postCalls).toEqual([{ accountId: igAccount, externalPostId: row.externalId, format: 'PHOTO' }]);
+    expect(ig.postCalls).toEqual([
+      { accountId: igAccount, externalPostId: row.externalId, format: 'PHOTO', privateVideo: false },
+    ]);
     const snaps = await snapshots(row.id);
     expect(snaps).toHaveLength(1);
     expect(snaps[0]).toMatchObject({ stage: 'T1H', views: 1200, reach: 900, saves: 7 });

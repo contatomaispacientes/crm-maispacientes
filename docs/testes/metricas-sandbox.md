@@ -79,7 +79,7 @@ Canal de teste autorizado no projeto do Google, com `youtube.readonly` e `yt-ana
 | 2 | A chamada 1 num vídeo privado ou não listado do canal | ⚠ Estatísticas presentes para o dono do token | | |
 | 3 | A chamada 1 num vídeo apagado | `items` vazio | | |
 | 4 | `GET youtube/v3/channels?part=statistics&id=<canal>` | ⚠ `subscriberCount` exato ou arredondado (3 algarismos)? Anotar; `hiddenSubscriberCount` num canal que oculta | | |
-| 5 | `GET youtubeanalytics/v2/reports?ids=channel==MINE&metrics=views&dimensions=day&startDate=&endDate=` (três últimos dias) | ⚠ Linhas por dia do Pacífico; anotar quantos dias de atraso até aparecer o dia | | |
+| 5 | `GET youtubeanalytics/v2/reports?ids=channel==MINE&metrics=views&dimensions=day&startDate=&endDate=` (cinco últimos dias) | ⚠ Linhas por dia do Pacífico; anotar quantos dias de atraso até aparecer o dia | | |
 | 6 | Com uma conta de marca (vários canais no mesmo login) | ⚠ `channel==MINE` devolve o canal conectado | | |
 | 7 | Cota no console do Google depois de um dia de coleta | Poucas unidades (1 por vídeo e marco, 1 do canal) | | |
 

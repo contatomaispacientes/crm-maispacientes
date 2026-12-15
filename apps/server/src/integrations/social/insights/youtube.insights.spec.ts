@@ -150,11 +150,11 @@ describe('YouTubeInsights.postMetrics', () => {
 describe('YouTubeInsights.accountMetrics', () => {
   const { since, until } = lastCompleteMetaDays(new Date('2026-12-13T12:00:00Z'), insights.dailyWindowDays);
 
-  it('[MTY-02.1] janela de três dias completos do Pacífico', () => {
-    expect(insights.dailyWindowDays).toBe(3);
+  it('[MTY-02.1] janela de cinco dias completos do Pacífico (a Analytics atrasa até ~72 h)', () => {
+    expect(insights.dailyWindowDays).toBe(5);
   });
 
-  it('[MTY-02.1] inscritos do canal e visualizações dos três dias, reach nulo', async () => {
+  it('[MTY-02.1] inscritos do canal e visualizações dos dias que a Analytics já tem, reach nulo', async () => {
     const calls = google(ok(channel.statistics), ok(channel.views));
 
     const result = await insights.accountMetrics(credentials, since, until);
@@ -179,7 +179,7 @@ describe('YouTubeInsights.accountMetrics', () => {
     expect(query.get('metrics')).toBe('views');
     expect(query.get('dimensions')).toBe('day');
     // `until` exclusivo: o último dia pedido é o anterior.
-    expect(query.get('startDate')).toBe('2026-12-10');
+    expect(query.get('startDate')).toBe('2026-12-08');
     expect(query.get('endDate')).toBe('2026-12-12');
     for (const call of calls) {
       expect(call.headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
@@ -205,13 +205,15 @@ describe('YouTubeInsights.accountMetrics', () => {
   });
 
   it.each(['insufficientPermissions', 'forbidden'])(
-    '[MTY-01.3] Analytics sem permissão (403 %s): InsightsPermissionError',
+    '[MTY-01.3] Analytics sem permissão (403 %s): mantém os inscritos e avisa permissionMissing',
     async (name) => {
       google(ok(channel.statistics), fail(name));
 
-      await expect(insights.accountMetrics(credentials, since, until)).rejects.toBeInstanceOf(
-        InsightsPermissionError,
-      );
+      await expect(insights.accountMetrics(credentials, since, until)).resolves.toEqual({
+        followers: 12300,
+        days: [],
+        permissionMissing: true,
+      });
     },
   );
 

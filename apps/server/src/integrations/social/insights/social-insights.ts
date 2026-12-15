@@ -49,13 +49,32 @@ export interface AccountMetrics {
   followers: number | null;
   /** Um item por dia da Meta pedido; vazio se a rede recusou as métricas diárias da conta. */
   days: AccountDay[];
+  /**
+   * A rede deu os seguidores, mas negou só a permissão das métricas diárias (YouTube sem a
+   * Analytics): a coleta grava os seguidores e registra `PERMISSION_MISSING` (MTY-01.3).
+   */
+  permissionMissing?: boolean;
 }
+
+/** O que a coleta sabe do destino além do id externo (spec 10, MTY-01.4). Nunca token. */
+export interface PostMetricsTarget {
+  /** Publicado como privado (TikTok `SELF_ONLY`): a rede não tem métricas dele. */
+  privateVideo: boolean;
+}
+
+/**
+ * Métricas do post e, quando o adapter descobriu o id definitivo do post na rede (TikTok: o
+ * `publish_id` guardado enquanto o vídeo estava em moderação), o id e o link para gravar no destino.
+ */
+export type PostMetricsResult = MetricValues & {
+  resolved?: { externalId: string; permalink: string | null };
+};
 
 export interface SocialInsights {
   readonly platform: InsightsPlatform;
   /**
    * Quantos dias completos da rede a coleta diária pede (`lastCompleteMetaDays(now, n)`, spec 10,
-   * seção 4.2): Meta 2, YouTube 3 (a Analytics chega com atraso), TikTok 0 (só seguidores).
+   * seção 4.2): Meta 2, YouTube 5 (a Analytics chega com até ~72 h de atraso), TikTok 0 (só seguidores).
    */
   readonly dailyWindowDays: number;
   /** Métricas acumuladas do post (`externalPostId` = `post_targets.external_id`). */
@@ -63,7 +82,8 @@ export interface SocialInsights {
     credentials: PublishCredentials,
     externalPostId: string,
     format: PostFormat,
-  ): Promise<MetricValues>;
+    target?: PostMetricsTarget,
+  ): Promise<PostMetricsResult>;
   /**
    * Seguidores agora e alcance e visualizações de cada dia da Meta em `[since, until)`. Passe
    * fronteiras de dia da Meta (`lastCompleteMetaDays`).
