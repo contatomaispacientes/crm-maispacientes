@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import type { Browser, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { E2E } from '../fixtures/constants';
@@ -24,6 +25,39 @@ export async function login(page: Page, email: string, redirect: string): Promis
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha', { exact: true }).fill(E2E.password);
   await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+}
+
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+/** Código TOTP atual (RFC 6238: HMAC-SHA1, 6 dígitos, 30 s), como o app autenticador. */
+export function totpCode(secretBase32: string, now = Date.now()): string {
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (const char of secretBase32) {
+    value = ((value << 5) | BASE32.indexOf(char)) & 0xffff;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(now / 30_000)));
+  const mac = createHmac('sha1', Buffer.from(bytes)).update(counter).digest();
+  const offset = mac[mac.length - 1]! & 0x0f;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+/** Entra como o OWNER do E2E: senha e depois o código de 6 números (2 etapas obrigatórias). */
+export async function loginOwner(page: Page, redirect: string): Promise<void> {
+  await page.goto(`/login?redirect=${encodeURIComponent(redirect)}`);
+  await page.getByLabel('E-mail').fill(E2E.ownerEmail);
+  await page.getByLabel('Senha', { exact: true }).fill(E2E.password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Código de 6 números').fill(totpCode(E2E.ownerTotpSecret));
+  await page.getByRole('button', { name: 'Confirmar' }).click();
   await expect(page).not.toHaveURL(/\/login/);
 }
 

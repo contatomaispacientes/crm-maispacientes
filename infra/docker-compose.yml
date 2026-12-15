@@ -23,6 +23,15 @@ x-app: &app
     driver: json-file
     options: { max-size: '20m', max-file: '5' }
 
+# Logo da agência no relatório mensal em PDF (spec 07, decisão 2): a pasta `infra/branding` da VPS,
+# só leitura, em api (download) e worker (envio por e-mail). Sem o arquivo, o PDF usa o nome da
+# agência em texto. O `environment` tem precedência sobre o `app.env`. Ver docs/deploy.md.
+x-report-logo: &report-logo
+  volumes:
+    - ./branding:/app/branding:ro
+  environment:
+    REPORT_LOGO_PATH: ${REPORT_LOGO_PATH:-/app/branding/logo.png}
+
 services:
   web:
     image: ${IMAGE_PREFIX}-web:${APP_VERSION:-latest}
@@ -38,7 +47,7 @@ services:
       options: { max-size: '10m', max-file: '3' }
 
   api:
-    <<: *app
+    <<: [*app, *report-logo]
     command: ['node', '--enable-source-maps', 'dist/main.api.js']
     networks:
       default: {}
@@ -59,7 +68,7 @@ services:
   # Compartilha a VPS com o Financeiro (ADR-010): limite de CPU baixo e fila de mídia com pouca concorrência.
   # Na rede `edge` só para alcançar o storage pelo endereço público (ADR-016); não recebe tráfego.
   worker:
-    <<: *app
+    <<: [*app, *report-logo]
     command: ['node', '--enable-source-maps', 'dist/main.worker.js']
     networks:
       default: {}
