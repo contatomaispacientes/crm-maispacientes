@@ -11,7 +11,6 @@ import { DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { useCan } from '@/lib/permissions';
-import { saveBlob } from './download-file';
 import { monthLabel, previousMonth, reportMonths } from './report-months';
 import {
   REPORT_MAX_RECIPIENTS,
@@ -52,7 +51,6 @@ export function ReportSection({
 
   const download = useMutation({
     mutationFn: () => reportsApi.downloadMonthly(locationId, month),
-    onSuccess: ({ blob, fileName }) => saveBlob(blob, fileName ?? `relatorio-${month}.pdf`),
     onError: (error) => toast.error(reportErrorMessage(error)),
   });
 

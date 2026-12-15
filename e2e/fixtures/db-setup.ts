@@ -5,7 +5,8 @@
  *   tsx ../../e2e/fixtures/db-setup.ts --clean   (global-teardown: apaga os posts do E2E)
  *
  * Agência própria ("Agência E2E"), isolada da agência do seed: três sub-contas, três MANAGER
- * (um por arquivo de teste, para não esbarrar no limite de login nem na rotação do refresh), contas
+ * (um por arquivo de teste, para não esbarrar no limite de login nem na rotação do refresh), um
+ * OWNER com 2 etapas (segredo TOTP fixo do E2E, cifrado com a `TOKEN_ENCRYPTION_KEY` de dev), contas
  * falsas ACTIVE (as quatro redes na principal, só o Facebook nas outras; sem grant nem token: o
  * publisher é o falso, com `NODE_ENV=test`).
  * A cada execução apaga os posts e as importações das sub-contas E2E e recria os posts de base.
@@ -15,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { fromZonedParts, localDate, normalizeSearch } from '@crmsociais/shared';
 import { hashPassword } from '../../apps/server/src/common/security/password-hasher';
+import { SecretCipher } from '../../apps/server/src/common/security/secret-cipher';
 import { runInTenant } from '../../apps/server/src/common/tenant/tenant-context';
 import type { SocialPlatform } from '../../apps/server/src/generated/prisma/client';
 import { AppPrismaService } from '../../apps/server/src/prisma/app-prisma.service';
@@ -31,13 +33,15 @@ const ACCOUNTS: { platform: SocialPlatform; type: string; authProvider: string; 
 const LOCATIONS = [E2E.locationId, E2E.volumeLocationId, E2E.loopLocationId] as const;
 
 /**
- * Apaga os posts da sub-conta (o post-modelo leva a série junto) e depois as importações, que os
- * posts referenciam com `ON DELETE RESTRICT`.
+ * Apaga os posts da sub-conta (o post-modelo leva a série junto), depois as importações, que os
+ * posts referenciam com `ON DELETE RESTRICT`, e o envio mensal do relatório (um scheduler de dev
+ * não manda e-mail do E2E; o teste da spec 07 começa do envio desligado).
  */
 async function clearPosts(prisma: AppPrismaService, locationId: string) {
   await prisma.tenantTransaction(async (tx) => {
     await tx.post.deleteMany({ where: { locationId } });
     await tx.postImport.deleteMany({ where: { locationId } });
+    await tx.reportSettings.deleteMany({ where: { locationId } });
   });
 }
 
@@ -72,6 +76,8 @@ async function main() {
     }
     return;
   }
+  const encryptionKey = process.env['TOKEN_ENCRYPTION_KEY'];
+  if (!encryptionKey) throw new Error('TOKEN_ENCRYPTION_KEY ausente no ambiente do E2E.');
   const passwordHash = await hashPassword(E2E.password);
   // Mês A: criar e arrastar; mês B: adiar em massa. Ambos no futuro inteiro.
   const monthA = monthStart(1);
@@ -122,6 +128,33 @@ async function main() {
             update: { role: 'MANAGER' },
           });
           users[key] = user.id;
+        }
+        // OWNER (spec 07): acesso a todas as sub-contas; 2 etapas obrigatórias, com o passo usado zerado
+        // a cada execução para o código do teste não ser recusado como repetido.
+        const totp = {
+          totpSecret: new SecretCipher({ TOKEN_ENCRYPTION_KEY: encryptionKey }).encrypt(E2E.ownerTotpSecret),
+          totpEnabledAt: new Date(),
+          totpLastStep: null,
+        };
+        const owner = await tx.user.findUnique({ where: { email: E2E.ownerEmail } });
+        if (owner && owner.agencyId !== E2E.agencyId)
+          throw new Error('E-mail do E2E já usado em outra agência.');
+        if (owner) {
+          await tx.user.update({
+            where: { id: owner.id },
+            data: { passwordHash, active: true, agencyRole: 'OWNER', ...totp },
+          });
+        } else {
+          await tx.user.create({
+            data: {
+              agencyId: E2E.agencyId,
+              name: 'E2E owner',
+              email: E2E.ownerEmail,
+              agencyRole: 'OWNER',
+              passwordHash,
+              ...totp,
+            },
+          });
         }
         return { users };
       }),

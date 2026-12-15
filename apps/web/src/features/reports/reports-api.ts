@@ -8,7 +8,7 @@ import {
   type ReportSettingsResponse,
 } from '@crmsociais/shared';
 import { get, post, put } from '@/lib/api';
-import { fetchFile } from './download-file';
+import { downloadFile } from '@/lib/download';
 
 export { REPORT_MAX_RECIPIENTS };
 export { reportErrorMessage } from '@/features/metrics/report-errors';
@@ -28,8 +28,9 @@ export const reportsApi = {
     post<ReportSendResponse>(`${base(locationId)}/reports/monthly/send`, {
       month,
     } satisfies ReportSendInput),
+  /** REL-03.1: baixa o PDF do mês; devolve o nome do arquivo. */
   downloadMonthly: (locationId: string, month: string) =>
-    fetchFile(`${base(locationId)}/reports/monthly`, { month }),
+    downloadFile(`${base(locationId)}/reports/monthly`, { month }, `relatorio-${month}.pdf`),
 };
 
 export const reportsKeys = {
