@@ -16,5 +16,7 @@ import { PostsService } from './posts.service';
     BulkService,
     { provide: PostDispatcher, useClass: ApiPostDispatcher },
   ],
+  // A importação CSV (spec 06) cria, agenda e apaga pelo mesmo service.
+  exports: [PostsService],
 })
 export class PostsModule {}

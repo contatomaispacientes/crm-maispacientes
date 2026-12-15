@@ -9,6 +9,7 @@ import { AuditModule } from '../modules/audit/audit.module';
 import { AuthModule } from '../modules/auth/auth.module';
 import { ConnectionsModule } from '../modules/connections/connections.module';
 import { HealthModule } from '../modules/health/health.module';
+import { ImportsModule } from '../modules/imports/imports.module';
 import { MediaModule } from '../modules/media/media.module';
 import { MetricsModule } from '../modules/metrics/metrics.module';
 import { PostsModule } from '../modules/posts/posts.module';
@@ -30,6 +31,7 @@ import { CoreModule } from './core.module';
     AuthModule,
     ConnectionsModule,
     HealthModule,
+    ImportsModule,
     MediaModule,
     MetricsModule,
     PostsModule,

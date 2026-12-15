@@ -10,6 +10,15 @@ export interface IsolationCase {
   body?: object;
 }
 
+/** Linha válida de importação CSV (LOP-05.2). */
+const IMPORT_ROW = {
+  line: 2,
+  date: '10/05/2027',
+  time: '09:00',
+  accounts: 'Página',
+  caption: 'Invasão',
+};
+
 export const ISOLATION_CASES: IsolationCase[] = [
   { method: 'GET', path: '/locations/:locationId' },
   { method: 'PATCH', path: '/locations/:locationId', body: { name: 'Invadida' } },
@@ -91,4 +100,16 @@ export const ISOLATION_CASES: IsolationCase[] = [
     path: '/locations/:locationId/posts/:postId/targets/:targetId/resolve',
     body: { action: 'CANCEL' },
   },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/imports/preview',
+    body: { rows: [IMPORT_ROW] },
+  },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/imports',
+    body: { fileName: 'invasao.csv', mode: 'DRAFTS', rows: [IMPORT_ROW] },
+  },
+  { method: 'GET', path: '/locations/:locationId/imports' },
+  { method: 'POST', path: '/locations/:locationId/imports/:importId/undo' },
 ];
