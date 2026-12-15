@@ -22,6 +22,7 @@ const PAGE = `/l/${LOCATION_A}/estatisticas`;
 const ACCOUNT_IG = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ACCOUNT_FB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const ACCOUNT_TT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const ACCOUNT_YT = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
 const account = (id: string, platform: SocialAccountDto['platform'], name: string): SocialAccountDto => ({
   id,
@@ -31,8 +32,10 @@ const account = (id: string, platform: SocialAccountDto['platform'], name: strin
       ? 'INSTAGRAM_BUSINESS'
       : platform === 'FACEBOOK'
         ? 'FACEBOOK_PAGE'
-        : 'TIKTOK_PROFILE',
-  authProvider: platform === 'TIKTOK' ? 'TIKTOK' : 'META_FACEBOOK',
+        : platform === 'TIKTOK'
+          ? 'TIKTOK_PROFILE'
+          : 'YOUTUBE_CHANNEL',
+  authProvider: platform === 'TIKTOK' ? 'TIKTOK' : platform === 'YOUTUBE' ? 'GOOGLE' : 'META_FACEBOOK',
   name,
   username: null,
   avatarUrl: null,
@@ -49,6 +52,7 @@ const accounts = [
   account(ACCOUNT_IG, 'INSTAGRAM', 'Dra. Alfa'),
   account(ACCOUNT_FB, 'FACEBOOK', 'Página Alfa'),
   account(ACCOUNT_TT, 'TIKTOK', 'Alfa no TikTok'),
+  account(ACCOUNT_YT, 'YOUTUBE', 'Canal Alfa'),
 ];
 
 const kpi = (value: number | null, previous: number | null, deltaPct: number | null): KpiValue => ({
@@ -249,6 +253,26 @@ describe('Estatísticas: filtros na URL', () => {
     expect(within(popover).getByText('Dra. Alfa')).toBeInTheDocument();
     expect(within(popover).getByText('Página Alfa')).toBeInTheDocument();
     expect(within(popover).getByText('Alfa no TikTok')).toBeInTheDocument();
+    expect(within(popover).getByText('Canal Alfa')).toBeInTheDocument();
+  });
+
+  it('[MTY-03.1] o filtro de redes traz Instagram, Facebook, TikTok e YouTube e escreve na URL', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
+    const { router } = renderApp(PAGE);
+    await screen.findByTestId('kpi-reach-value');
+    const group = screen.getByRole('group', { name: 'Redes' });
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Instagram', 'Facebook', 'TikTok', 'YouTube']);
+
+    await user.click(within(group).getByRole('button', { name: 'TikTok' }));
+    await user.click(within(group).getByRole('button', { name: 'YouTube' }));
+    expect(search(router).redes).toBe('TIKTOK,YOUTUBE');
+    await waitFor(() => expect(lastQuery(calls, 'overview').platforms).toBe('TIKTOK,YOUTUBE'));
+    expect(within(group).getByRole('button', { name: 'YouTube' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('[MET-04.1] período personalizado acima de 93 dias não é aplicado', async () => {
@@ -383,6 +407,64 @@ describe('Estatísticas: série, Top 5 e tabela', () => {
     expect(within(second!).getAllByText('—')).toHaveLength(8);
   });
 
+  it('[MTY-01.4] destino encerrado sem coleta mostra "Sem métricas na rede"', async () => {
+    setup({
+      postsHandler: () =>
+        json({
+          ...postsResponse,
+          items: [
+            item({
+              targetId: 't3',
+              postId: 'p3',
+              accountId: ACCOUNT_TT,
+              platform: 'TIKTOK',
+              format: 'VIDEO',
+              captionExcerpt: 'Vídeo privado no TikTok',
+              permalink: null,
+              stage: null,
+              done: true,
+              collectedAt: null,
+              views: null,
+              reach: null,
+              likes: null,
+              comments: null,
+              shares: null,
+              saves: null,
+              engagement: null,
+              engagementRate: null,
+            }),
+          ],
+          total: 1,
+        }),
+    });
+    renderApp(PAGE);
+    const table = await screen.findByRole('table', { name: 'Posts publicados no período' });
+    const [, row] = within(table).getAllByRole('row');
+    expect(within(row!).getByText('Sem métricas na rede')).toBeInTheDocument();
+    expect(within(row!).queryByText('Aguardando primeira coleta')).not.toBeInTheDocument();
+    expect(within(row!).getByText('Alfa no TikTok')).toBeInTheDocument();
+  });
+
+  it('[MTY-03.1] o alcance diário da conta é rotulado pelo dia da rede', async () => {
+    setup();
+    renderApp(PAGE);
+    await screen.findByRole('table', { name: 'Série diária' });
+    expect(screen.getByText('Alcance da conta: Dia da rede (horário do Pacífico).')).toBeInTheDocument();
+    expect(screen.queryByText(/Dia da Meta/)).not.toBeInTheDocument();
+  });
+
+  it('[MTY-03.2] o tooltip da taxa explica a base de alcance ou visualizações', async () => {
+    const user = userEvent.setup();
+    setup();
+    renderApp(PAGE);
+    await user.click(await screen.findByRole('button', { name: 'Como é calculado: Taxa de engajamento' }));
+    expect(
+      await screen.findByText(
+        'Engajamento ÷ alcance (ou ÷ visualizações, nas redes que não informam alcance)',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('[MET-07.1] a linha de total bate com os KPIs', async () => {
     setup();
     renderApp(PAGE);
@@ -427,7 +509,7 @@ describe('Estatísticas: estados', () => {
     const { calls } = setup({ socialAccounts: [] });
     renderApp(PAGE);
     expect(
-      await screen.findByRole('heading', { name: 'Conecte Instagram ou Facebook para ver estatísticas' }),
+      await screen.findByRole('heading', { name: 'Conecte uma rede social para ver estatísticas' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ir para Contas' })).toHaveAttribute(
       'href',

@@ -11,7 +11,7 @@ import {
   YAxis,
   type TooltipContentProps,
 } from 'recharts';
-import type { MetricsDay } from '@crmsociais/shared';
+import { METRIC_NETWORK_DAY_LABEL, type MetricsDay } from '@crmsociais/shared';
 import { formatCalendarDate } from '@/features/posts/calendar/calendar-format';
 import { cn } from '@/lib/utils';
 import { formatCompact, formatCount, shortDate } from './metrics-format';
@@ -21,9 +21,9 @@ type LineMetric = 'followers' | 'accountReach';
 
 const BAR_LABEL: Record<BarMetric, string> = { posts: 'Publicações', engagement: 'Engajamento' };
 const LINE_LABEL: Record<LineMetric, string> = { followers: 'Seguidores', accountReach: 'Alcance da conta' };
-/** O alcance diário da conta vem no dia da Meta, não no fuso da sub-conta (seção 2 da spec 04). */
+/** O alcance diário da conta vem no dia da rede, não no fuso da sub-conta (seção 2 das specs 04 e 10). */
 const LINE_NOTE: Partial<Record<LineMetric, string>> = {
-  accountReach: 'Dia da Meta (horário do Pacífico)',
+  accountReach: METRIC_NETWORK_DAY_LABEL,
 };
 
 const AXIS = { fontSize: 11, fill: 'var(--muted-foreground)' };
@@ -245,6 +245,7 @@ function DailyTable({ days }: { days: MetricsDay[] }) {
           </tbody>
         </table>
       </div>
+      <p className="mt-1 text-xs text-muted-foreground">Alcance da conta: {METRIC_NETWORK_DAY_LABEL}.</p>
     </details>
   );
 }

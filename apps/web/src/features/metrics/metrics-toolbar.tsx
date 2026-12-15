@@ -65,7 +65,7 @@ export function MetricsToolbar({
         <fieldset>
           <legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">Contas</legend>
           {accounts.length === 0 && (
-            <p className="px-2 py-1.5 text-muted-foreground">Nenhuma conta Instagram ou Facebook.</p>
+            <p className="px-2 py-1.5 text-muted-foreground">Nenhuma conta conectada.</p>
           )}
           {accounts.map((account) => {
             const checked = state.accountIds.includes(account.id);

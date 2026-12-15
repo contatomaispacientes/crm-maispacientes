@@ -133,7 +133,7 @@ export interface MetricTotals {
   shares: number | null;
   saves: number | null;
   engagement: number | null;
-  /** Σ engajamento ÷ Σ alcance dos posts com alcance > 0 (fração). */
+  /** Σ engajamento ÷ Σ base dos posts com base > 0 (fração; base = alcance ou visualizações, MTY-03.2). */
   engagementRate: number | null;
 }
 
@@ -150,6 +150,11 @@ export interface MetricsPostItem {
   permalink: string | null;
   /** Marco do valor exibido; nulo = "Aguardando primeira coleta" (MET-03.3). */
   stage: MetricStage | null;
+  /**
+   * Coleta encerrada (`post_metrics.done`). Com `stage` nulo = "Sem métricas na rede" (post sumido
+   * ou TikTok privado, MTY-01.4). Opcional até o servidor preencher (tarefa 4 da spec 10).
+   */
+  done?: boolean;
   collectedAt: string | null;
   views: number | null;
   reach: number | null;
