@@ -97,7 +97,7 @@ export function StatisticsPage() {
     page: 1,
     pageSize: TOP_POSTS,
   };
-  // Espera a lista de contas: sem Instagram nem Facebook, nada a consultar.
+  // Espera a lista de contas: sem conta de rede com métricas, nada a consultar.
   const enabled = Boolean(locationId) && !accountsQuery.isPending && !noAccounts;
 
   const overview = useQuery({
@@ -135,7 +135,7 @@ export function StatisticsPage() {
         <section className="rounded-lg border bg-card">
           <EmptyState
             icon={<ChartColumn aria-hidden className="size-6" />}
-            title="Conecte Instagram ou Facebook para ver estatísticas"
+            title="Conecte uma rede social para ver estatísticas"
             description="As métricas dos posts publicados pelo sistema aparecem aqui depois da conexão."
             action={
               <Button asChild variant="outline">

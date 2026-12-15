@@ -126,7 +126,7 @@ Sem tabela nova. Migration `<timestamp>_metricas_tiktok_youtube`:
 ### 4.5 Web
 
 - Filtro de redes com as quatro (ícones já existentes do composer); "—" nas colunas nulas, como hoje.
-- Linha de destino encerrado sem nenhuma coleta: "Sem métricas na rede" no lugar de "Aguardando primeira coleta".
+- Linha de destino encerrado sem nenhuma coleta: "Sem métricas na rede" no lugar de "Aguardando primeira coleta". A linha da tabela (`MetricsPostItem`) ganha `done?: boolean` (`post_metrics.done`), preenchido pela tarefa 4; `stage` nulo com `done` = "Sem métricas na rede".
 - Tooltip da taxa e o rótulo "dia da rede" vindos do shared.
 
 ### 4.6 Testes
@@ -154,7 +154,7 @@ Sem tabela nova. Migration `<timestamp>_metricas_tiktok_youtube`:
 - [ ] 4. **Coleta e consultas no servidor**
   - `INSIGHTS_PLATFORMS` e registro com as quatro, `dailyWindowDays` no `collect.service`, sweep, CTE com a base, CSV, PDF, melhor horário; testes de integração de 4.6.
   - _Requisitos: MTY-01.1, MTY-01.4, MTY-02.1, MTY-02.2, MTY-03.1–03.4, MTY-04.1, MTY-NF3_
-- [ ] 5. **Web**
+- [x] 5. **Web**
   - Filtro com quatro redes, "Sem métricas na rede", tooltip e rótulo do shared; testes.
   - _Requisitos: MTY-01.4, MTY-03.1, MTY-03.2_
 
@@ -184,3 +184,4 @@ Sem tabela nova. Migration `<timestamp>_metricas_tiktok_youtube`:
 | 15/12/2026 | Tarefa 3 (adapter do YouTube): `dailyWindowDays` no contrato (Meta 2 nos adapters e no falso, que segue a rede: YouTube 3, TikTok 0); 401 vira `ProviderAuthError` (`AUTH_ERROR`) como na seção 2, embora a publicação e a conexão tratem 401 do Google como temporário; além da seção 2: canal ausente de `items` vira `ProviderAuthError` (`ACCOUNT_UNAVAILABLE`, como na conexão), relatório da Analytics recusado com 400 mantém os inscritos com os dias vazios (regra do Facebook para métrica recusada), e dia ainda sem linha na Analytics fica fora da resposta (a próxima coleta completa). |
 | 15/12/2026 | Merge das tarefas 2 e 3: o 401 do YouTube na coleta passa a temporário (`ProviderTemporaryError`), como na publicação e na verificação da spec 01; a reconexão fica com a renovação do token (`invalid_grant`). Tabela de erros da seção 2 ajustada. |
 | 15/12/2026 | Tarefa 1: além de 4.2, o shared exporta `METRIC_NETWORK_DAY_LABEL` ("Dia da rede (horário do Pacífico)") para o rótulo do dia da rede, que hoje fica só no web; o melhor horário já usa a base (`m.views` no SELECT e `reach > 0 OR views > 0`), mudança mínima para compilar. |
+| 15/12/2026 | Tarefa 5 (web): `MetricsPostItem` do shared ganha `done?: boolean` (a linha não dizia se a coleta estava encerrada; a tarefa 4 preenche no servidor, opcional até lá); o rótulo "dia da rede" também aparece abaixo da tabela da série diária (o tooltip do gráfico não é acessível a leitor de tela); textos de estado vazio genéricos ("Conecte uma rede social…", "Nenhuma conta conectada.") e o resumo do relatório mensal cita as quatro redes. A visão da agência não tem filtro de redes na tela (consulta todas). |

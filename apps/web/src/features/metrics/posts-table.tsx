@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, ExternalLink, FileText, Film } from 'lucide-react';
 import {
+  METRIC_STAGE_GONE_LABEL,
   METRIC_STAGE_LABELS,
   PLATFORM_LABELS,
   type MetricsPostItem,
@@ -147,6 +148,8 @@ export function PostsTable({
                     <span className="font-medium text-foreground">{METRIC_STAGE_LABELS[item.stage]}</span> ·{' '}
                     {formatDateTimeIn(item.collectedAt, timeZone)}
                   </>
+                ) : item.done ? (
+                  METRIC_STAGE_GONE_LABEL
                 ) : (
                   'Aguardando primeira coleta'
                 )}

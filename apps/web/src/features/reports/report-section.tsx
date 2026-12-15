@@ -70,8 +70,8 @@ export function ReportSection({
           Relatório mensal
         </h2>
         <p className="text-xs text-muted-foreground">
-          PDF com os números do mês, o alcance diário e os 5 posts de maior engajamento (Instagram e
-          Facebook).
+          PDF com os números do mês, o alcance diário e os 5 posts de maior engajamento (Instagram, Facebook,
+          TikTok e YouTube).
         </p>
       </div>
 
