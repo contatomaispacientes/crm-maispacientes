@@ -2,9 +2,9 @@ import {
   ApprovalActionBody,
   type ApprovalActionInput,
   type ApprovalEvent,
-  type ApprovalMode,
   ApprovalModeBody,
   type ApprovalModeInput,
+  type LocationDetailDto,
   type PostDetail,
   UuidSchema,
 } from '@crmsociais/shared';
@@ -15,7 +15,9 @@ import { CurrentAuth } from '../../common/auth/current-auth.decorator';
 import { Requires } from '../../common/auth/requires.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { RateLimit } from '../../common/throttling/rate-limit.decorator';
+import { tenantContext } from '../../common/tenant/tenant-context';
 import { PostsService } from '../posts/posts.service';
+import { LocationsService } from '../tenancy/locations.service';
 import { ApprovalService } from './approval.service';
 
 const uuid = new ZodValidationPipe(UuidSchema);
@@ -31,6 +33,7 @@ export class ApprovalsController {
   constructor(
     private readonly approvals: ApprovalService,
     private readonly posts: PostsService,
+    private readonly locations: LocationsService,
   ) {}
 
   @Requires('POSTS_EDIT')
@@ -65,7 +68,9 @@ export class ApprovalsController {
   async setMode(
     @Param('locationId', uuid) locationId: string,
     @Body(new ZodValidationPipe(ApprovalModeBody)) body: ApprovalModeInput,
-  ): Promise<{ mode: ApprovalMode }> {
-    return { mode: await this.approvals.setMode(locationId, body.mode) };
+  ): Promise<LocationDetailDto> {
+    await this.approvals.setMode(locationId, body.mode);
+    // A sub-conta como em `GET /locations/:id`, já com o modo novo.
+    return { ...(await this.locations.getDetail(locationId)), myRole: tenantContext.get().locationRole! };
   }
 }

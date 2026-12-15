@@ -141,4 +141,12 @@ export const ISOLATION_CASES: IsolationCase[] = [
   },
   { method: 'GET', path: '/locations/:locationId/posts/:postId/approval-events' },
   { method: 'PUT', path: '/locations/:locationId/approval-mode', body: { mode: 'INTERNAL' } },
+  // Spec 08 (link de aprovação do cliente).
+  { method: 'GET', path: '/locations/:locationId/approval-links' },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/approval-links',
+    body: { fromDate: '2027-05-01', toDate: '2027-05-31' },
+  },
+  { method: 'POST', path: '/locations/:locationId/approval-links/:linkId/revoke' },
 ];

@@ -80,6 +80,7 @@ export function CalendarPage() {
     ...(state.status.length > 0 && { status: state.status }),
     ...(state.accountIds.length > 0 && { accountIds: state.accountIds }),
     ...(state.platform && { platform: state.platform }),
+    ...(state.approval && { approval: state.approval }),
     ...(state.q && { q: state.q }),
   };
   const filters: PostsFilters = {

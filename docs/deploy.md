@@ -34,6 +34,22 @@ Em `/opt/crmsociais/infra` (o `deploy.yml` envia o resto da pasta; estes dois fi
 
 Em `/opt/edge`: `docker-compose.yml`, `Caddyfile`, `sites/` e `.env` (a partir de `infra/edge/.env.example`, com `APP_DOMAIN`, `STATUS_DOMAIN` e `MEDIA_DOMAIN`).
 
+## Logo do relatório mensal (spec 07)
+
+O PDF do relatório mensal (download nas Estatísticas, pela `api`, e envio por e-mail, pelo `worker`) traz o logo da agência no cabeçalho. Não há tela de upload (decisão 2 da spec 07): é um arquivo na VPS.
+
+- **Onde.** `/opt/crmsociais/infra/branding/logo.png`. O Compose monta `infra/branding` em `/app/branding`, **somente leitura**, na `api` e no `worker`, e define `REPORT_LOGO_PATH=/app/branding/logo.png`. Para outro nome (ex.: `logo.jpg`), ponha `REPORT_LOGO_PATH=/app/branding/logo.jpg` no `infra/.env` (caminho dentro do contêiner; o do Compose tem precedência sobre o `app.env`).
+- **Formato.** PNG ou JPEG (o que o `pdfkit` lê; SVG e WebP não). Logo horizontal, fundo transparente ou branco, cerca de 600 × 170 px: o PDF encaixa a imagem em 140 × 40 pt no canto do cabeçalho, com o nome da agência logo abaixo.
+- **Permissão.** Legível pelo usuário `node` do contêiner (uid 1000): `chmod 644`. O `deploy.yml` não envia nem apaga nada em `infra/branding`.
+- **Trocar o logo.** Substituir o arquivo e `docker compose restart api worker` (cada processo lê o arquivo uma vez e guarda).
+- **Sem o arquivo** (ou ilegível, ou em formato que o `pdfkit` não lê): o relatório sai normalmente, com o nome da agência em texto no lugar do logo. Arquivo ausente ou sem permissão gera um aviso `report_logo_unreadable` no log do processo (uma vez); nada falha.
+
+```bash
+mkdir -p /opt/crmsociais/infra/branding
+cp logo.png /opt/crmsociais/infra/branding/logo.png && chmod 644 /opt/crmsociais/infra/branding/logo.png
+cd /opt/crmsociais/infra && docker compose restart api worker
+```
+
 ## Segredos do GitHub
 
 `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (chave só do deploy), `VPS_KNOWN_HOSTS` (`ssh-keyscan -t ed25519 <host>`). Variável opcional `VITE_SENTRY_DSN`. O push no GHCR usa o `GITHUB_TOKEN`; na VPS, um `docker login ghcr.io` único com um token `read:packages`.

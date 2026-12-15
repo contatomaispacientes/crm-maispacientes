@@ -5,6 +5,7 @@ import { IdentityModule } from '../common/auth/identity.module';
 import { NotFoundFallback } from '../common/http/not-found.fallback';
 import { UndeclaredInputInterceptor } from '../common/http/undeclared-input.interceptor';
 import { ThrottlingModule } from '../common/throttling/throttling.module';
+import { ApprovalLinksModule } from '../modules/approvals/approval-links.module';
 import { ApprovalsModule } from '../modules/approvals/approvals.module';
 import { AuditModule } from '../modules/audit/audit.module';
 import { AuthModule } from '../modules/auth/auth.module';
@@ -32,6 +33,7 @@ import { CoreModule } from './core.module';
     ThrottlingModule,
     AccessModule,
     AgencyOverviewModule,
+    ApprovalLinksModule,
     ApprovalsModule,
     AuditModule,
     AuthModule,

@@ -11,6 +11,7 @@ import {
 } from '@crmsociais/shared';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { PlatformIcon } from '@/features/connections/platform-icon';
+import { ApprovalBadge } from '@/features/approvals/approval-badge';
 import { cn } from '@/lib/utils';
 import { POST_STATUS_LABEL, STATUS_TONE_CLASS, TARGET_STATUS_LABEL } from '../post-labels';
 import { SeriesIcon } from '../series-icon';
@@ -59,7 +60,8 @@ export function cardProblems(item: CalendarItem): string[] {
   const isAccountHold = (reason: string | null) => reason !== 'OVERDUE' && reason !== 'APPROVAL_PENDING';
   if (held.some((target) => isAccountHold(target.holdReason))) problems.push('Retido: reconectar');
   if (held.some((target) => target.holdReason === 'OVERDUE')) problems.push('Retido: horário passou');
-  if (held.some((target) => target.holdReason === 'APPROVAL_PENDING')) problems.push('Retido: aguardando aprovação');
+  if (held.some((target) => target.holdReason === 'APPROVAL_PENDING'))
+    problems.push('Retido: aguardando aprovação');
   if (item.conflict) problems.push('Conflito de horário');
   return problems;
 }
@@ -129,6 +131,7 @@ export function PostCard({
                 Rascunho
               </span>
             )}
+            <ApprovalBadge status={item.approvalStatus} size="compact" className="truncate" />
             {item.seriesId && <SeriesIcon className="size-3 text-muted-foreground" />}
             <TargetDots targets={item.targets} accounts={accounts} />
           </span>
@@ -255,6 +258,12 @@ function PostPreview({
           {status.label}
         </span>
       </div>
+      {item.approvalStatus && item.approvalStatus !== 'NONE' && (
+        <p className="flex items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground">Aprovação:</span>
+          <ApprovalBadge status={item.approvalStatus} />
+        </p>
+      )}
       {item.thumbnail && (
         <div className="relative">
           {item.thumbnail.kind === 'IMAGE' ? (

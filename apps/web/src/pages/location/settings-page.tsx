@@ -5,8 +5,12 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Trash2, UserPlus, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  APPROVAL_MODE_DESCRIPTIONS,
+  APPROVAL_MODE_LABELS,
+  APPROVAL_MODES,
   LocationCreateSchema,
   LOCATION_ROLES,
+  type ApprovalMode,
   type LocationCreateInput,
   type LocationDetailDto,
   type LocationRole,
@@ -23,14 +27,17 @@ import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { Table, TBody, Td, Th, THead } from '@/components/ui/table';
+import { approvalsApi } from '@/features/approvals/approvals-api';
+import { locationApprovalMode } from '@/features/approvals/location-mode';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { agencyErrorMessage } from '@/lib/agency-errors';
 import { hasCode } from '@/lib/auth-errors';
 import { LOCATION_ROLE_LABEL } from '@/lib/labels';
 import { locationApi } from '@/lib/location-api';
+import { postErrorMessage } from '@/features/posts/post-errors';
 import { useCan } from '@/lib/permissions';
 
-/** Configurações da sub-conta (FND-11.7): nome, fuso e membros. */
+/** Configurações da sub-conta (FND-11.7): nome, fuso, modo de aprovação (APR-01.1) e membros. */
 export function SettingsPage() {
   const location = useCurrentLocation();
   const can = useCan();
@@ -46,6 +53,7 @@ export function SettingsPage() {
       )}
       <div className="space-y-6">
         <DetailsSection location={location} editable={can('LOCATIONS_MANAGE') && !archived} />
+        <ApprovalSection location={location} editable={can('POSTS_PUBLISH') && !archived} />
         <MembersSection location={location} editable={can('USERS_MANAGE') && !archived} />
       </div>
     </>
@@ -107,6 +115,76 @@ function DetailsSection({ location, editable }: { location: LocationDetailDto; e
           <SubmitButton pending={save.isPending}>Salvar</SubmitButton>
         ) : (
           <p className="text-muted-foreground">Só donos e administradores alteram estes dados.</p>
+        )}
+      </form>
+    </section>
+  );
+}
+
+/**
+ * Modo de aprovação da sub-conta (APR-01.1): só quem tem `POSTS_PUBLISH` altera. A regra nova vale
+ * para o que ainda não saiu; o status dos posts fica como está (APR-01.3).
+ */
+function ApprovalSection({ location, editable }: { location: LocationDetailDto; editable: boolean }) {
+  const queryClient = useQueryClient();
+  const current = locationApprovalMode(location);
+  const [mode, setMode] = useState<ApprovalMode>(current);
+  const save = useMutation({
+    mutationFn: () => approvalsApi.setMode(location.id, mode),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['locations'] });
+      toast.success('Modo de aprovação atualizado.');
+    },
+  });
+
+  return (
+    <section aria-labelledby="aprovacao-titulo" className="rounded-lg border bg-card p-4">
+      <h2 id="aprovacao-titulo" className="text-base font-semibold">
+        Aprovação
+      </h2>
+      <p className="text-muted-foreground">
+        Com aprovação, o post só é publicado depois de aprovado. Mudar o modo vale para o que ainda não saiu.
+      </p>
+      <form
+        noValidate
+        className="mt-3 max-w-xl space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (mode !== current) save.mutate();
+        }}
+      >
+        <FormError>{save.isError && postErrorMessage(save.error)}</FormError>
+        <fieldset disabled={!editable} className="space-y-2">
+          <legend className="sr-only">Modo de aprovação</legend>
+          {APPROVAL_MODES.map((option) => (
+            <label
+              key={option}
+              className="flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 has-[:checked]:border-primary has-[:checked]:bg-accent has-[:disabled]:cursor-not-allowed has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/40"
+            >
+              <input
+                type="radio"
+                name="approval-mode"
+                value={option}
+                checked={mode === option}
+                onChange={() => setMode(option)}
+                aria-describedby={`aprovacao-${option}`}
+                className="mt-1 size-4 shrink-0 accent-primary"
+              />
+              <span>
+                <span className="block font-medium">{APPROVAL_MODE_LABELS[option]}</span>
+                <span id={`aprovacao-${option}`} className="block text-sm text-muted-foreground">
+                  {APPROVAL_MODE_DESCRIPTIONS[option]}
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {editable ? (
+          <SubmitButton pending={save.isPending} disabled={mode === current}>
+            Salvar modo
+          </SubmitButton>
+        ) : (
+          <p className="text-muted-foreground">Só quem publica posts altera o modo de aprovação.</p>
         )}
       </form>
     </section>

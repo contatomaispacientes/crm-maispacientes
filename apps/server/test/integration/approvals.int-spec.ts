@@ -188,7 +188,11 @@ describe('[APR-01] modo de aprovação', () => {
       .set('Authorization', await as('MANAGER'))
       .send({ mode: 'INTERNAL' });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(res.body).toMatchObject({ mode: 'INTERNAL' });
+    expect(res.body).toMatchObject({ id: ids.locationA1, approvalMode: 'INTERNAL', myRole: 'MANAGER' });
+    const detail = await api()
+      .get(base())
+      .set('Authorization', await as('VIEWER'));
+    expect(detail.body.approvalMode).toBe('INTERNAL');
     expect((await db.location.findUniqueOrThrow({ where: { id: ids.locationA1 } })).approvalMode).toBe(
       'INTERNAL',
     );

@@ -1,4 +1,5 @@
 import type {
+  ApprovalMode,
   LocationCreateInput,
   LocationDto,
   LocationListQuery,
@@ -50,6 +51,13 @@ export class LocationsService {
     const location = await this.prisma.db.location.findUnique({ where: { id } });
     if (!location) throw locationNotFound();
     return toLocationDto(location);
+  }
+
+  /** A sub-conta com o modo de aprovação (spec 08, APR-01.1), para `GET /locations/:id`. */
+  async getDetail(id: string): Promise<LocationDto & { approvalMode: ApprovalMode }> {
+    const location = await this.prisma.db.location.findUnique({ where: { id } });
+    if (!location) throw locationNotFound();
+    return { ...toLocationDto(location), approvalMode: location.approvalMode };
   }
 
   async create(agencyId: string, input: LocationCreateInput): Promise<LocationDto> {

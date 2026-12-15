@@ -61,6 +61,7 @@ const snapshot = async (locationId: string) => ({
   posts: await db.post.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   postTargets: await db.postTarget.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   postMedia: await db.postMedia.findMany({ where: { locationId }, orderBy: { postId: 'asc' } }),
+  approvalLinks: await db.approvalLink.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   oauthFlows: await redis.keys('oauth:flow:*'),
 });
 
@@ -162,6 +163,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
           inviteId: randomUUID(),
           importId: randomUUID(),
           seriesId: randomUUID(),
+          linkId: randomUUID(),
           postId: posts[locationId]!,
           targetId: targets[locationId]!,
         });
@@ -183,6 +185,7 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
         inviteId: randomUUID(),
         importId: randomUUID(),
         seriesId: randomUUID(),
+        linkId: randomUUID(),
         postId: posts[ids.locationB1]!,
         targetId: targets[ids.locationB1]!,
       });

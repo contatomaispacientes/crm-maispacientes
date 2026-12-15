@@ -8,6 +8,10 @@ export const E2E = {
   managerEmail: 'e2e-manager@e2e.local',
   perfEmail: 'e2e-perf@e2e.local',
   loopEmail: 'e2e-loop@e2e.local',
+  /** OWNER da Agência E2E (spec 07: visão da agência e relatórios), com 2 etapas ligadas. */
+  ownerEmail: 'e2e-owner@e2e.local',
+  /** Segredo TOTP (base32) do OWNER, só do banco de dev: o teste calcula o código. */
+  ownerTotpSecret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
   /** Senha só do banco de dev (política: 12+ caracteres, sem o e-mail nem nomes de papel). */
   password: 'Calendario-E2E-2026!',
   volumePosts: 500,

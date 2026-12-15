@@ -26,8 +26,17 @@ describe('report-month', () => {
     // 07:59 em São Paulo (UTC−3) no dia 1º: ainda não.
     expect(dueAutoMonth(new Date('2027-04-01T10:59:00.000Z'), SP)).toBeNull();
     expect(dueAutoMonth(new Date('2027-04-01T11:00:00.000Z'), SP)).toBe('2027-03');
-    // Atrasado (scheduler parado): ainda envia no mesmo mês.
-    expect(dueAutoMonth(new Date('2027-04-20T03:00:00.000Z'), SP)).toBe('2027-03');
     expect(dueAutoMonth(new Date('2027-01-01T11:00:00.000Z'), SP)).toBe('2026-12');
+  });
+
+  it('[REL-04.2] janela até o fim do dia 3 locais: atraso tolerado, envio ligado no meio do mês não manda', () => {
+    // Scheduler parado até o dia 3, 23:59 em São Paulo: ainda envia.
+    expect(dueAutoMonth(new Date('2027-04-04T02:59:00.000Z'), SP)).toBe('2027-03');
+    // Dia 4, 00:00 em São Paulo (ainda dia 3 em UTC): fora da janela.
+    expect(dueAutoMonth(new Date('2027-04-04T03:00:00.000Z'), SP)).toBeNull();
+    // Envio ligado no meio do mês: nenhum mês a mandar.
+    expect(dueAutoMonth(new Date('2027-04-20T03:00:00.000Z'), SP)).toBeNull();
+    // Último dia do mês: nada (o mês corrente ainda não fechou).
+    expect(dueAutoMonth(new Date('2027-04-30T20:00:00.000Z'), SP)).toBeNull();
   });
 });

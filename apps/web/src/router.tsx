@@ -1,6 +1,8 @@
 import { Navigate, type RouteObject } from 'react-router';
 import { RequireAuth, RequirePermission, TOTP_SETUP_PATH } from '@/components/guards';
 import { NotFound } from '@/components/not-found';
+import { PublicApprovalPage } from '@/features/approvals/public-approval-page';
+import { ApprovalLinksPage } from '@/features/approvals/approval-links-page';
 import { AccountsPage } from '@/features/connections/accounts-page';
 import { CalendarPage } from '@/features/posts/calendar/calendar-page';
 import { OAuthReturnPage } from '@/features/connections/oauth-return-page';
@@ -41,6 +43,8 @@ export const routes: RouteObject[] = [
   { path: '/conectar', element: <PublicInvitePage /> },
   { path: '/conectar/selecionar/:grantId', element: <PublicSelectPage /> },
   { path: '/conectar/concluido', element: <PublicDonePage /> },
+  // Página pública do link de aprovação: o cliente aprova ou pede ajuste sem login (APR-03.4).
+  { path: '/aprovar', element: <PublicApprovalPage /> },
   // Páginas legais públicas, exigidas pelas revisões das redes (Meta).
   { path: '/privacidade', element: <PrivacyPage /> },
   { path: '/termos', element: <TermsPage /> },
@@ -89,6 +93,14 @@ export const routes: RouteObject[] = [
                 element: (
                   <RequirePermission permission="POSTS_VIEW">
                     <CalendarPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'aprovacoes',
+                element: (
+                  <RequirePermission permission="POSTS_VIEW">
+                    <ApprovalLinksPage />
                   </RequirePermission>
                 ),
               },

@@ -1,3 +1,4 @@
+import type { ApprovalMode } from '../approval.js';
 import { z } from '../zod.js';
 import { DEFAULT_TIMEZONE, isValidIanaTimezone } from '../date.js';
 import { type LocationRole, type LocationStatus, LocationStatusEnum, type UserStatus } from '../enums.js';
@@ -41,6 +42,8 @@ export interface LocationDto {
 /** `GET /locations/:locationId`: com o papel efetivo de quem pediu. */
 export interface LocationDetailDto extends LocationDto {
   myRole: LocationRole;
+  /** Modo de aprovação da sub-conta (spec 08, APR-01.1). */
+  approvalMode: ApprovalMode;
 }
 
 /** Um MEMBER vinculado à sub-conta (FND-05.5). */

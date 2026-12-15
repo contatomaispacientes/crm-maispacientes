@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PostsModule } from '../posts/posts.module';
+import { TenancyModule } from '../tenancy/tenancy.module';
 import { ApprovalService } from './approval.service';
 import { ApprovalsController } from './approvals.controller';
 
@@ -9,7 +10,7 @@ import { ApprovalsController } from './approvals.controller';
  * (`PublishService`), sem depender deste módulo.
  */
 @Module({
-  imports: [PostsModule],
+  imports: [PostsModule, TenancyModule],
   controllers: [ApprovalsController],
   providers: [ApprovalService],
   exports: [ApprovalService],

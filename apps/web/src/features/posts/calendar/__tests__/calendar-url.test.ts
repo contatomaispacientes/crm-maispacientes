@@ -24,6 +24,7 @@ const full: CalendarState = {
   status: ['SCHEDULED', 'FAILED'],
   accountIds: [ACCOUNT_1, ACCOUNT_2],
   platform: 'INSTAGRAM',
+  approval: 'PENDING',
   q: 'dica de saúde',
   page: 2,
 };
@@ -37,6 +38,7 @@ describe('calendar-url', () => {
       status: 'SCHEDULED,FAILED',
       contas: `${ACCOUNT_1},${ACCOUNT_2}`,
       rede: 'INSTAGRAM',
+      aprovacao: 'PENDING',
       q: 'dica de saúde',
       pagina: '2',
     });
@@ -49,7 +51,7 @@ describe('calendar-url', () => {
 
   it('[CMP-03.4] filtro inválido e visão desconhecida caem no padrão do campo, sem erro', () => {
     const state = read(
-      'visao=ano&data=2026-13-45&status=SCHEDULED,QUALQUER&contas=nao-e-uuid&rede=ORKUT&q=ab&pagina=-3&extra=1',
+      'visao=ano&data=2026-13-45&status=SCHEDULED,QUALQUER&contas=nao-e-uuid&rede=ORKUT&aprovacao=TALVEZ&q=ab&pagina=-3&extra=1',
     );
     expect(state).toEqual({
       view: 'mes',
@@ -57,9 +59,16 @@ describe('calendar-url', () => {
       status: [],
       accountIds: [],
       platform: null,
+      approval: null,
       q: null,
       page: 1,
     });
+  });
+
+  it('[APR-02.5] filtro de aprovação vai e volta pela URL', () => {
+    expect(read('aprovacao=CHANGES_REQUESTED').approval).toBe('CHANGES_REQUESTED');
+    expect(calendarSearch(read('aprovacao=PENDING')).get('aprovacao')).toBe('PENDING');
+    expect(read('').approval).toBeNull();
   });
 
   it('[CMP-03.4] um campo inválido não derruba os válidos', () => {
@@ -98,6 +107,7 @@ describe('calendar-url', () => {
       status: [],
       accountIds: [],
       platform: null,
+      approval: null,
       q: null,
       page: 1,
     });
