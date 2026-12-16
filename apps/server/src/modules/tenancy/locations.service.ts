@@ -7,7 +7,7 @@ import type {
   LocationUpdateInput,
   Paginated,
 } from '@crmsociais/shared';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { AccessTokenPayload } from '../../common/auth/access-token';
 import { escapeLike } from '../../common/db/escape-like';
 import { locationNotFound } from '../../common/tenant/location.errors';
@@ -16,13 +16,27 @@ import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service
 import { AuditService } from '../audit/audit.service';
 import { locationNameTaken } from './tenancy.errors';
 
+/** Avisado depois do commit quando o fuso de uma sub-conta muda. */
+export type TimezoneChangedListener = (change: { agencyId: string; locationId: string }) => Promise<void>;
+
 /** Sub-contas (FND-04). O acesso a uma sub-conta específica é conferido pelo LocationGuard. */
 @Injectable()
 export class LocationsService {
+  private readonly logger = new Logger(LocationsService.name);
+  private readonly timezoneListeners: TimezoneChangedListener[] = [];
+
   constructor(
     private readonly prisma: AppPrismaService,
     private readonly audit: AuditService,
   ) {}
+
+  /**
+   * Quem depende do fuso se registra aqui (as filas evergreen replanejam, FIL-03.6), sem este módulo
+   * depender delas.
+   */
+  onTimezoneChanged(listener: TimezoneChangedListener): void {
+    this.timezoneListeners.push(listener);
+  }
 
   /** FND-04.5. Sem `status`, só as ativas: a arquivada não aparece no seletor (FND-04.4). */
   async list(
@@ -80,12 +94,14 @@ export class LocationsService {
     return toLocationDto(location);
   }
 
-  /** Nome e fuso. Repetir os mesmos valores não grava nada. */
-  update(id: string, input: LocationUpdateInput): Promise<LocationDto> {
-    return this.change(id, async (tx, current) => {
+  /** Nome e fuso. Repetir os mesmos valores não grava nada. Fuso novo avisa depois do commit. */
+  async update(id: string, input: LocationUpdateInput): Promise<LocationDto> {
+    let moved: { agencyId: string; locationId: string } | undefined;
+    const dto = await this.change(id, async (tx, current) => {
       const before = { name: current.name, timezone: current.timezone };
       const after = { name: input.name ?? current.name, timezone: input.timezone ?? current.timezone };
       if (after.name === before.name && after.timezone === before.timezone) return current;
+      if (after.timezone !== before.timezone) moved = { agencyId: current.agencyId, locationId: id };
 
       const updated = await tx.location.update({ where: { id }, data: after });
       await this.audit.record(
@@ -94,6 +110,16 @@ export class LocationsService {
       );
       return updated;
     });
+    if (moved) {
+      for (const listener of this.timezoneListeners) {
+        try {
+          await listener(moved);
+        } catch (error) {
+          this.logger.warn({ locationId: id, err: (error as Error).name }, 'aviso de fuso falhou');
+        }
+      }
+    }
+    return dto;
   }
 
   /** Arquivar esconde; os dados ficam (FND-04.4). Repetir não faz nada. */

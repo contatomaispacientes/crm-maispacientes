@@ -111,8 +111,9 @@ export interface QueueItemSummary {
   captionPreview: string;
   thumbnail: PostThumbnail | null;
   platforms: SocialPlatform[];
-  /** Posts não apagados criados com este item (planejados ou já enviados). */
+  /** Posts criados com este item: os não apagados (planejados ou já enviados) e os apagados que já saíram. */
   useCount: number;
+  /** Instante real do último uso: publicação, senão horário agendado, dia pretendido ou horário da fila. */
   lastUsedAt: string | null;
   /** A fila não recicla e o item já foi usado. */
   exhausted: boolean;

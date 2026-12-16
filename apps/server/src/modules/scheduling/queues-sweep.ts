@@ -22,7 +22,7 @@ const ENQUEUE_TIMEOUT_MS = 3_000;
 
 /**
  * Extensão diária das filas evergreen (FIL-03.1, seção 3.4): uma vez por hora, lê com o
- * `crm_system` as filas não pausadas e enfileira `queues:fill` com o tenant. O `jobId` por fila e dia
+ * `crm_system` as filas não pausadas de sub-contas ativas e enfileira `queues:fill` com o tenant. O `jobId` por fila e dia
  * UTC faz cada fila andar o horizonte uma vez por dia; quem cria os posts é o worker, com RLS, e a
  * unicidade (`queue_id`, `queue_slot_at`) no banco garante o resto (FIL-NF2).
  */
@@ -62,7 +62,12 @@ export class QueuesSweepService {
     let afterId: string | undefined;
     for (;;) {
       const batch = await this.system.contentQueue.findMany({
-        where: { pausedAt: null, ...(afterId && { id: { gt: afterId } }) },
+        // Sub-conta arquivada não ganha posts novos, como na varredura dos relatórios.
+        where: {
+          pausedAt: null,
+          location: { status: 'ACTIVE' },
+          ...(afterId && { id: { gt: afterId } }),
+        },
         select: { id: true, locationId: true, location: { select: { agencyId: true } } },
         orderBy: { id: 'asc' },
         take: BATCH_SIZE,

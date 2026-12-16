@@ -11,18 +11,25 @@ import {
   queueSlots,
   slotOfWeek,
 } from '@crmsociais/shared';
+import { getQueueToken } from '@nestjs/bullmq';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import type { Job } from 'bullmq';
+import type { Job, Queue } from 'bullmq';
 import Redis from 'ioredis';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { runInTenant } from '../../src/common/tenant/tenant-context';
 import type { PrismaClient } from '../../src/generated/prisma/client';
 import { REDIS, whenRedisReady } from '../../src/infra/redis/redis.module';
 import { QueueFillService } from '../../src/modules/queues/queue-fill.service';
-import { FILL_QUEUE_JOB, type FillQueueJob } from '../../src/modules/queues/queue-jobs';
+import {
+  FILL_LOCATION_QUEUES_JOB,
+  FILL_QUEUE_JOB,
+  type FillQueueJob,
+  QUEUES_QUEUE,
+} from '../../src/modules/queues/queue-jobs';
 import { QueuesProcessor } from '../../src/modules/queues/queues.processor';
+import { LocationsService } from '../../src/modules/tenancy/locations.service';
 import { seedTenants, superClient, type TenantFixture } from '../db';
 import { createTestApi, TEST_JWT_SECRET } from '../test-api';
 
@@ -66,6 +73,8 @@ async function as(role: Role = 'MANAGER', locationId = ids.locationA1) {
     post: (id: string) => call('get', `/posts/${id}`),
     patchPost: (id: string, body: object) => call('patch', `/posts/${id}`).send(body),
     removePost: (id: string) => call('delete', `/posts/${id}`),
+    schedulePost: (id: string, at: Date) =>
+      call('post', `/posts/${id}/schedule`).send({ at: at.toISOString() }),
     posts: () => call('get', '/posts?pageSize=100'),
     calendar: (from: string, to: string) => call('get', `/posts/calendar?from=${from}&to=${to}`),
     removeAsset: (id: string) => call('delete', `/assets/${id}`),
@@ -162,13 +171,13 @@ const livePosts = (queueId: string) =>
   });
 
 /** Os horários que o preenchimento cobre agora (seção 3.4). */
-function dueSlots(slots: { weekday: number; time: string }[], now = new Date()) {
+function dueSlots(slots: { weekday: number; time: string }[], now = new Date(), tz = TZ) {
   const from = new Date(now.getTime() + QUEUE_LEAD_MINUTES * 60_000);
   const numbers = slots.map((s) => {
     const [h, m] = s.time.split(':').map(Number) as [number, number];
     return slotOfWeek(s.weekday, h * 60 + m);
   });
-  return queueSlots(numbers, localDate(from, TZ), addDays(localDate(now, TZ), QUEUE_HORIZON_DAYS), TZ)
+  return queueSlots(numbers, localDate(from, tz), addDays(localDate(now, tz), QUEUE_HORIZON_DAYS), tz)
     .filter((at) => at.getTime() > from.getTime())
     .map((at) => at.getTime());
 }
@@ -749,4 +758,127 @@ describe('[FIL-NF] desempenho', () => {
     expect(times[Math.ceil(times.length * 0.95) - 1]).toBeLessThanOrEqual(300);
     console.info(`[FIL-NF] fill ${fillMs} ms, replan ${replanMs} ms, plan p95 ${times[18]} ms`);
   }, 60_000);
+});
+
+describe('[FIL] revisão de código do servidor', () => {
+  const setTimezone = (timezone: string) =>
+    runInTenant({ agencyId: ids.agencyA, locationId: ids.locationA1, userId }, () =>
+      app.get(LocationsService).update(ids.locationA1, { timezone }),
+    );
+
+  it('[FIL-03.6] mudar o fuso da sub-conta não duplica: o preenchimento tira os intocados fora do horário local', async () => {
+    const slots = [slotIn(2, '09:00')];
+    const queue = await newQueue({ slots, minRepeatDays: 7 });
+    await addItem(queue.id);
+    const before = await livePosts(queue.id);
+    expect(before.map((p) => p.queueSlotAt!.getTime())).toEqual(dueSlots(slots));
+
+    await setTimezone('America/Manaus');
+    await fill(queue.id);
+    const after = await livePosts(queue.id);
+    expect(after.map((p) => p.queueSlotAt!.getTime())).toEqual(dueSlots(slots, new Date(), 'America/Manaus'));
+    for (const old of before) {
+      expect((await db.post.findUniqueOrThrow({ where: { id: old.id } })).deletedAt).not.toBeNull();
+    }
+  });
+
+  it('[FIL-03.6] mudar o fuso enfileira o preenchimento das filas da sub-conta, que o worker faz', async () => {
+    const slots = [slotIn(2, '09:00')];
+    const queue = await newQueue({ slots, minRepeatDays: 7 });
+    await addItem(queue.id);
+    await setTimezone('America/Manaus');
+    const jobs = await app
+      .get<Queue<FillQueueJob>>(getQueueToken(QUEUES_QUEUE))
+      .getJobs(['waiting', 'delayed', 'prioritized']);
+    const job = jobs.find((j) => j.name === FILL_LOCATION_QUEUES_JOB && j.data.locationId === ids.locationA1);
+    expect(job?.data).toEqual({ agencyId: ids.agencyA, locationId: ids.locationA1 });
+    await new QueuesProcessor(app.get(QueueFillService)).process(job as Job<FillQueueJob>);
+    const after = await livePosts(queue.id);
+    expect(after.map((p) => p.queueSlotAt!.getTime())).toEqual(dueSlots(slots, new Date(), 'America/Manaus'));
+  });
+
+  it('[FIL-04.3] rascunho da fila agendado por uma pessoa no horário planejado fica no replanejamento', async () => {
+    const queue = await newQueue({ slots: [slotIn(2, '10:00')], minRepeatDays: 7 });
+    await addItem(queue.id);
+    const posts = await livePosts(queue.id);
+    // Criados e agendados pela fila dentro da requisição: sem `updated_by`.
+    expect(posts.map((p) => p.updatedBy)).toEqual(posts.map(() => null));
+    const [first] = posts;
+    // Como um horário que virou rascunho (FIL-03.5), agendado depois por uma pessoa no mesmo horário.
+    await db.postTarget.updateMany({ where: { postId: first!.id }, data: { status: 'DRAFT', runAt: null } });
+    const res = await (await as()).schedulePost(first!.id, first!.queueSlotAt!);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+
+    expect((await (await as()).update(queue.id, { prioritizeNew: false })).status).toBe(200);
+    const kept = await db.post.findUniqueOrThrow({ where: { id: first!.id } });
+    expect(kept).toMatchObject({ deletedAt: null, queueSlotAt: first!.queueSlotAt, updatedBy: userId });
+    // Os refeitos pelo replanejamento (depois do PATCH da pessoa) também nascem sem `updated_by`.
+    const others = (await livePosts(queue.id)).filter((p) => p.id !== first!.id);
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.map((p) => p.updatedBy)).toEqual(others.map(() => null));
+  });
+
+  it('[FIL-03.3][FIL-02.5] post da fila publicado e depois apagado segue como uso; o pulado que nunca saiu não', async () => {
+    const queue = await newQueue({ slots: [slotIn(2, '10:00')], recycle: false, minRepeatDays: 7 });
+    await addItem(queue.id);
+    const [used, ...rest] = await livePosts(queue.id);
+    expect(rest).toEqual([]);
+    await db.postTarget.updateMany({
+      where: { postId: used!.id },
+      data: { status: 'PUBLISHED', publishedAt: new Date(), runAt: used!.queueSlotAt },
+    });
+    await db.post.update({ where: { id: used!.id }, data: { deletedAt: new Date() } });
+    expect((await (await as()).update(queue.id, { prioritizeNew: false })).status).toBe(200);
+    expect(await livePosts(queue.id)).toEqual([]);
+    const detail = (await (await as()).get(queue.id)).body as QueueDetail;
+    expect(detail.items[0]).toMatchObject({ useCount: 1, exhausted: true });
+
+    const other = await newQueue({ slots: [slotIn(2, '11:00')], recycle: false, minRepeatDays: 7 });
+    await addItem(other.id);
+    const [skipped] = await livePosts(other.id);
+    await db.postTarget.updateMany({ where: { postId: skipped!.id }, data: { status: 'CANCELED' } });
+    await db.post.update({ where: { id: skipped!.id }, data: { deletedAt: new Date() } });
+    await fill(other.id);
+    const again = await livePosts(other.id);
+    expect(again).toHaveLength(1);
+    expect(again[0]!.queueSlotAt).not.toEqual(skipped!.queueSlotAt);
+  });
+
+  it('[FIL-03.3] o intervalo mínimo conta do instante real do uso (post movido), não do horário', async () => {
+    const queue = await newQueue({ slots: [slotIn(2, '10:00')], minRepeatDays: 7 });
+    await addItem(queue.id);
+    const [first, second] = await livePosts(queue.id);
+    expect(second).toBeDefined();
+    await db.postTarget.updateMany({
+      where: { postId: first!.id },
+      data: { runAt: new Date(first!.queueSlotAt!.getTime() + DAY_MS) },
+    });
+    expect((await (await as()).update(queue.id, { prioritizeNew: false })).status).toBe(200);
+    const live = (await livePosts(queue.id)).map((p) => p.queueSlotAt!.getTime());
+    expect(live).toContain(first!.queueSlotAt!.getTime());
+    // A 6 dias do uso real (o post movido): fica vazio.
+    expect(live).not.toContain(second!.queueSlotAt!.getTime());
+  });
+
+  it('[FIL-03.1] falha do preenchimento depois de uma mudança enfileira nova tentativa da fila', async () => {
+    const queue = await newQueue();
+    const service = app.get(QueueFillService);
+    const spy = vi.spyOn(service, 'fill').mockRejectedValueOnce(new Error('banco fora'));
+    try {
+      await runInTenant({ agencyId: ids.agencyA, locationId: ids.locationA1 }, () =>
+        service.fillQuietly(ids.locationA1, queue.id),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    const jobs = await app
+      .get<Queue<FillQueueJob>>(getQueueToken(QUEUES_QUEUE))
+      .getJobs(['waiting', 'delayed', 'prioritized']);
+    const retry = jobs.find((j) => j.data.queueId === queue.id);
+    expect(retry?.name).toBe(FILL_QUEUE_JOB);
+    expect(retry?.id).toMatch(new RegExp(`^queue-${queue.id}-retry-\\d+$`));
+    expect(retry?.data).toEqual({ agencyId: ids.agencyA, locationId: ids.locationA1, queueId: queue.id });
+    expect(retry?.opts.attempts).toBeGreaterThan(1);
+    expect(retry?.opts.backoff).toBeDefined();
+  });
 });

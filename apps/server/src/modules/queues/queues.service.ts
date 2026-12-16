@@ -34,7 +34,7 @@ import { postNotFound, validationError } from '../posts/posts.errors';
 import { PostsService } from '../posts/posts.service';
 import { createFromContent, readContent } from '../posts/series-store';
 import { QueueFillService } from './queue-fill.service';
-import { lockQueue, toSlotInputs, toSlotNumbers } from './queue-store';
+import { itemUses, lockQueue, toSlotInputs, toSlotNumbers } from './queue-store';
 import {
   queueItemInvalid,
   queueItemLimitReached,
@@ -614,21 +614,22 @@ export class QueuesService {
         },
       },
     });
-    const uses = await tx.post.groupBy({
-      by: ['queueItemId'],
-      where: {
-        locationId,
-        queueItemId: { in: items.map((i) => i.id) },
-        deletedAt: null,
-        isSeriesTemplate: false,
-      },
-      _count: { _all: true },
-      _max: { queueSlotAt: true },
-    });
-    const usesOf = new Map(uses.map((u) => [u.queueItemId!, u]));
+    // Os mesmos usos do preenchimento (FIL-03.3): o apagado que já saiu conta; o último é o instante real.
+    const usesOf = new Map<string, { count: number; last: Date }>();
+    for (const { itemId, usedAt } of await itemUses(
+      tx,
+      locationId,
+      items.map((i) => i.id),
+    )) {
+      const seen = usesOf.get(itemId);
+      usesOf.set(itemId, {
+        count: (seen?.count ?? 0) + 1,
+        last: seen && seen.last > usedAt ? seen.last : usedAt,
+      });
+    }
     return items.map((item) => {
       const use = usesOf.get(item.id);
-      const useCount = use?._count._all ?? 0;
+      const useCount = use?.count ?? 0;
       return {
         id: item.id,
         position: item.position,
@@ -636,7 +637,7 @@ export class QueuesService {
         thumbnail: thumbnailOf(item.template.media[0], this.env.MEDIA_PUBLIC_URL),
         platforms: platformsOf(item.template.targets),
         useCount,
-        lastUsedAt: iso(use?._max.queueSlotAt ?? null),
+        lastUsedAt: iso(use?.last ?? null),
         exhausted: !queue.recycle && useCount > 0,
         createdAt: item.createdAt.toISOString(),
         updatedAt: item.updatedAt.toISOString(),
