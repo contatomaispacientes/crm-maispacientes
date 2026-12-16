@@ -15,6 +15,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { useCurrentLocation } from '@/features/location/location-context';
+import { ReuseInQueueButton } from '@/features/queues/reuse-in-queue';
 import { useCan } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { formatDateTimeIn } from '../calendar/calendar-format';
@@ -175,6 +176,8 @@ export function TargetsPanel({
     post.targets.every((t) => DELETABLE.has(t.status)) &&
     (allDraft ? can('POSTS_EDIT') : can('POSTS_PUBLISH'));
   const canEndSeries = canPublish && hasActiveSeries(post);
+  // "Reaproveitar na fila" (FIL-02.2): o post já saiu em alguma rede.
+  const canReuse = canPublish && post.targets.some((t) => t.status === 'PUBLISHED');
   const busy = retry.isPending || resolve.isPending || cancelPost.isPending || removePost.isPending;
 
   return (
@@ -183,8 +186,9 @@ export function TargetsPanel({
         <h2 id="targets-panel-title" className="text-base font-semibold">
           Destinos do post
         </h2>
-        {(canCancelPost || canDelete || canEndSeries) && (
+        {(canCancelPost || canDelete || canEndSeries || canReuse) && (
           <div className="flex flex-wrap gap-2">
+            {canReuse && <ReuseInQueueButton locationId={locationId} postId={post.id} disabled={busy} />}
             {canEndSeries && <SeriesEndAction locationId={locationId} post={post} disabled={busy} />}
             {canCancelPost && (
               <Button variant="outline" disabled={busy} onClick={() => setConfirm({ kind: 'cancel-post' })}>

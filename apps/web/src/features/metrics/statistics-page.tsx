@@ -202,7 +202,7 @@ export function StatisticsPage() {
           </div>
         )}
 
-        {top.data && <TopPosts items={top.data.items} />}
+        {top.data && <TopPosts items={top.data.items} locationId={locationId} />}
 
         <section aria-labelledby="metrics-posts-title" className="rounded-lg border bg-card">
           <h2 id="metrics-posts-title" className="border-b px-3 py-2.5 text-sm font-semibold">
@@ -230,6 +230,7 @@ export function StatisticsPage() {
                 timeZone={timeZone}
                 accounts={accountsById}
                 onSort={onSort}
+                locationId={locationId}
               />
               <Pagination
                 page={state.page}

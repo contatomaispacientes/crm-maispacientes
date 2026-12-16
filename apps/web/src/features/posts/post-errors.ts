@@ -1,6 +1,7 @@
 import {
   POST_FAILURE_MESSAGES,
   POST_HOLD_MESSAGES,
+  QUEUE_ERROR_MESSAGES,
   type PostFailureMessageKey,
   type PostHoldReason,
   type PostTargetStatus,
@@ -38,6 +39,8 @@ const MESSAGES: Record<string, string> = {
   APPROVAL_COMMENT_REQUIRED: 'Escreva o que precisa ser ajustado.',
   APPROVAL_LINK_INVALID: 'Este link não é mais válido. Peça um novo à agência.',
   APPROVAL_LINK_NOT_FOUND: 'Não encontramos este link de aprovação.',
+  // Spec 11 (seção 3.5): "Adicionar à fila", "Reaproveitar na fila" e o composer do item.
+  ...QUEUE_ERROR_MESSAGES,
 };
 
 /** Texto de um erro das rotas de posts. Sem entrada própria, vale a regra da agência. */
@@ -51,9 +54,13 @@ const detailsOf = (error: unknown, code: string): Record<string, unknown> | null
     ? (error.details as Record<string, unknown>)
     : null;
 
-/** Problemas por destino do 422 `POST_VALIDATION_FAILED` (AGE-02.2). */
+/**
+ * Problemas por destino do 422 `POST_VALIDATION_FAILED` (AGE-02.2) e do 422 `QUEUE_ITEM_INVALID`
+ * das filas, que traz os problemas no mesmo formato (FIL-02.3).
+ */
 export function postValidationIssues(error: unknown): PostValidationTargetIssues[] {
-  const targets = detailsOf(error, 'POST_VALIDATION_FAILED')?.targets;
+  const targets = (detailsOf(error, 'POST_VALIDATION_FAILED') ?? detailsOf(error, 'QUEUE_ITEM_INVALID'))
+    ?.targets;
   return Array.isArray(targets) ? (targets as PostValidationTargetIssues[]) : [];
 }
 

@@ -24,6 +24,10 @@ import { Input } from '@/components/ui/input';
 import { ApprovalBar } from '@/features/approvals/approval-bar';
 import { connectionsApi, connectionsKeys } from '@/features/connections/connections-api';
 import { useCurrentLocation } from '@/features/location/location-context';
+import { AddToQueueAction, QUEUE_PARAM, queueSearch } from '@/features/queues/add-to-queue-action';
+import { queuePath } from '@/features/queues/queue-picker-dialog';
+import { QueueOrigin } from '@/features/queues/queue-post-icon';
+import { queuesApi, queuesKeys } from '@/features/queues/queues-api';
 import { ApiError } from '@/lib/http';
 import { locationApi } from '@/lib/location-api';
 import { useCan } from '@/lib/permissions';
@@ -80,21 +84,51 @@ export function NewPostPage() {
   if (!location) return null;
   if (accounts.isPending) return <LoadingState rows={6} label="Carregando o composer…" />;
   if (accounts.isError) return <ErrorState error={accounts.error} onRetry={() => void accounts.refetch()} />;
+  const queueMode = params.has(QUEUE_PARAM);
   return (
     <Composer
       locationId={locationId}
       timeZone={location.timezone}
       accounts={accounts.data}
       initial={prefill}
+      draftSecondary={queueMode}
       scheduleActions={(context) => (
-        <ScheduleActions
+        <ComposerExitActions
           context={context}
           locationId={locationId}
           timeZone={location.timezone}
           accounts={accounts.data}
+          queueMode={queueMode}
         />
       )}
     />
+  );
+}
+
+/**
+ * Saídas do rodapé: "Adicionar à fila" (FIL-02.1), "Publicar agora" e "Agendar". Em modo fila
+ * (`?fila=`), "Adicionar à fila" é o botão principal e as outras saem.
+ */
+function ComposerExitActions({
+  context,
+  locationId,
+  timeZone,
+  accounts,
+  queueMode,
+}: {
+  context: ComposerActionContext;
+  locationId: string;
+  timeZone: string;
+  accounts: SocialAccountDto[];
+  queueMode: boolean;
+}) {
+  return (
+    <>
+      <AddToQueueAction context={context} locationId={locationId} accounts={accounts} primary={queueMode} />
+      {!queueMode && (
+        <ScheduleActions context={context} locationId={locationId} timeZone={timeZone} accounts={accounts} />
+      )}
+    </>
   );
 }
 
@@ -102,6 +136,7 @@ export function NewPostPage() {
 export function EditPostPage() {
   const location = useCurrentLocation();
   const { postId = '' } = useParams();
+  const [params] = useSearchParams();
   const locationId = location?.id ?? '';
   const post = useQuery({
     queryKey: postsKeys.detail(locationId, postId),
@@ -138,6 +173,7 @@ export function EditPostPage() {
     return <LoadingState rows={6} label="Carregando o post…" />;
   }
   const assets = media.map((query) => query.data as AssetDto);
+  const queueMode = params.has(QUEUE_PARAM) && post.data.status === 'DRAFT';
   return (
     <>
       <Composer
@@ -148,12 +184,15 @@ export function EditPostPage() {
         accounts={accounts.data}
         post={post.data}
         initial={postValues(post.data, assets, location.timezone)}
+        notice={<QueueOrigin locationId={locationId} post={post.data} />}
+        draftSecondary={queueMode}
         scheduleActions={(context) => (
-          <ScheduleActions
+          <ComposerExitActions
             context={context}
             locationId={locationId}
             timeZone={location.timezone}
             accounts={accounts.data}
+            queueMode={queueMode}
           />
         )}
       />
@@ -176,13 +215,22 @@ export interface ComposerActionContext {
   save: () => Promise<PostDetail | null>;
 }
 
-function Composer({
+/** Item de fila aberto no composer (FIL-02.4): sem dia, agendamento, aprovação nem série. */
+export interface ComposerQueueItem {
+  queueId: string;
+  itemId: string;
+}
+
+export function Composer({
   locationId,
   timeZone,
   accounts,
   post,
   initial,
   scheduleActions,
+  queueItem,
+  notice,
+  draftSecondary = false,
 }: {
   locationId: string;
   timeZone: string;
@@ -191,10 +239,17 @@ function Composer({
   initial: ComposerValues;
   /** Ponto de extensão da tarefa 13: "Agendar", "Reagendar" e "Publicar agora" (só MANAGER). */
   scheduleActions?: (context: ComposerActionContext) => ReactNode;
+  /** Composer do item da fila: salva por `PUT queues/:queueId/items/:itemId` e volta para a fila. */
+  queueItem?: ComposerQueueItem;
+  /** Aviso no topo do formulário (ex.: "Da fila: <nome>", FIL-04.2). */
+  notice?: ReactNode;
+  /** "Salvar rascunho" fica secundário quando outra saída é a principal (modo fila). */
+  draftSecondary?: boolean;
 }) {
   const location = useCurrentLocation();
   const can = useCan();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const queryClient = useQueryClient();
   const form = useForm<ComposerValues>({ defaultValues: initial });
   const { control, register, getValues, reset, setValue, watch, formState } = form;
@@ -206,7 +261,8 @@ function Composer({
 
   const archived = location?.status === 'ARCHIVED';
   const locked = Boolean(post?.targets.some((target) => LOCKED.includes(target.status)));
-  const canEdit = can('POSTS_EDIT') && !archived;
+  // Item da fila: criar, editar e remover itens exigem `POSTS_PUBLISH` (FIL-05.1).
+  const canEdit = can(queueItem ? 'POSTS_PUBLISH' : 'POSTS_EDIT') && !archived;
   const readOnly = !canEdit || locked;
   const isDraft = !post || post.status === 'DRAFT';
 
@@ -254,6 +310,12 @@ function Composer({
   const save = useMutation({
     mutationFn: async (scope: SaveScope = 'one'): Promise<PostDetail> => {
       const current = getValues();
+      if (post && queueItem) {
+        const { plannedAt: _plannedAt, ...body } = toUpdateBody(current, accounts, timeZone, post.version, {
+          includePlannedAt: false,
+        });
+        return queuesApi.updateItem(locationId, queueItem.queueId, queueItem.itemId, body);
+      }
       if (post) {
         const saved = await postsApi.update(
           locationId,
@@ -276,6 +338,15 @@ function Composer({
     onSuccess: async (saved, scope) => {
       const current = getValues();
       for (const asset of current.media) queryClient.setQueryData(assetKey(locationId, asset.id), asset);
+      if (queueItem) {
+        queryClient.setQueryData(queuesKeys.item(locationId, queueItem.queueId, queueItem.itemId), saved);
+        await queryClient.invalidateQueries({ queryKey: queuesKeys.detail(locationId, queueItem.queueId) });
+        toast.success('Item da fila salvo.');
+        leaving.current = true;
+        reset(current);
+        navigate(queuePath(locationId, queueItem.queueId));
+        return;
+      }
       queryClient.setQueryData(postsKeys.detail(locationId, saved.id), saved);
       await queryClient.invalidateQueries({ queryKey: postsKeys.all(locationId) });
       toast.success(
@@ -288,7 +359,10 @@ function Composer({
       if (!post) {
         leaving.current = true;
         reset(current);
-        navigate(postPath(locationId, saved.id), { replace: true });
+        // Em modo fila, a escolha da fila segue com o rascunho salvo.
+        navigate(`${postPath(locationId, saved.id)}${queueSearch(params.get(QUEUE_PARAM))}`, {
+          replace: true,
+        });
       }
     },
     onError: async (error) => {
@@ -361,6 +435,7 @@ function Composer({
     <div className="space-y-8">
       {!canEdit && <Notice>Você tem acesso só de leitura.</Notice>}
       {canEdit && locked && <Notice>Parte do post já saiu para publicação. Ele fica só para leitura.</Notice>}
+      {notice}
 
       {total > 0 && (
         <section aria-labelledby="composer-problemas" className="rounded-lg border border-destructive/40 p-4">
@@ -463,7 +538,7 @@ function Composer({
 
       <NetworkSettings platforms={platforms} issues={issues} readOnly={readOnly} />
 
-      <PlannedDay timeZone={timeZone} post={post ?? null} readOnly={readOnly} />
+      {!queueItem && <PlannedDay timeZone={timeZone} post={post ?? null} readOnly={readOnly} />}
 
       <FormError>{saveError}</FormError>
 
@@ -473,14 +548,14 @@ function Composer({
             <p className="mr-auto text-muted-foreground">Escolha ao menos uma conta para salvar.</p>
           )}
           <Button
-            variant={isDraft ? 'default' : 'outline'}
+            variant={isDraft && !draftSecondary ? 'default' : 'outline'}
             size="lg"
             disabled={noTargets || save.isPending}
             aria-busy={save.isPending}
             onClick={() => (activeSeriesId ? setChoosingScope(true) : void saveNow())}
           >
             {save.isPending && <Loader aria-hidden className="animate-spin" />}
-            {isDraft ? 'Salvar rascunho' : 'Salvar alterações'}
+            {queueItem ? 'Salvar item' : isDraft ? 'Salvar rascunho' : 'Salvar alterações'}
           </Button>
           {scheduleActions?.({
             post: post ?? null,
@@ -495,20 +570,28 @@ function Composer({
     </div>
   );
 
+  const title = queueItem ? 'Editar item da fila' : post ? 'Editar post' : 'Novo post';
   return (
     <FormProvider {...form}>
       <PageHeader
-        title={post ? 'Editar post' : 'Novo post'}
+        title={title}
         actions={
           <Button asChild variant="ghost">
-            <Link to={calendarPath(locationId)}>
-              <ArrowLeft aria-hidden />
-              Voltar ao calendário
-            </Link>
+            {queueItem ? (
+              <Link to={queuePath(locationId, queueItem.queueId)}>
+                <ArrowLeft aria-hidden />
+                Voltar à fila
+              </Link>
+            ) : (
+              <Link to={calendarPath(locationId)}>
+                <ArrowLeft aria-hidden />
+                Voltar ao calendário
+              </Link>
+            )}
           </Button>
         }
       />
-      <form onSubmit={(event) => event.preventDefault()} aria-label={post ? 'Editar post' : 'Novo post'}>
+      <form onSubmit={(event) => event.preventDefault()} aria-label={title}>
         <PreviewLayout
           form={formBody}
           preview={<PostPreviews targets={previewTargets} media={previewMedia} />}
@@ -540,8 +623,11 @@ function Composer({
 
       {conflict && post && (
         <VersionConflictDialog
-          locationId={locationId}
-          postId={post.id}
+          queryKey={
+            queueItem
+              ? queuesKeys.item(locationId, queueItem.queueId, queueItem.itemId)
+              : postsKeys.detail(locationId, post.id)
+          }
           text={getValues()}
           onClose={() => setConflict(false)}
         />
@@ -706,13 +792,12 @@ function PlannedDay({
  * texto na área de transferência; "Recarregar" troca o formulário pela versão salva.
  */
 function VersionConflictDialog({
-  locationId,
-  postId,
+  queryKey,
   text,
   onClose,
 }: {
-  locationId: string;
-  postId: string;
+  /** Consulta do conteúdo aberto: o post ou o item da fila. */
+  queryKey: readonly unknown[];
   text: ComposerValues;
   onClose: () => void;
 }) {
@@ -738,7 +823,7 @@ function VersionConflictDialog({
   };
   const reload = async () => {
     setReloading(true);
-    await queryClient.refetchQueries({ queryKey: postsKeys.detail(locationId, postId), exact: true });
+    await queryClient.refetchQueries({ queryKey, exact: true });
     setReloading(false);
     onClose();
   };

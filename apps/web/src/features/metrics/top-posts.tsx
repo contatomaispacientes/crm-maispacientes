@@ -1,10 +1,11 @@
 import { PLATFORM_LABELS, type MetricsPostItem } from '@crmsociais/shared';
 import { PlatformIcon } from '@/features/connections/platform-icon';
+import { ReuseInQueueButton } from '@/features/queues/reuse-in-queue';
 import { formatCount, formatRate } from './metrics-format';
 import { Thumbnail } from './posts-table';
 
 /** "Top 5 por engajamento" (MET-06.3): `metrics/posts?sort=engagement&order=desc&pageSize=5`. */
-export function TopPosts({ items }: { items: MetricsPostItem[] }) {
+export function TopPosts({ items, locationId }: { items: MetricsPostItem[]; locationId: string }) {
   return (
     <section aria-labelledby="top-posts-title" className="rounded-lg border bg-card p-3">
       <h2 id="top-posts-title" className="text-sm font-semibold">
@@ -31,6 +32,12 @@ export function TopPosts({ items }: { items: MetricsPostItem[] }) {
                 <p className="text-sm font-semibold">{formatCount(item.engagement)}</p>
                 <p className="text-xs text-muted-foreground">{formatRate(item.engagementRate)}</p>
               </div>
+              <ReuseInQueueButton
+                compact
+                locationId={locationId}
+                postId={item.postId}
+                label={`Reaproveitar na fila: ${item.captionExcerpt || 'post sem legenda'}`}
+              />
             </li>
           ))}
         </ol>
