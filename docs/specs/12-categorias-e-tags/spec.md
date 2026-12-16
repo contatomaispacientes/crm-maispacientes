@@ -1,0 +1,206 @@
+# 12 — Categorias, tags e origem (modo entrega) · Spec
+
+> Status: **Aprovado** (16/12/2026, modo entrega) · Prefixo: `CAT` · Depende de: 03 (Composer e calendário), 04 (Métricas), 06 (Recorrência e CSV), 07 (Relatórios), 11 (Filas) · Marco: M7 (terceira entrega do loop)
+> Modo entrega: um documento só (requisitos + design + tarefas), aprovado uma vez.
+
+## 1. Contexto e escopo
+
+Organiza o conteúdo da sub-conta e responde "que tipo de post funciona melhor para este cliente?". A agência marca cada post com uma **categoria** (ex.: "Dica de saúde", "Institucional", "Depoimento") e com **tags** livres (ex.: "cardiologia", "campanha-novembro"). As Estatísticas ganham quebras por categoria, tag, **origem** (composer, CSV, recorrente, fila) e formato. Isso fecha a lacuna S6 da referência e completa o O5.
+
+Referência: seções 10.1.1 (filtros por categoria; "Categoria social" e "Tags sociais" nas opções do composer), 10.1.2 (G2: trocar categoria em massa), 10.1.3 (post com categoria, tags e origem), 10.1.6 (cartão com a cor da categoria e a origem), item 4 de "lacunas" (origem como dimensão filtrável) e 10.2.2 (S6: quebras por categoria, formato e origem) de `docs/reference/spec-gestao-marketing-crm.md`.
+
+**Entra:**
+- **Categorias** por sub-conta: nome e cor (paleta fixa), arquivar e apagar. Um post tem no máximo uma categoria.
+- **Tags** por sub-conta, criadas na hora no composer; até 10 por post. Renomear e apagar.
+- **Origem** do post, deduzida: Composer, Importação CSV, Recorrente, Fila.
+- Categoria e tags no composer, no detalhe de qualquer post (inclusive publicado), nos itens da fila, na importação CSV, nas ocorrências de série e nos posts da fila (copiadas do modelo).
+- **Calendário e lista:** cor da categoria no cartão, colunas de categoria, tags e origem, e filtros por categoria, tag e origem (na URL). Ação em massa "Definir categoria" e "Adicionar tags".
+- **Estatísticas:** os mesmos filtros e a seção "Desempenho por" com abas Categoria, Tag, Origem e Formato. CSV exportado com categoria, tags e origem; PDF mensal com "Desempenho por categoria".
+
+**Fora desta entrega:**
+- Categoria por fila ("todo post novo da categoria entra na fila"): as filas da spec 11 já têm itens próprios.
+- Categorias e tags compartilhadas entre sub-contas, ou na visão da agência.
+- Hashtags extraídas da legenda virarem tags automaticamente; sugestão de categoria por IA.
+- Heatmap dia × hora nas Estatísticas e "views salvas" de filtros.
+- Origem "Publicação nativa" (posts feitos direto na rede não são importados).
+
+## 2. Requisitos (EARS)
+
+### CAT-01 — Categorias
+- CAT-01.1 — O sistema DEVE permitir criar uma categoria com nome (1 a 40 caracteres, único na sub-conta sem diferenciar maiúsculas nem acentos) e uma cor de uma paleta fixa de 8, e listar as categorias com o número de posts de cada uma.
+- CAT-01.2 — O sistema DEVE permitir renomear, trocar a cor, arquivar e desarquivar uma categoria. Uma categoria arquivada some das escolhas do composer e das ações em massa, mas continua nos posts, nos filtros e nas Estatísticas.
+- CAT-01.3 — QUANDO o usuário apagar uma categoria, o sistema DEVE tirar a categoria dos posts dela (que ficam "Sem categoria") e informar quantos eram.
+- CAT-01.4 — SE a sub-conta já tiver 50 categorias (arquivadas incluídas), ENTÃO o sistema DEVE recusar com `CATEGORY_LIMIT_REACHED`; nome repetido → `CATEGORY_NAME_TAKEN`.
+
+### CAT-02 — Tags
+- CAT-02.1 — O sistema DEVE permitir criar uma tag ao digitá-la no composer ou na tela de tags, com nome de 1 a 40 caracteres, sem `#` no início, única na sub-conta sem diferenciar maiúsculas nem acentos (digitar uma existente reaproveita a existente).
+- CAT-02.2 — O sistema DEVE permitir renomear e apagar uma tag; apagar tira a tag de todos os posts.
+- CAT-02.3 — SE a sub-conta já tiver 500 tags, ENTÃO o sistema DEVE recusar com `TAG_LIMIT_REACHED`; nome repetido ao renomear → `TAG_NAME_TAKEN`; mais de 10 tags num post → `VALIDATION_ERROR`.
+
+### CAT-03 — Marcar posts
+- CAT-03.1 — O composer DEVE ter os campos "Categoria" (com "Nova categoria" na própria lista) e "Tags" para posts novos e existentes, e o detalhe de um post publicado DEVE permitir mudar os dois.
+- CAT-03.2 — Mudar categoria ou tags NÃO DEVE mudar a versão do post, pedir nova aprovação, nem ser recusado depois do envio ou da publicação (são marcações internas, não conteúdo).
+- CAT-03.3 — As ocorrências de uma série e os posts de uma fila DEVEM nascer com a categoria e as tags do modelo; "esta e as próximas" (LOP-03.2) também leva a categoria e as tags; mudar categoria ou tags de um item da fila DEVE valer também para os posts futuros ainda não enviados desse item.
+- CAT-03.4 — A importação CSV DEVE aceitar as colunas opcionais `categoria` (nome de uma categoria ativa existente; senão erro na linha) e `tags` (separadas por `|`, criadas se não existirem).
+- CAT-03.5 — A ação em massa DEVE permitir "Definir categoria" (ou "Sem categoria") e "Adicionar tags" em até 500 posts, com o resultado por post como as outras ações em massa.
+- CAT-03.6 — O sistema DEVE mostrar a origem de cada post: "Fila" (criado por uma fila), "Recorrente" (ocorrência de série), "Importação CSV" (criado por uma importação) ou "Composer" (os demais), nessa precedência.
+
+### CAT-04 — Calendário e lista
+- CAT-04.1 — O cartão do calendário DEVE mostrar a cor da categoria (com o nome no rótulo acessível) e a lista DEVE ter as colunas Categoria, Tags (até 2 e "+N") e Origem.
+- CAT-04.2 — O calendário e a lista DEVEM filtrar por categorias (incluindo "Sem categoria"), por tags (posts com qualquer uma delas) e por origens, com os filtros na URL.
+
+### CAT-05 — Estatísticas e relatórios
+- CAT-05.1 — As Estatísticas DEVEM aceitar os filtros de categoria, tag e origem, aplicados a KPIs, gráficos diários de posts e engajamento, ranking e tabela (as séries diárias da conta — seguidores, alcance e visualizações da conta — não dependem dos posts e não mudam).
+- CAT-05.2 — A seção "Desempenho por" DEVE mostrar, para a dimensão escolhida (Categoria, Tag, Origem, Formato), cada grupo com posts publicados, engajamento e taxa de engajamento (mesma base dos KPIs, MTY-03.2), ordenados por taxa; Categoria inclui "Sem categoria" e Tag inclui "Sem tag".
+- CAT-05.3 — Nas dimensões Categoria, Origem e Formato, a soma dos posts e do engajamento dos grupos DEVE ser igual aos KPIs do mesmo filtro; na dimensão Tag, um post com várias tags conta em cada uma, e a tela DEVE dizer isso.
+- CAT-05.4 — O CSV de posts das Estatísticas DEVE ter as colunas `categoria`, `tags` e `origem`.
+- CAT-05.5 — O PDF mensal DEVE ter a tabela "Desempenho por categoria" quando o mês tiver ao menos um post publicado com categoria.
+
+### CAT-06 — Acesso, isolamento e limites
+- CAT-06.1 — Ver categorias e tags exige `POSTS_VIEW`; criar e renomear categorias e tags e marcar posts exigem `POSTS_EDIT`; arquivar e apagar categorias e apagar tags exigem `POSTS_PUBLISH`; falta de permissão responde 403 `FORBIDDEN`.
+- CAT-06.2 — Categoria, tag ou post de outra sub-conta DEVE responder 404 (inclusive como id num corpo ou filtro), e as rotas novas entram na suíte de isolamento.
+- CAT-06.3 — Toda rota nova DEVE ter limite nomeado, com 429 `RATE_LIMITED` e `Retry-After`.
+
+### Não funcionais
+- CAT-NF1 — A seção "Desempenho por" DEVE responder em p95 ≤ 500 ms com 5.000 destinos publicados no período, 50 categorias e 500 tags.
+- CAT-NF2 — Os filtros de categoria, tag e origem NÃO DEVEM piorar o p95 do Mês do calendário com 500 posts (CMP-NF1) nem das Estatísticas além de 20%.
+
+## 3. Design
+
+### 3.1 Visão geral
+
+```
+web (composer, calendário, Estatísticas, tela "Categorias e tags")
+  ├─ categories/*, tags/*            ─► api: LabelsService (RLS)
+  ├─ PUT posts/:id/labels, bulk      ─► api: marca o post sem mexer na versão nem na aprovação
+  ├─ calendar?categoryIds&tagIds&origins
+  └─ metrics/*?…  ·  metrics/breakdown ─► api: MetricsService (mesma CTE dos KPIs + dimensão)
+séries e filas: copiam category_id e tags do modelo na mesma transação que criam o post
+```
+
+A origem não é gravada: sai das colunas que já existem (`queue_id`, `series_id`, `import_id`), por uma expressão única no servidor (ADR-028). Sem dependências novas.
+
+### 3.2 Dados (entram no `data-model.md` na tarefa 2)
+
+Enum novo `category_color` (`SLATE`, `RED`, `ORANGE`, `AMBER`, `GREEN`, `TEAL`, `BLUE`, `PURPLE`).
+
+**`post_categories` — classe Tenant**
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | Único (`id`, `location_id`) |
+| location_id | uuid FK → locations | |
+| name | text | 1 a 40 (CHECK) |
+| name_key | text | Minúsculas sem acentos, gravada pelo service; único (`location_id`, `name_key`) |
+| color | `category_color` | |
+| archived_at | timestamptz nulo | |
+| created_by | uuid FK → users | |
+| created_at, updated_at | timestamptz | |
+
+**`post_tags` — classe Tenant**
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | Único (`id`, `location_id`) |
+| location_id | uuid FK → locations | |
+| name | text | 1 a 40 (CHECK), sem `#` inicial (CHECK) |
+| name_key | text | Como acima; único (`location_id`, `name_key`) |
+| created_at, updated_at | timestamptz | |
+
+**`post_tag_links` — classe Tenant · PK (`post_id`, `tag_id`)**
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| post_id | uuid | FK composta (`post_id`, `location_id`) → posts, `ON DELETE CASCADE` |
+| tag_id | uuid | FK composta (`tag_id`, `location_id`) → post_tags, `ON DELETE CASCADE`; índice (`tag_id`) |
+| location_id | uuid FK → locations | |
+
+**`posts` — coluna nova**
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| category_id | uuid nulo | FK composta (`category_id`, `location_id`) → post_categories, `ON DELETE SET NULL (category_id)`; índice (`location_id`, `category_id`) |
+
+Teto de 10 tags por post conferido no service (dentro da transação, com o post travado). Roles: `crm_app` com DML nas três tabelas; `crm_system` sem acesso a elas nem a `posts.category_id`.
+
+### 3.3 Contratos (`packages/shared`)
+
+- `CATEGORY_COLORS` e `CATEGORY_COLOR_LABELS` (pt-BR); `POST_ORIGINS = ['COMPOSER','CSV','RECURRING','QUEUE']` e `POST_ORIGIN_LABELS`; `labelKey(name)` (minúsculas, sem acentos, espaços colapsados; a mesma usada para `name_key` e para casar nomes do CSV).
+- `CategoryBody { name, color }`, `CategoryUpdateBody` (parcial, ≥ 1 campo, inclui `archived: boolean`), `TagBody { name }`, `PostLabelsBody { categoryId: uuid | null, tagIds: uuid[] (0–10, sem repetir) }`, `TagResolveBody { names: string[] (1–10) }` → devolve as tags (criando as que faltam; para o composer).
+- Respostas: `CategoryItem { id, name, color, archived, postCount }`, `TagItem { id, name, postCount }`, `PostLabels { category: { id, name, color } | null, tags: { id, name }[] }`.
+- `PostSummary`, `PostDetail` e `CalendarItem` ganham `labels: PostLabels` e `origin: PostOrigin`; `CreatePostBody` ganha `categoryId?` e `tagIds?` (o post novo nasce marcado); `MetricsPostItem` ganha `category`, `tags` e `origin`.
+- Filtros: `categoryIds` (lista de uuid ou o literal `NONE`, 1–51), `tagIds` (1–20 uuid) e `origins` (1–4 de `POST_ORIGINS`), na mesma forma de lista por vírgula dos filtros atuais, em `CalendarQuery` e no `filterShape` das métricas (vale para `overview`, `daily`, `posts`, export e `breakdown`).
+- `MetricsBreakdownQuery` = filtro das métricas + `dimension: 'CATEGORY' | 'TAG' | 'ORIGIN' | 'FORMAT'`; `MetricsBreakdownResponse { dimension, groups: { key: string | null, label, color?, totals: MetricTotals }[], total: MetricTotals, overlapping: boolean }` (`key` nulo = "Sem categoria"/"Sem tag"; `overlapping` = true só em `TAG`).
+- `BulkBody` ganha `{ action: 'SET_CATEGORY', postIds, categoryId: uuid | null }` e `{ action: 'ADD_TAGS', postIds, tagIds (1–10) }`.
+- `ImportRow` ganha `category?` e `tags?` (strings cruas); `mapImportHeader` aceita `categoria/category` e `tags/etiquetas`.
+- Erros novos: `CATEGORY_NOT_FOUND` (404), `CATEGORY_NAME_TAKEN` (409), `CATEGORY_LIMIT_REACHED` (409), `CATEGORY_ARCHIVED` (422, ao marcar um post com categoria arquivada), `TAG_NOT_FOUND` (404), `TAG_NAME_TAKEN` (409), `TAG_LIMIT_REACHED` (409). Auditoria: `category.created/updated/archived/deleted`, `tag.created/renamed/deleted`, `post.labels_changed` (com rótulos pt-BR no web).
+
+### 3.4 API
+
+- **`modules/labels`** (base `/api/v1/locations/:locationId`): `GET/POST categories`, `PATCH/DELETE categories/:categoryId`, `GET/POST tags`, `POST tags/resolve`, `PATCH/DELETE tags/:tagId`. Leituras: `POSTS_VIEW`, limite `metrics_read`; escritas: conforme CAT-06.1, limite `posts_write`. `DELETE categories` responde `{ postsCleared }`.
+- **`PUT /posts/:postId/labels`** (`POSTS_EDIT`, `posts_write`): trava o post, confere que categoria e tags são da sub-conta (senão 404 `CATEGORY_NOT_FOUND`/`TAG_NOT_FOUND`) e que a categoria não está arquivada (a que o post já tem pode ficar), grava `category_id` e troca os links, sem mudar `version`, `updated_at` de conteúdo, aprovação nem `updated_by` (não conta como "mexido" para a fila, FIL-04.3). Post apagado e modelo oculto respondem 404 `POST_NOT_FOUND`, como hoje.
+- **Itens da fila e séries:** `PUT queues/:queueId/items/:itemId/labels` (`POSTS_PUBLISH`) grava no modelo e nos posts futuros não enviados do item (CAT-03.3). A materialização da série e o preenchimento da fila copiam `category_id` e os links do modelo ao criar o post; "esta e as próximas" e "adicionar à fila" copiam do post de partida.
+- **Origem:** função SQL única no servidor (`postOriginSql`), `CASE WHEN queue_id IS NOT NULL THEN 'QUEUE' WHEN series_id IS NOT NULL THEN 'RECURRING' WHEN import_id IS NOT NULL THEN 'CSV' ELSE 'COMPOSER' END`, usada nas respostas e nos filtros (por `Prisma.sql`, nunca texto cru).
+- **Métricas:** os filtros novos entram na CTE comum dos KPIs (`metrics.service.ts`) por `EXISTS` nos links e comparação de `category_id`; `GET metrics/breakdown` (`METRICS_VIEW`, `metrics_read`) agrega a mesma CTE pela dimensão (tag por junção com os links). CSV com as três colunas novas; PDF com a tabela (até 10 categorias por taxa, "Sem categoria" por último).
+- **Calendário e lista:** os mesmos filtros no `calendar.service.ts`; `labels` e `origin` em cada item.
+- **CSV de importação:** `categoria` casa por `labelKey` entre as categorias ativas (ausente ou arquivada → erro na linha, campo `category`); `tags` cria as que faltam no commit (não na prévia), respeitando os tetos.
+- **Ações em massa:** `SET_CATEGORY` e `ADD_TAGS` pelo mesmo laço do `bulk` (um post por transação, resultado por post, `posts_bulk`); não são recusadas por estado do post.
+
+### 3.5 Web
+
+- **Menu "Categorias e tags"** (ícone `Tags`), rota `/l/:locationId/categorias`: duas listas. Categorias: cor, nome, posts, "Arquivada", criar, editar (nome e cor), arquivar/desarquivar e apagar (confirmação com o número de posts). Tags: nome, posts, criar, renomear e apagar. Escritas conforme CAT-06.1 (`useCan`).
+- **Composer:** na coluna lateral, "Categoria" (select com a bolinha da cor, "Sem categoria" e "Nova categoria" que abre um pequeno formulário) e "Tags" (campo com chips; Enter ou vírgula cria ou reaproveita pela rota `tags/resolve`). Post novo: vão no `POST` de criação. Post existente (inclusive publicado e o composer do item da fila): salvam na hora pela rota de labels, com toast em erro, sem passar pelo "Salvar".
+- **Calendário:** faixa ou bolinha com a cor da categoria no cartão (`aria-label` com o nome); filtros "Categoria", "Tags" e "Origem" na barra (multiescolha, na URL); Lista com as colunas novas; barra de ações em massa com "Definir categoria" e "Adicionar tags".
+- **Estatísticas:** os três filtros na barra, na URL; seção "Desempenho por" com abas, barras horizontais da taxa (Recharts, seguindo a skill `dataviz`) e tabela (grupo, posts, engajamento, taxa), com a nota "Um post com várias tags conta em cada uma" na aba Tag; colunas Categoria e Origem na tabela de posts.
+- **Importação CSV:** colunas novas no "Baixar modelo" e na revisão.
+
+### 3.6 Testes
+
+- Shared: `labelKey` (acentos, maiúsculas, espaços), schemas (limites, `NONE`, sem repetir), `mapImportHeader` com os sinônimos novos.
+- Server (Testcontainers): CRUD de categorias e tags com limites e nomes repetidos; apagar categoria solta os posts; labels num post publicado sem mudar versão nem aprovação; categoria arquivada recusada; tag de outra sub-conta → 404; série e fila copiam do modelo; item da fila propaga aos futuros; CSV com categoria e tags; ações em massa; filtros no calendário e nas métricas; `breakdown` nas quatro dimensões com a soma igual aos KPIs (CAT-05.3) e a sobreposição das tags; CSV exportado e PDF; CAT-NF1; isolamento A × B; 429.
+- Web: tela de categorias e tags; campos do composer (novo e existente); filtros na URL; colunas e cor no calendário; ações em massa; seção "Desempenho por".
+- E2E: criar categoria e tag, marcar um post no composer, filtrar o calendário pela categoria.
+
+## 4. Tarefas
+
+> Regras do modo entrega: cada tarefa com testes e `graphify update .`, commit `feat(categorias): <resumo> [IDs]`. **Onda 1** num agente; **onda 2** com quatro agentes em paralelo (servidor dos posts, servidor das métricas, web do composer e calendário, web das Estatísticas); **onda 3** fecha. Os contratos de 3.3 e 3.4 são o acordo entre as tarefas paralelas.
+
+### Onda 1
+- [ ] 1. **Contratos no shared + ADR-028**
+  - Itens de 3.3 com testes, rótulos de auditoria no web, ADR-028 (origem deduzida das colunas; categoria e tags como marcação fora da versão do post).
+  - _Requisitos: CAT-01.1, CAT-02.1, CAT-02.3, CAT-03.6, CAT-06.3_
+- [ ] 2. **Schema com RLS**
+  - Migration `20261222000000_categorias` (enum, três tabelas, coluna e índice em `posts`, FKs compostas, CHECKs, únicos, `ENABLE`/`FORCE`, políticas, grants), `data-model.md` no mesmo commit; ajuste de `rls-coverage`.
+  - _Requisitos: CAT-01.3, CAT-02.2, CAT-06.2_
+
+### Onda 2 (em paralelo)
+- [ ] 3. **Servidor: categorias, tags e marcação**
+  - `modules/labels`, rota de labels do post e do item da fila, cópia em séries e filas, `labels`/`origin` nas respostas de posts e calendário, filtros do calendário, CSV de importação, ações em massa, auditoria, isolamento.
+  - _Requisitos: CAT-01.1–01.4, CAT-02.1–02.3, CAT-03.1–03.6, CAT-04.2, CAT-06.1–06.3, CAT-NF2_
+- [ ] 4. **Servidor: métricas e relatórios**
+  - Filtros na CTE das métricas, `metrics/breakdown`, colunas novas em `MetricsPostItem` e no CSV exportado, tabela no PDF, testes de consistência (CAT-05.3) e CAT-NF1.
+  - _Requisitos: CAT-05.1–05.5, CAT-NF1, CAT-NF2_
+- [ ] 5. **Web: categorias, composer e calendário**
+  - Tela "Categorias e tags", campos do composer (post, publicado e item da fila), cor e colunas no calendário, filtros na URL, ações em massa, colunas da importação CSV, testes.
+  - _Requisitos: CAT-01.1–01.3, CAT-02.1, CAT-02.2, CAT-03.1, CAT-03.5, CAT-03.6, CAT-04.1, CAT-04.2_
+- [ ] 6. **Web: Estatísticas**
+  - Filtros na barra e na URL, seção "Desempenho por" com abas, gráfico e tabela, colunas na tabela de posts, testes.
+  - _Requisitos: CAT-05.1–05.3_
+
+### Onda 3
+- [ ] 7. **Fechamento**
+  - Verificação completa (`verificador`), revisão de código do servidor, E2E de categorias, status desta spec e do `README.md`.
+  - _Requisitos: CAT-03.1, CAT-04.2, CAT-05.2_
+
+## 5. Decisões aprovadas (16/12/2026)
+
+1. **Escopo:** categorias, tags e origem em todo o fluxo (composer, calendário, ações em massa, CSV, séries, filas) e nas Estatísticas, CSV e PDF. Ficam para depois: categoria ligada a fila, heatmap, views salvas e marcações entre sub-contas.
+2. **Um post tem uma categoria e até 10 tags.** A categoria separa os tipos de conteúdo (dá para somar); as tags cruzam assuntos (um post conta em cada tag).
+3. **Categoria e tags são marcações internas:** mudam a qualquer momento, inclusive depois de publicado, sem pedir nova aprovação e sem contar como edição do post.
+4. **Origem deduzida, não gravada:** Fila, Recorrente, Importação CSV ou Composer, pelo que já existe no banco. Posts antigos já aparecem com a origem certa.
+5. **Paleta fixa de 8 cores** para as categorias (legíveis e acessíveis), sem cor livre.
+6. **Na importação CSV, a categoria precisa existir** (evita criar categorias por erro de digitação); tags novas são criadas.
+7. **Quem edita (EDITOR) cria e usa categorias e tags;** arquivar e apagar fica com quem publica (MANAGER).
+
+## Changelog
+
+| Data | Mudança |
+| --- | --- |
+| 16/12/2026 | Versão inicial em modo entrega. `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
+| 16/12/2026 | Aprovada pelo dono com as sete decisões da seção 5. |
