@@ -238,6 +238,7 @@ describe('modo de aprovação nas configurações', () => {
 describe('selos e filtros de aprovação no calendário', () => {
   const calendarItem = (over: Partial<CalendarItem> = {}): CalendarItem => ({
     seriesId: null,
+    queueId: null,
     id: '10000000-0000-4000-8000-000000000001',
     status: 'SCHEDULED',
     at: '2026-12-14T17:30:00.000Z',
@@ -350,6 +351,7 @@ describe('selos e filtros de aprovação no calendário', () => {
       createdBy: { id: 'u1', name: 'Ana' },
       updatedAt: '2026-12-10T12:00:00.000Z',
       seriesId: null,
+      queueId: null,
       approvalStatus: 'CHANGES_REQUESTED',
     };
     renderWithClient(

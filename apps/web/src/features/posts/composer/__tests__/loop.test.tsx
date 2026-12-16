@@ -89,7 +89,9 @@ const post = (over: Partial<PostDetail> = {}): PostDetail => ({
   createdBy: { id: 'u1', name: 'Ana Souza' },
   updatedAt: '2026-12-10T12:00:00.000Z',
   seriesId: null,
+  queueId: null,
   series: null,
+  queue: null,
   approvalMode: 'NONE',
   approvalStatus: 'NONE',
   version: 3,
@@ -546,6 +548,7 @@ describe('editar e encerrar uma série', () => {
 describe('ícone de post recorrente', () => {
   const calendarItem = (over: Partial<CalendarItem> = {}): CalendarItem => ({
     seriesId: null,
+    queueId: null,
     approvalStatus: 'NONE',
     id: POST_ID,
     status: 'SCHEDULED',
@@ -572,6 +575,7 @@ describe('ícone de post recorrente', () => {
     createdBy: { id: 'u1', name: 'Ana Souza' },
     updatedAt: '2026-12-10T12:00:00.000Z',
     seriesId: null,
+    queueId: null,
     approvalStatus: 'NONE',
     ...over,
   });

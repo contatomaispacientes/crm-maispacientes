@@ -63,6 +63,16 @@ export const AUDIT_ACTIONS = [
   'approval_link.revoked',
   // Spec 09 (seção 3.6).
   'user.notification_preferences_updated',
+  // Spec 11 (seção 3.5).
+  'queue.created',
+  'queue.updated',
+  'queue.paused',
+  'queue.resumed',
+  'queue.deleted',
+  'queue.item_added',
+  'queue.item_updated',
+  'queue.item_removed',
+  'queue.reordered',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

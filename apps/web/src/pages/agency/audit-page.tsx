@@ -74,6 +74,15 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'approval_link.created': 'Link de aprovação criado',
   'approval_link.revoked': 'Link de aprovação revogado',
   'user.notification_preferences_updated': 'Preferências de notificação alteradas',
+  'queue.created': 'Fila criada',
+  'queue.updated': 'Fila alterada',
+  'queue.paused': 'Fila pausada',
+  'queue.resumed': 'Fila retomada',
+  'queue.deleted': 'Fila apagada',
+  'queue.item_added': 'Item adicionado à fila',
+  'queue.item_updated': 'Item da fila alterado',
+  'queue.item_removed': 'Item removido da fila',
+  'queue.reordered': 'Itens da fila reordenados',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 

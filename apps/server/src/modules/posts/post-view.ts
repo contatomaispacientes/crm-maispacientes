@@ -15,6 +15,8 @@ const FIRST_MEDIA = {
 export const POST_DETAIL_INCLUDE = {
   creator: { select: { id: true, name: true } },
   series: { select: { weekdays: true, untilOn: true, endedAt: true } },
+  // "Da fila: <nome>" do detalhe (FIL-04.2).
+  queue: { select: { id: true, name: true } },
   // Modo de aprovação da sub-conta, para a faixa do composer (APR-02.4).
   location: { select: { approvalMode: true } },
   media: {
@@ -73,6 +75,8 @@ export function toPostDetail(post: PostWithDetail, mediaPublicUrl: string): Post
     firstComment: post.firstComment,
     mediaAssetIds: post.media.map((media) => media.assetId),
     seriesId: post.seriesId,
+    queueId: post.queueId,
+    queue: post.queue,
     series: post.series && {
       weekdays: post.series.weekdays,
       until: post.series.untilOn?.toISOString().slice(0, 10) ?? null,
@@ -117,6 +121,7 @@ export function toPostSummary(post: PostWithSummary, mediaPublicUrl: string): Po
     createdBy: post.creator,
     updatedAt: post.updatedAt.toISOString(),
     seriesId: post.seriesId,
+    queueId: post.queueId,
     approvalStatus: post.approvalStatus,
   };
 }
