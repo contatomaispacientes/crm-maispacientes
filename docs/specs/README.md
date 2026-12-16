@@ -38,7 +38,7 @@ Os cenários Gherkin de `docs/reference/spec-gestao-marketing-crm.md` (seções 
 | 08 | [Aprovação](08-aprovacao/) (spec enxuta, modo entrega: aprovação interna e link do cliente; notificações depois) | APR | Implementado (spec.md única) | Aprovado | Aprovado · 7/7 | M9 |
 | 09 | [Notificações](09-notificacoes/) (spec enxuta, modo entrega: sino, e-mail de aprovação, preferências) | NOT | Implementado (spec.md única) | Aprovado | Aprovado · 6/6 | M10 |
 | 10 | [Métricas de TikTok e YouTube](10-metricas-tiktok-youtube/) (spec enxuta, modo entrega: coleta das duas redes, quatro redes nas estatísticas, base do engajamento) | MTY | Aprovado (spec.md única) | Aprovado | Aprovado · 6/7 | MVP (O2) |
-| 11 | [Filas evergreen](11-filas-evergreen/) (spec enxuta, modo entrega: filas com horários semanais, reciclagem, visão de 4 semanas, reaproveitar na fila) | FIL | Aprovado (spec.md única) | Aprovado | Aprovado · 0/6 | M7 (O5) |
+| 11 | [Filas evergreen](11-filas-evergreen/) (spec enxuta, modo entrega: filas com horários semanais, reciclagem, visão de 4 semanas, reaproveitar na fila) | FIL | Implementado (spec.md única) | Aprovado | Aprovado · 6/6 | M7 (O5) |
 
 ## Roadmap
 
