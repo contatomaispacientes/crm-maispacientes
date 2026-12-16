@@ -55,6 +55,7 @@ describe('AppLayout: menu por papel', () => {
       expect(linkNames(nav)).toEqual([
         'Calendário',
         'Aprovações',
+        'Filas',
         'Estatísticas',
         'Mídia',
         'Contas',
@@ -79,6 +80,7 @@ describe('AppLayout: menu por papel', () => {
         expect(linkNames(nav)).toEqual([
           'Calendário',
           'Aprovações',
+          'Filas',
           'Estatísticas',
           'Mídia',
           'Contas',

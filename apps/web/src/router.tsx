@@ -15,6 +15,8 @@ import { SelectAccountsPage } from '@/features/connections/select-accounts-page'
 import { DataDeletionPage, PrivacyPage, TermsPage } from '@/features/legal/legal-pages';
 import { ImportPage } from '@/features/imports/import-page';
 import { LocationRoute } from '@/features/location/location-context';
+import { QueuePage } from '@/features/queues/queue-page';
+import { QueuesPage } from '@/features/queues/queues-page';
 import { NotificationsPage } from '@/features/notifications/notifications-page';
 import { StatisticsPage } from '@/features/metrics/statistics-page';
 import { EditPostPage, NewPostPage } from '@/features/posts/composer/composer-page';
@@ -102,6 +104,23 @@ export const routes: RouteObject[] = [
                 element: (
                   <RequirePermission permission="POSTS_VIEW">
                     <ApprovalLinksPage />
+                  </RequirePermission>
+                ),
+              },
+              // Spec 11 (FIL-05.1): ver exige POSTS_VIEW; as escritas somem sem POSTS_PUBLISH.
+              {
+                path: 'filas',
+                element: (
+                  <RequirePermission permission="POSTS_VIEW">
+                    <QueuesPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                path: 'filas/:queueId',
+                element: (
+                  <RequirePermission permission="POSTS_VIEW">
+                    <QueuePage />
                   </RequirePermission>
                 ),
               },
