@@ -149,4 +149,34 @@ export const ISOLATION_CASES: IsolationCase[] = [
     body: { fromDate: '2027-05-01', toDate: '2027-05-31' },
   },
   { method: 'POST', path: '/locations/:locationId/approval-links/:linkId/revoke' },
+  // Spec 11 (FIL-05.2): filas evergreen.
+  { method: 'GET', path: '/locations/:locationId/queues' },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/queues',
+    body: { name: 'Invasão', slots: [{ weekday: 1, time: '09:00' }] },
+  },
+  { method: 'GET', path: '/locations/:locationId/queues/:queueId' },
+  { method: 'PATCH', path: '/locations/:locationId/queues/:queueId', body: { name: 'Invadida' } },
+  { method: 'DELETE', path: '/locations/:locationId/queues/:queueId' },
+  { method: 'POST', path: '/locations/:locationId/queues/:queueId/pause' },
+  { method: 'POST', path: '/locations/:locationId/queues/:queueId/resume' },
+  { method: 'GET', path: '/locations/:locationId/queues/:queueId/plan' },
+  {
+    method: 'POST',
+    path: '/locations/:locationId/queues/:queueId/items',
+    body: { fromPostId: '00000000-0000-4000-8000-000000000000', removeSource: false },
+  },
+  {
+    method: 'PUT',
+    path: '/locations/:locationId/queues/:queueId/items/order',
+    body: { itemIds: ['00000000-0000-4000-8000-000000000000'] },
+  },
+  { method: 'GET', path: '/locations/:locationId/queues/:queueId/items/:itemId' },
+  {
+    method: 'PUT',
+    path: '/locations/:locationId/queues/:queueId/items/:itemId',
+    body: { version: 1, caption: 'Invasão' },
+  },
+  { method: 'DELETE', path: '/locations/:locationId/queues/:queueId/items/:itemId' },
 ];

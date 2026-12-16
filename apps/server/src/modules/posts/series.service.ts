@@ -7,13 +7,12 @@ import {
   SERIES_HORIZON_DAYS,
 } from '@crmsociais/shared';
 import { Injectable, Logger } from '@nestjs/common';
-import { DomainException } from '../../common/filters/domain-exception.filter';
 import { tenantContext } from '../../common/tenant/tenant-context';
-import { Prisma } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { startOccurrenceApproval } from '../approvals/approval-store';
 import { AuditService } from '../audit/audit.service';
 import { DispatchService, type PreparedToDiscard } from './dispatch.service';
+import { createScheduledOrDraft, dropUnsentPosts, isUniqueViolation } from './occurrences';
 import { postNotFound, seriesNotFound } from './posts.errors';
 import { PostsService, type SeriesMaterializer } from './posts.service';
 import {
@@ -26,7 +25,6 @@ import {
 
 /** LOP-03.3, LOP-03.4: ocorrência que ainda não saiu (todos os destinos nestes estados). */
 const NOT_SENT: ReadonlySet<PostTargetStatus> = new Set(['DRAFT', 'SCHEDULED', 'ON_HOLD', 'CANCELED']);
-const CANCELABLE: PostTargetStatus[] = ['DRAFT', 'SCHEDULED', 'ON_HOLD'];
 
 const WRITE_TX = { maxWait: 5_000, timeout: 60_000 };
 /** Transação de uma ocorrência: cria e agenda (as regras da rede contam o limite diário no banco). */
@@ -51,9 +49,6 @@ export interface MaterializeResult {
   scheduled: number;
   drafts: number;
 }
-
-const isUniqueViolation = (error: unknown) =>
-  error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 
 /**
  * Séries de repetição semanal (spec 06, seção 3.4): materializar as ocorrências, "esta e as
@@ -265,37 +260,20 @@ export class SeriesService implements SeriesMaterializer {
       orderBy: { id: 'asc' },
       select: { id: true },
     });
-    const discards: PreparedToDiscard[] = [];
-    let removed = 0;
-    for (const { id } of candidates) {
-      // A ordem de `lockPost`: o post e depois os destinos (o dispatcher espera esta trava).
-      const rows = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM posts
-        WHERE id = ${id}::uuid AND location_id = ${locationId}::uuid AND deleted_at IS NULL
-        FOR UPDATE`;
-      if (rows.length === 0) continue;
-      const targets = await tx.$queryRaw<{ id: string; status: PostTargetStatus }[]>`
-        SELECT id, status::text AS status FROM post_targets WHERE post_id = ${id}::uuid FOR UPDATE`;
-      if (!targets.every((t) => NOT_SENT.has(t.status))) continue;
-      if (targets.length > 0 && targets.every((t) => t.status === 'CANCELED')) continue;
-      await tx.postTarget.updateMany({
-        where: { postId: id, locationId, status: { in: CANCELABLE } },
-        data: { status: 'CANCELED', statusChangedAt: now },
-      });
-      await tx.post.update({ where: { id }, data: { deletedAt: now, seriesOccurrence: null } });
-      await this.audit.record(
-        {
-          action: 'post.deleted',
-          entity: 'post',
-          entityId: id,
-          data: { seriesId, targets: targets.map((t) => ({ id: t.id, status: t.status })) },
-        },
-        tx,
-      );
-      discards.push(...(await this.dispatch.takePrepared(tx, id)));
-      removed += 1;
-    }
-    return { discards, removed };
+    return dropUnsentPosts(
+      tx,
+      { audit: this.audit, dispatch: this.dispatch },
+      locationId,
+      candidates.map((c) => c.id),
+      {
+        keep: (_id, targets) =>
+          !targets.every((t) => NOT_SENT.has(t.status)) ||
+          (targets.length > 0 && targets.every((t) => t.status === 'CANCELED')),
+        clear: { seriesOccurrence: null },
+        auditData: { seriesId },
+        now,
+      },
+    );
   }
 
   /**
@@ -331,21 +309,17 @@ export class SeriesService implements SeriesMaterializer {
       // Spec 08: com aprovação exigida, a ocorrência nasce na primeira etapa (não fica retida em
       // silêncio no envio).
       await startOccurrenceApproval(tx, this.audit, locationId, id);
-      return id;
+      return { id, at };
     };
     try {
-      try {
-        const afterCommit = await this.prisma.tenantTransaction(async (tx) => {
-          const id = await create(tx);
-          return this.posts.scheduleWithin(tx, locationId, id, at);
-        }, OCCURRENCE_TX);
-        await afterCommit();
-        return 'SCHEDULED';
-      } catch (error) {
-        if (!(error instanceof DomainException)) throw error;
-      }
-      await this.prisma.tenantTransaction(create, OCCURRENCE_TX);
-      return 'DRAFT';
+      const outcome = await createScheduledOrDraft(
+        this.prisma,
+        this.posts,
+        locationId,
+        create,
+        OCCURRENCE_TX,
+      );
+      return outcome === 'NONE' ? 'EXISTS' : outcome;
     } catch (error) {
       // LOP-NF3: outra materialização criou esta ocorrência antes.
       if (isUniqueViolation(error)) return 'EXISTS';

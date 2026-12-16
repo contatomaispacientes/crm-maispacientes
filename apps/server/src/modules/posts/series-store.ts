@@ -80,7 +80,7 @@ async function writeParts(tx: TenantTx, locationId: string, postId: string, cont
   }
 }
 
-/** Cria um post com o conteúdo e os campos de série/autor dados; devolve o id. */
+/** Cria um post com o conteúdo e os campos de série, fila e autor dados; devolve o id. */
 export async function createFromContent(
   tx: TenantTx,
   locationId: string,
@@ -91,6 +91,8 @@ export async function createFromContent(
     seriesId?: string;
     seriesOccurrence?: Date;
     plannedAt?: Date;
+    /** Horário de fila (spec 11): a fila, o item e o instante do horário. */
+    queue?: { queueId: string; queueItemId: string; slotAt: Date };
   },
 ): Promise<string> {
   const post = await tx.post.create({
@@ -104,6 +106,11 @@ export async function createFromContent(
       seriesId: data.seriesId ?? null,
       seriesOccurrence: data.seriesOccurrence ?? null,
       plannedAt: data.plannedAt ?? null,
+      ...(data.queue && {
+        queueId: data.queue.queueId,
+        queueItemId: data.queue.queueItemId,
+        queueSlotAt: data.queue.slotAt,
+      }),
     },
     select: { id: true },
   });

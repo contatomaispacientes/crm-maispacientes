@@ -17,6 +17,7 @@ import { MediaModule } from '../modules/media/media.module';
 import { MetricsModule } from '../modules/metrics/metrics.module';
 import { MyNotificationsModule } from '../modules/notifications/my-notifications.module';
 import { PostsModule } from '../modules/posts/posts.module';
+import { QueuesModule } from '../modules/queues/queues.module';
 import { AgencyOverviewModule } from '../modules/reports/agency-overview.module';
 import { ReportsModule } from '../modules/reports/reports.module';
 import { TenancyModule } from '../modules/tenancy/tenancy.module';
@@ -46,6 +47,7 @@ import { CoreModule } from './core.module';
     MetricsModule,
     MyNotificationsModule,
     PostsModule,
+    QueuesModule,
     ReportsModule,
     TenancyModule,
     UsersModule,

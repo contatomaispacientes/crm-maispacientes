@@ -351,199 +351,216 @@ export class PostsService {
     userId: string,
     input: UpdatePostInput,
   ): Promise<PostDetail> {
+    const discards = await this.prisma.tenantTransaction((tx) =>
+      this.updateWithin(tx, locationId, postId, userId, input),
+    );
+    await this.dispatch.discard(discards);
+    return this.get(locationId, postId);
+  }
+
+  /**
+   * A edição dentro da transação de quem chama; devolve os preparados a descartar depois do commit.
+   * `template`: edita o post-modelo oculto de um item de fila (FIL-02.4), cujos destinos são sempre
+   * `DRAFT`.
+   */
+  async updateWithin(
+    tx: TenantTx,
+    locationId: string,
+    postId: string,
+    userId: string,
+    input: Omit<UpdatePostInput, 'plannedAt'> & Pick<Partial<UpdatePostInput>, 'plannedAt'>,
+    options: { template?: boolean } = {},
+  ): Promise<PreparedToDiscard[]> {
     if (input.targets) assertNoDuplicateAccounts(input.targets);
 
     let discards: PreparedToDiscard[] = [];
-    await this.prisma.tenantTransaction(async (tx) => {
-      const { post, targets } = await this.lockPost(tx, locationId, postId);
-      if (post.version !== input.version) throw postVersionConflict();
-      // EDITOR só mexe em rascunho (AGE-01.4, AGE-03.5).
-      if (!targets.every((t) => t.status === 'DRAFT') && !canPublish()) throw forbidden();
+    const { post, targets } = await this.lockPost(tx, locationId, postId, options.template);
+    if (post.version !== input.version) throw postVersionConflict();
+    // EDITOR só mexe em rascunho (AGE-01.4, AGE-03.5).
+    if (!targets.every((t) => t.status === 'DRAFT') && !canPublish()) throw forbidden();
 
-      const blocked = new Map<string, LockedTarget>();
-      const media = await tx.postMedia.findMany({
-        where: { postId, locationId },
-        orderBy: { position: 'asc' },
-        select: { assetId: true },
-      });
-      const captionChanged = input.caption !== undefined && input.caption !== post.caption;
-      // O comentário-base vale para todos os destinos, como a legenda (Regra 1.2 da spec 03).
-      const commentChanged = input.firstComment !== undefined && input.firstComment !== post.firstComment;
-      const plannedChanged =
-        input.plannedAt !== undefined &&
-        (input.plannedAt === null ? null : new Date(input.plannedAt).getTime()) !==
-          (post.plannedAt?.getTime() ?? null);
-      const mediaChanged =
-        input.mediaAssetIds !== undefined &&
-        canonical(input.mediaAssetIds) !== canonical(media.map((m) => m.assetId));
-      // Conteúdo-base vale para todos: todos os destinos vivos precisam aceitar mudança.
-      if (captionChanged || mediaChanged || commentChanged) {
-        for (const t of targets)
-          if (t.status !== 'CANCELED' && !EDITABLE.has(t.status)) blocked.set(t.id, locked(t));
-      }
+    const blocked = new Map<string, LockedTarget>();
+    const media = await tx.postMedia.findMany({
+      where: { postId, locationId },
+      orderBy: { position: 'asc' },
+      select: { assetId: true },
+    });
+    const captionChanged = input.caption !== undefined && input.caption !== post.caption;
+    // O comentário-base vale para todos os destinos, como a legenda (Regra 1.2 da spec 03).
+    const commentChanged = input.firstComment !== undefined && input.firstComment !== post.firstComment;
+    const plannedChanged =
+      input.plannedAt !== undefined &&
+      (input.plannedAt === null ? null : new Date(input.plannedAt).getTime()) !==
+        (post.plannedAt?.getTime() ?? null);
+    const mediaChanged =
+      input.mediaAssetIds !== undefined &&
+      canonical(input.mediaAssetIds) !== canonical(media.map((m) => m.assetId));
+    // Conteúdo-base vale para todos: todos os destinos vivos precisam aceitar mudança.
+    if (captionChanged || mediaChanged || commentChanged) {
+      for (const t of targets)
+        if (t.status !== 'CANCELED' && !EDITABLE.has(t.status)) blocked.set(t.id, locked(t));
+    }
 
-      const added: ResolvedTarget[] = [];
-      const changed: { row: LockedRow; next: ResolvedTarget }[] = [];
-      const removed: LockedRow[] = [];
-      if (input.targets) {
-        const resolved = await this.resolveTargets(tx, locationId, input.targets);
-        const current = new Map(targets.map((t) => [t.accountId, t]));
-        for (const next of resolved) {
-          const row = current.get(next.accountId);
-          if (!row) {
-            added.push(next);
-          } else if (differs(row, next)) {
-            if (EDITABLE.has(row.status)) changed.push({ row, next });
-            else blocked.set(row.id, locked(row));
-          }
-        }
-        const kept = new Set(resolved.map((t) => t.accountId));
-        for (const row of targets) {
-          if (kept.has(row.accountId) || row.status === 'CANCELED') continue;
-          if (EDITABLE.has(row.status)) removed.push(row);
+    const added: ResolvedTarget[] = [];
+    const changed: { row: LockedRow; next: ResolvedTarget }[] = [];
+    const removed: LockedRow[] = [];
+    if (input.targets) {
+      const resolved = await this.resolveTargets(tx, locationId, input.targets);
+      const current = new Map(targets.map((t) => [t.accountId, t]));
+      for (const next of resolved) {
+        const row = current.get(next.accountId);
+        if (!row) {
+          added.push(next);
+        } else if (differs(row, next)) {
+          if (EDITABLE.has(row.status)) changed.push({ row, next });
           else blocked.set(row.id, locked(row));
         }
       }
-      if (blocked.size > 0) throw postLocked([...blocked.values()]);
-      if (mediaChanged) await this.assertAssetsReady(tx, locationId, input.mediaAssetIds!);
-
-      // Destino novo segue o post: rascunho continua rascunho; num post agendado entra no mesmo
-      // horário, com conta ativa e validação (Regra 1.7).
-      const removedIds = new Set(removed.map((r) => r.id));
-      const live = targets.filter((t) => t.status !== 'CANCELED' && !removedIds.has(t.id));
-      const scheduledAt = live.some((t) => t.status !== 'DRAFT') ? post.scheduledAt : null;
-      if (scheduledAt && added.length > 0) {
-        await this.assertAccountsActive(
-          tx,
-          locationId,
-          added.map((t) => t.accountId),
-        );
+      const kept = new Set(resolved.map((t) => t.accountId));
+      for (const row of targets) {
+        if (kept.has(row.accountId) || row.status === 'CANCELED') continue;
+        if (EDITABLE.has(row.status)) removed.push(row);
+        else blocked.set(row.id, locked(row));
       }
+    }
+    if (blocked.size > 0) throw postLocked([...blocked.values()]);
+    if (mediaChanged) await this.assertAssetsReady(tx, locationId, input.mediaAssetIds!);
 
-      const targetsChanged = added.length + changed.length + removed.length > 0;
-      const nothingChanged =
-        !captionChanged && !mediaChanged && !commentChanged && !plannedChanged && !targetsChanged;
-      if (nothingChanged) return;
+    // Destino novo segue o post: rascunho continua rascunho; num post agendado entra no mesmo
+    // horário, com conta ativa e validação (Regra 1.7).
+    const removedIds = new Set(removed.map((r) => r.id));
+    const live = targets.filter((t) => t.status !== 'CANCELED' && !removedIds.has(t.id));
+    const scheduledAt = live.some((t) => t.status !== 'DRAFT') ? post.scheduledAt : null;
+    if (scheduledAt && added.length > 0) {
+      await this.assertAccountsActive(
+        tx,
+        locationId,
+        added.map((t) => t.accountId),
+      );
+    }
 
-      const now = new Date();
-      await tx.post.update({
-        where: { id: postId },
+    const targetsChanged = added.length + changed.length + removed.length > 0;
+    const nothingChanged =
+      !captionChanged && !mediaChanged && !commentChanged && !plannedChanged && !targetsChanged;
+    if (nothingChanged) return discards;
+
+    const now = new Date();
+    await tx.post.update({
+      where: { id: postId },
+      data: {
+        ...(captionChanged && { caption: input.caption }),
+        ...(commentChanged && { firstComment: input.firstComment }),
+        ...(plannedChanged && { plannedAt: input.plannedAt ? new Date(input.plannedAt) : null }),
+        version: { increment: 1 },
+        updatedBy: userId,
+      },
+    });
+    // Regra 1.8 (AGE-04.3): a preparação da versão anterior deixa de valer; o dispatcher prepara
+    // de novo e o que já estava na rede é descartado depois do commit. O dia pretendido e o
+    // comentário não entram no que foi preparado (o comentário é lido no envio): mudar só eles
+    // leva a preparação para a versão nova, sem refazer nada na rede.
+    const preparationChanged =
+      captionChanged ||
+      mediaChanged ||
+      added.length + removed.length > 0 ||
+      changed.some(({ row, next }) => preparedDiffers(row, next));
+    if (preparationChanged) {
+      discards = await this.dispatch.takePrepared(tx, postId);
+    } else {
+      await tx.postTarget.updateMany({
+        where: { postId, locationId, preparedVersion: post.version },
+        data: { preparedVersion: post.version + 1 },
+      });
+    }
+    if (mediaChanged) {
+      await tx.postMedia.deleteMany({ where: { postId, locationId } });
+      await this.writeMedia(tx, locationId, postId, input.mediaAssetIds!);
+    }
+    for (const { row, next } of changed) {
+      await tx.postTarget.update({
+        where: { id: row.id },
         data: {
-          ...(captionChanged && { caption: input.caption }),
-          ...(commentChanged && { firstComment: input.firstComment }),
-          ...(plannedChanged && { plannedAt: input.plannedAt ? new Date(input.plannedAt) : null }),
-          version: { increment: 1 },
-          updatedBy: userId,
+          format: next.format,
+          captionOverride: next.captionOverride,
+          firstCommentOverride: next.firstCommentOverride,
+          options: next.options as Prisma.InputJsonValue,
         },
       });
-      // Regra 1.8 (AGE-04.3): a preparação da versão anterior deixa de valer; o dispatcher prepara
-      // de novo e o que já estava na rede é descartado depois do commit. O dia pretendido e o
-      // comentário não entram no que foi preparado (o comentário é lido no envio): mudar só eles
-      // leva a preparação para a versão nova, sem refazer nada na rede.
-      const preparationChanged =
-        captionChanged ||
-        mediaChanged ||
-        added.length + removed.length > 0 ||
-        changed.some(({ row, next }) => preparedDiffers(row, next));
-      if (preparationChanged) {
-        discards = await this.dispatch.takePrepared(tx, postId);
-      } else {
-        await tx.postTarget.updateMany({
-          where: { postId, locationId, preparedVersion: post.version },
-          data: { preparedVersion: post.version + 1 },
-        });
-      }
-      if (mediaChanged) {
-        await tx.postMedia.deleteMany({ where: { postId, locationId } });
-        await this.writeMedia(tx, locationId, postId, input.mediaAssetIds!);
-      }
-      for (const { row, next } of changed) {
+    }
+    for (const row of removed) {
+      if (row.status === 'DRAFT') await tx.postTarget.delete({ where: { id: row.id } });
+      else
         await tx.postTarget.update({
           where: { id: row.id },
-          data: {
-            format: next.format,
-            captionOverride: next.captionOverride,
-            firstCommentOverride: next.firstCommentOverride,
-            options: next.options as Prisma.InputJsonValue,
-          },
+          data: { status: 'CANCELED', statusChangedAt: now },
         });
-      }
-      for (const row of removed) {
-        if (row.status === 'DRAFT') await tx.postTarget.delete({ where: { id: row.id } });
-        else
-          await tx.postTarget.update({
-            where: { id: row.id },
-            data: { status: 'CANCELED', statusChangedAt: now },
-          });
-      }
-      const recheck = new Set<string>();
-      for (const next of added) {
-        const row = await tx.postTarget.create({
-          data: targetData(locationId, postId, next, scheduledAt ? 'SCHEDULED' : 'DRAFT', scheduledAt),
-          select: { id: true },
-        });
-        if (scheduledAt) recheck.add(row.id);
-      }
-      // Regra 3 da spec 03: busca sobre a legenda e os ajustes que valem depois desta edição.
-      if (captionChanged || targetsChanged) {
-        const overrides = await tx.postTarget.findMany({
-          where: { postId, locationId },
-          select: { captionOverride: true },
-        });
-        await tx.post.update({
-          where: { id: postId },
-          data: { searchText: searchTextOf(input.caption ?? post.caption, overrides) },
-        });
-      }
+    }
+    const recheck = new Set<string>();
+    for (const next of added) {
+      const row = await tx.postTarget.create({
+        data: targetData(locationId, postId, next, scheduledAt ? 'SCHEDULED' : 'DRAFT', scheduledAt),
+        select: { id: true },
+      });
+      if (scheduledAt) recheck.add(row.id);
+    }
+    // Regra 3 da spec 03: busca sobre a legenda e os ajustes que valem depois desta edição.
+    if (captionChanged || targetsChanged) {
+      const overrides = await tx.postTarget.findMany({
+        where: { postId, locationId },
+        select: { captionOverride: true },
+      });
+      await tx.post.update({
+        where: { id: postId },
+        data: { searchText: searchTextOf(input.caption ?? post.caption, overrides) },
+      });
+    }
 
-      // Regra 1.7: o que já saiu do rascunho e foi mexido passa de novo pelas regras da rede.
-      const contentChanged = captionChanged || mediaChanged || commentChanged;
-      const changedIds = new Set(changed.map(({ row }) => row.id));
-      for (const t of live) {
-        if (t.status !== 'DRAFT' && (contentChanged || changedIds.has(t.id))) recheck.add(t.id);
-      }
-      if (recheck.size > 0) {
-        const rows = await tx.postTarget.findMany({
-          where: { id: { in: [...recheck] }, locationId },
-          select: CHECKED_SELECT,
-        });
-        const base: PostBase = {
-          caption: input.caption ?? post.caption,
-          firstComment: input.firstComment !== undefined ? input.firstComment : post.firstComment,
-        };
-        await this.assertValid(tx, locationId, postId, base, rows);
-      }
+    // Regra 1.7: o que já saiu do rascunho e foi mexido passa de novo pelas regras da rede.
+    const contentChanged = captionChanged || mediaChanged || commentChanged;
+    const changedIds = new Set(changed.map(({ row }) => row.id));
+    for (const t of live) {
+      if (t.status !== 'DRAFT' && (contentChanged || changedIds.has(t.id))) recheck.add(t.id);
+    }
+    if (recheck.size > 0) {
+      const rows = await tx.postTarget.findMany({
+        where: { id: { in: [...recheck] }, locationId },
+        select: CHECKED_SELECT,
+      });
+      const base: PostBase = {
+        caption: input.caption ?? post.caption,
+        firstComment: input.firstComment !== undefined ? input.firstComment : post.firstComment,
+      };
+      await this.assertValid(tx, locationId, postId, base, rows);
+    }
 
-      // APR-04.1, APR-04.2: conteúdo (legenda, comentário, mídia, contas, formato ou opções) de um
-      // post aprovado pede nova aprovação; só o dia pretendido não.
-      if (
-        post.approvalStatus === 'APPROVED' &&
-        (captionChanged || mediaChanged || commentChanged || targetsChanged)
-      ) {
-        await this.resetApproval(tx, locationId, postId, post.version + 1);
-      }
+    // APR-04.1, APR-04.2: conteúdo (legenda, comentário, mídia, contas, formato ou opções) de um
+    // post aprovado pede nova aprovação; só o dia pretendido não.
+    if (
+      post.approvalStatus === 'APPROVED' &&
+      (captionChanged || mediaChanged || commentChanged || targetsChanged)
+    ) {
+      await this.resetApproval(tx, locationId, postId, post.version + 1);
+    }
 
-      await this.audit.record(
-        {
-          action: 'post.updated',
-          entity: 'post',
-          entityId: postId,
-          data: {
-            version: post.version + 1,
-            captionChanged,
-            mediaChanged,
-            commentChanged,
-            plannedChanged,
-            added: added.map(auditTarget),
-            changed: changed.map(({ row }) => row.id),
-            removed: removed.map((row) => row.id),
-          },
+    await this.audit.record(
+      {
+        action: 'post.updated',
+        entity: 'post',
+        entityId: postId,
+        data: {
+          version: post.version + 1,
+          captionChanged,
+          mediaChanged,
+          commentChanged,
+          plannedChanged,
+          added: added.map(auditTarget),
+          changed: changed.map(({ row }) => row.id),
+          removed: removed.map((row) => row.id),
         },
-        tx,
-      );
-    });
-    await this.dispatch.discard(discards);
-    return this.get(locationId, postId);
+      },
+      tx,
+    );
+    return discards;
   }
 
   /** Regra 4 (AGE-04.2, AGE-04.4): ou cancela todos os que faltam sair, ou nenhum. */
@@ -934,6 +951,37 @@ export class PostsService {
     base: PostBase,
     targets: CheckedTarget[],
   ): Promise<void> {
+    const problems = await this.targetIssues(tx, locationId, postId, base, targets, true);
+    if (problems.length > 0) throw postValidationFailed(problems);
+  }
+
+  /**
+   * FIL-02.3: as regras das redes que não dependem do horário (formato, mídia, legenda, opções e
+   * tamanho do comentário) nos destinos não cancelados do post, como no agendar, sem o limite diário
+   * nem a permissão de comentar (essas o agendamento de cada horário confere).
+   */
+  async contentIssues(tx: TenantTx, locationId: string, postId: string): Promise<TargetIssues[]> {
+    const post = await tx.post.findFirstOrThrow({
+      where: { id: postId, locationId },
+      select: { caption: true, firstComment: true },
+    });
+    const targets = await tx.postTarget.findMany({
+      where: { postId, locationId, status: { not: 'CANCELED' } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: CHECKED_SELECT,
+    });
+    return this.targetIssues(tx, locationId, postId, post, targets, false);
+  }
+
+  /** Problemas por destino; `timed` acrescenta o limite diário e a permissão de comentar. */
+  private async targetIssues(
+    tx: TenantTx,
+    locationId: string,
+    postId: string,
+    base: PostBase,
+    targets: CheckedTarget[],
+    timed: boolean,
+  ): Promise<TargetIssues[]> {
     const media: MediaForValidation[] = (
       await tx.postMedia.findMany({
         where: { postId, locationId },
@@ -949,7 +997,7 @@ export class PostsService {
     const commentOf = (t: CheckedTarget) =>
       effectiveComment(t.platform, t.firstCommentOverride, base.firstComment);
     // Permissão de comentar pelos escopos do grant de cada conta (CMP-11.5, decisão do dono).
-    const commenting = targets.filter((t) => commentOf(t) !== '');
+    const commenting = timed ? targets.filter((t) => commentOf(t) !== '') : [];
     const grants = new Map(
       (commenting.length === 0
         ? []
@@ -974,12 +1022,15 @@ export class PostsService {
       if (comment !== '') {
         issues.push(...validateComment(t.platform, comment));
         const account = grants.get(t.accountId);
-        if (!account?.grant || !hasCommentScopes(account.authProvider, t.platform, account.grant.scopes)) {
+        if (
+          timed &&
+          (!account?.grant || !hasCommentScopes(account.authProvider, t.platform, account.grant.scopes))
+        ) {
           issues.push(commentPermissionIssue(t.platform));
         }
       }
       const limit = POST_RULES[t.platform][format]?.dailyLimit;
-      if (limit !== undefined && t.runAt) {
+      if (timed && limit !== undefined && t.runAt) {
         const used = await tx.postTarget.count({
           where: {
             locationId,
@@ -993,18 +1044,18 @@ export class PostsService {
       }
       if (issues.length > 0) problems.push({ accountId: t.accountId, targetId: t.id, issues });
     }
-    if (problems.length > 0) throw postValidationFailed(problems);
+    return problems;
   }
 
   /**
    * Trava o post e depois os destinos (a ordem do gatilho de agregação), e os relê. A reserva do
    * dispatcher espera esta trava e reavalia o horário (Regra 5.2).
    */
-  private async lockPost(tx: TenantTx, locationId: string, postId: string) {
+  private async lockPost(tx: TenantTx, locationId: string, postId: string, template = false) {
     const rows = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM posts
       WHERE id = ${postId}::uuid AND location_id = ${locationId}::uuid AND deleted_at IS NULL
-        AND NOT is_series_template
+        AND is_series_template = ${template}
       FOR UPDATE`;
     if (rows.length === 0) throw postNotFound();
     await tx.$queryRaw`SELECT id FROM post_targets WHERE post_id = ${postId}::uuid FOR UPDATE`;
