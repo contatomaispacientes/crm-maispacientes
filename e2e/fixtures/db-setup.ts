@@ -4,13 +4,13 @@
  *   tsx ../../e2e/fixtures/db-setup.ts <arquivo-de-saída.json>
  *   tsx ../../e2e/fixtures/db-setup.ts --clean   (global-teardown: apaga os posts do E2E)
  *
- * Agência própria ("Agência E2E"), isolada da agência do seed: quatro sub-contas, quatro MANAGER e um
+ * Agência própria ("Agência E2E"), isolada da agência do seed: cinco sub-contas, cinco MANAGER e um
  * EDITOR (um login por arquivo de teste, para não esbarrar no limite de login nem na rotação do
  * refresh), um
  * OWNER com 2 etapas (segredo TOTP fixo do E2E, cifrado com a `TOKEN_ENCRYPTION_KEY` de dev), contas
  * falsas ACTIVE (as quatro redes na principal, só o Facebook nas outras; sem grant nem token: o
  * publisher é o falso, com `NODE_ENV=test`).
- * A cada execução apaga os posts, as importações, os links de aprovação e o envio mensal das
+ * A cada execução apaga os posts, as filas, as importações, os links de aprovação e o envio mensal das
  * sub-contas E2E, as notificações e as preferências de e-mail da Agência E2E, volta o modo de aprovação a `NONE` (os outros E2E assumem sem aprovação) e recria
  * os posts de base.
  * Nunca escreve senha nem e-mail na saída.
@@ -33,17 +33,27 @@ const ACCOUNTS: { platform: SocialPlatform; type: string; authProvider: string; 
   { platform: 'YOUTUBE', type: 'YOUTUBE_CHANNEL', authProvider: 'GOOGLE', name: 'YouTube E2E' },
 ];
 
-const LOCATIONS = [E2E.locationId, E2E.volumeLocationId, E2E.loopLocationId, E2E.approvalLocationId] as const;
+const LOCATIONS = [
+  E2E.locationId,
+  E2E.volumeLocationId,
+  E2E.loopLocationId,
+  E2E.approvalLocationId,
+  E2E.queuesLocationId,
+] as const;
 
 /**
  * Apaga os posts da sub-conta (o post-modelo leva a série junto; o histórico de aprovação vai em
  * cascata), depois as importações e os links de aprovação, que os posts e o histórico referenciam
  * com `ON DELETE RESTRICT`, e o envio mensal do relatório (um scheduler de dev não manda e-mail do
- * E2E; o teste da spec 07 começa do envio desligado). Volta o modo de aprovação a `NONE`.
+ * E2E; o teste da spec 07 começa do envio desligado). Depois dos posts (os modelos levam os itens
+ * em cascata), os itens que sobrarem e as filas (spec 11), sem a cascata da fila sobre os itens.
+ * Volta o modo de aprovação a `NONE`.
  */
 async function clearPosts(prisma: AppPrismaService, locationId: string) {
   await prisma.tenantTransaction(async (tx) => {
     await tx.post.deleteMany({ where: { locationId } });
+    await tx.contentQueueItem.deleteMany({ where: { locationId } });
+    await tx.contentQueue.deleteMany({ where: { locationId } });
     await tx.postImport.deleteMany({ where: { locationId } });
     await tx.approvalLink.deleteMany({ where: { locationId } });
     await tx.reportSettings.deleteMany({ where: { locationId } });
@@ -102,6 +112,7 @@ async function main() {
           [E2E.volumeLocationId, 'E2E Volume'],
           [E2E.loopLocationId, 'E2E Loop'],
           [E2E.approvalLocationId, 'E2E Aprovação'],
+          [E2E.queuesLocationId, 'E2E Filas'],
         ] as const) {
           await tx.location.upsert({
             where: { id },
@@ -116,6 +127,7 @@ async function main() {
           ['loop', E2E.loopEmail, E2E.loopLocationId, 'MANAGER'],
           ['editor', E2E.editorEmail, E2E.approvalLocationId, 'EDITOR'],
           ['approver', E2E.approverEmail, E2E.approvalLocationId, 'MANAGER'],
+          ['filas', E2E.queuesEmail, E2E.queuesLocationId, 'MANAGER'],
         ] as const) {
           const found = await tx.user.findUnique({ where: { email } });
           if (found && found.agencyId !== E2E.agencyId)
