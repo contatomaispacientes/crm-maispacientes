@@ -12,6 +12,7 @@ import {
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { PlatformIcon } from '@/features/connections/platform-icon';
 import { ApprovalBadge } from '@/features/approvals/approval-badge';
+import { QueuePostIcon } from '@/features/queues/queue-post-icon';
 import { cn } from '@/lib/utils';
 import { POST_STATUS_LABEL, STATUS_TONE_CLASS, TARGET_STATUS_LABEL } from '../post-labels';
 import { SeriesIcon } from '../series-icon';
@@ -133,6 +134,7 @@ export function PostCard({
             )}
             <ApprovalBadge status={item.approvalStatus} size="compact" className="truncate" />
             {item.seriesId && <SeriesIcon className="size-3 text-muted-foreground" />}
+            {item.queueId && <QueuePostIcon className="size-3 text-muted-foreground" />}
             <TargetDots targets={item.targets} accounts={accounts} />
           </span>
           <span className="flex min-w-0 items-start gap-1.5">

@@ -18,6 +18,7 @@ import { LocationRoute } from '@/features/location/location-context';
 import { NotificationsPage } from '@/features/notifications/notifications-page';
 import { StatisticsPage } from '@/features/metrics/statistics-page';
 import { EditPostPage, NewPostPage } from '@/features/posts/composer/composer-page';
+import { QueueItemComposerPage } from '@/features/queues/queue-item-composer-page';
 import { AppLayout } from '@/layouts/AppLayout';
 import { DEFAULT_LOCATION_SECTION } from '@/layouts/navigation';
 import { AuditPage } from '@/pages/agency/audit-page';
@@ -158,6 +159,15 @@ export const routes: RouteObject[] = [
                 element: (
                   <RequirePermission permission="POSTS_VIEW">
                     <EditPostPage />
+                  </RequirePermission>
+                ),
+              },
+              {
+                // Spec 11 (FIL-02.4): composer do item da fila; editar exige POSTS_PUBLISH no formulário.
+                path: 'filas/:queueId/itens/:itemId',
+                element: (
+                  <RequirePermission permission="POSTS_VIEW">
+                    <QueueItemComposerPage />
                   </RequirePermission>
                 ),
               },

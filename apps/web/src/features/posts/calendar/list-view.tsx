@@ -8,6 +8,7 @@ import {
 import { Table, TBody, Td, Th, THead } from '@/components/ui/table';
 import { PlatformIcon } from '@/features/connections/platform-icon';
 import { ApprovalBadge } from '@/features/approvals/approval-badge';
+import { QueuePostIcon } from '@/features/queues/queue-post-icon';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
 import { POST_STATUS_LABEL, STATUS_TONE_CLASS, TARGET_STATUS_LABEL } from '../post-labels';
@@ -142,6 +143,7 @@ function When({ post, timeZone }: { post: PostSummary; timeZone: string }) {
       <span className="inline-flex items-center gap-1.5 text-muted-foreground">
         Sem data
         {post.seriesId && <SeriesIcon className="size-3.5" />}
+        {post.queueId && <QueuePostIcon className="size-3.5" />}
       </span>
     );
   return (
@@ -149,6 +151,7 @@ function When({ post, timeZone }: { post: PostSummary; timeZone: string }) {
       <time dateTime={at}>{formatDateTimeIn(at, timeZone)}</time>
       {!post.scheduledAt && <span className="font-normal text-muted-foreground">(pretendido)</span>}
       {post.seriesId && <SeriesIcon className="size-3.5 text-muted-foreground" />}
+      {post.queueId && <QueuePostIcon className="size-3.5 text-muted-foreground" />}
     </span>
   );
 }

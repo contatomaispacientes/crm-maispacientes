@@ -11,6 +11,7 @@ import {
 } from '@crmsociais/shared';
 import { PlatformIcon } from '@/features/connections/platform-icon';
 import { formatDateTimeIn } from '@/features/posts/calendar/calendar-format';
+import { ReuseInQueueButton } from '@/features/queues/reuse-in-queue';
 import { cn } from '@/lib/utils';
 import { formatCount, formatRate } from './metrics-format';
 
@@ -72,7 +73,9 @@ export function PostsTable({
   timeZone,
   accounts,
   onSort,
+  locationId,
 }: {
+  locationId: string;
   items: MetricsPostItem[];
   totals: MetricTotals;
   sort: MetricsSort;
@@ -112,7 +115,7 @@ export function PostsTable({
               Coleta
             </th>
             <th scope="col" className="px-3 py-2.5 text-xs font-medium">
-              <span className="sr-only">Link</span>
+              <span className="sr-only">Ações</span>
             </th>
           </tr>
         </thead>
@@ -155,17 +158,25 @@ export function PostsTable({
                 )}
               </td>
               <td className="px-3 py-2.5 whitespace-nowrap">
-                {item.permalink && (
-                  <a
-                    href={item.permalink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
-                  >
-                    Ver na rede
-                    <ExternalLink aria-hidden className="size-3.5" />
-                  </a>
-                )}
+                <div className="flex items-center gap-1">
+                  <ReuseInQueueButton
+                    compact
+                    locationId={locationId}
+                    postId={item.postId}
+                    label={`Reaproveitar na fila: ${item.captionExcerpt || 'post sem legenda'}`}
+                  />
+                  {item.permalink && (
+                    <a
+                      href={item.permalink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
+                    >
+                      Ver na rede
+                      <ExternalLink aria-hidden className="size-3.5" />
+                    </a>
+                  )}
+                </div>
               </td>
             </tr>
           ))}
