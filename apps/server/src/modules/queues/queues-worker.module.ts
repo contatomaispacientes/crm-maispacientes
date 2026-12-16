@@ -13,6 +13,7 @@ import { QueuesProcessor } from './queues.processor';
  */
 @Module({
   imports: [PostsWorkerModule, PostsDispatchModule, BullModule.registerQueue({ name: QUEUES_QUEUE })],
+  // O worker não carrega o `AuditModule` global: cada módulo do worker provê o próprio `AuditService`.
   providers: [QueueFillService, QueuesProcessor, AuditService],
 })
 export class QueuesWorkerModule {}

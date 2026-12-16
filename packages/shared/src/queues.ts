@@ -22,6 +22,8 @@ export const QUEUE_HORIZON_DAYS = 28;
 export const QUEUE_LEAD_MINUTES = 15;
 
 const DAY_MS = 86_400_000;
+/** Folga do intervalo mínimo entre usos do mesmo item (horário de verão, atraso da publicação). */
+export const QUEUE_REPEAT_SLACK_MS = 60 * 60_000;
 
 /** Minuto da semana local: `(dia ISO − 1) × 1440 + minuto do dia` (seção 3.2). */
 export function slotOfWeek(weekday: number, minuteOfDay: number): number {
@@ -90,7 +92,10 @@ export interface QueuePickItem {
 
 export interface QueuePickInput {
   items: readonly QueuePickItem[];
-  /** Instantes de uso de cada item: posts não apagados dele, planejados ou já enviados. */
+  /**
+   * Instantes de uso de cada item: posts não apagados dele (planejados ou já enviados) e apagados que
+   * já saíram, pelo instante real (publicação, horário agendado, dia pretendido ou horário da fila).
+   */
   uses: ReadonlyMap<string, readonly Date[]>;
   slotAt: Date;
   /** Item do último horário preenchido antes deste; `null` = começa do início da ordem. */
@@ -102,12 +107,14 @@ export interface QueuePickInput {
 
 /**
  * Item da vez de um horário (FIL-03.2, FIL-03.3), ou `null` se nenhum pode ocupá-lo (FIL-03.4).
- * Elegível: nenhum uso a menos de `minRepeatDays` de `slotAt` (antes ou depois) e, sem `recycle`,
+ * Elegível: nenhum uso a menos de `minRepeatDays` (menos 1 h de folga) de `slotAt` (antes ou depois) e, sem `recycle`,
  * nunca usado. Com `prioritizeNew`, o nunca usado criado mais recentemente; senão (ou se não
  * houver) o primeiro elegível na ordem de `position` depois de `previousItemId`, em ciclo.
  */
 export function pickQueueItem(input: QueuePickInput): string | null {
-  const windowMs = input.minRepeatDays * DAY_MS;
+  // Folga de 1 h: na semana do horário de verão, o mesmo horário local fica a 7 dias menos 1 h do
+  // anterior, e o uso conta pelo instante real (publicação), alguns segundos depois do horário.
+  const windowMs = input.minRepeatDays * DAY_MS - QUEUE_REPEAT_SLACK_MS;
   const slotMs = input.slotAt.getTime();
   const usesOf = (id: string) => input.uses.get(id) ?? [];
   const eligible = (item: QueuePickItem) => {

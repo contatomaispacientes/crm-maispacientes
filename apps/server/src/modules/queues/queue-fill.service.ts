@@ -6,7 +6,11 @@ import {
   type PostTargetStatus,
   queueSlots,
 } from '@crmsociais/shared';
+import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
+import type { Queue } from 'bullmq';
+import { enqueueForTenant } from '../../common/tenant/tenant-jobs';
+import { tenantContext } from '../../common/tenant/tenant-context';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { startOccurrenceApproval } from '../approvals/approval-store';
 import { AuditService } from '../audit/audit.service';
@@ -19,11 +23,23 @@ import {
 } from '../posts/occurrences';
 import { PostsService } from '../posts/posts.service';
 import { createFromContent, readContent } from '../posts/series-store';
-import { LEAD_MS, lockQueue } from './queue-store';
+import {
+  FILL_LOCATION_QUEUES_JOB,
+  FILL_QUEUE_JOB,
+  FILL_RETRY_DELAY_MS,
+  fillLocationJobId,
+  fillRetryJobId,
+  QUEUES_JOB_OPTIONS,
+  QUEUES_QUEUE,
+  type QueuesJobData,
+} from './queue-jobs';
+import { itemUses, LEAD_MS, lockQueue } from './queue-store';
 
 /** Transação de um horário: cria e agenda (as regras da rede contam o limite diário no banco). */
 const SLOT_TX = { maxWait: 10_000, timeout: 15_000 };
 const REPLAN_TX = { maxWait: 5_000, timeout: 60_000 };
+/** Redis fora não pode pendurar a requisição que só queria enfileirar. */
+const ENQUEUE_TIMEOUT_MS = 3_000;
 
 /** A fila foi pausada ou apagada no meio do preenchimento: quem mudou replaneja. */
 class StaleQueue extends Error {}
@@ -49,25 +65,26 @@ export class QueueFillService {
     private readonly posts: PostsService,
     private readonly dispatch: DispatchService,
     private readonly audit: AuditService,
+    @InjectQueue(QUEUES_QUEUE) private readonly jobs: Queue<QueuesJobData>,
   ) {}
 
   /**
    * FIL-03.1–03.7: os horários de agora + 15 min até hoje + 28 dias (no fuso da sub-conta) que ainda
    * não têm post (apagado ou não: o pulado fica reservado, FIL-03.8) viram posts com o item da vez.
    * Sem item para um horário, ele fica vazio (FIL-03.4). Fila pausada ou inexistente: nada.
+   * Antes, os posts intocados da fila fora dos horários válidos (o fuso da sub-conta mudou e o mesmo
+   * horário local caiu noutro instante, FIL-03.6) saem pela regra do replanejamento (FIL-04.3).
    */
   async fill(locationId: string, queueId: string, now = new Date()): Promise<FillResult> {
     const result: FillResult = { scheduled: 0, drafts: 0, empty: 0 };
     const plan = await this.prisma.tenantTransaction(async (tx) => {
-      const queue = await tx.contentQueue.findFirst({
-        where: { id: queueId, locationId },
-        select: { slots: true, pausedAt: true, _count: { select: { items: true } } },
-      });
-      if (!queue || queue.pausedAt) return undefined;
+      const queue = await lockQueue(tx, locationId, queueId);
+      if (!queue || queue.paused_at) return undefined;
       const { timezone } = await tx.location.findFirstOrThrow({
         where: { id: locationId },
         select: { timezone: true },
       });
+      const discards = await this.dropOffSlot(tx, locationId, queueId, queue.slots, timezone, now);
       const from = new Date(now.getTime() + LEAD_MS);
       const due = queueSlots(
         queue.slots,
@@ -75,6 +92,7 @@ export class QueueFillService {
         addDays(localDate(now, timezone), QUEUE_HORIZON_DAYS),
         timezone,
       ).filter((at) => at.getTime() > from.getTime());
+      const items = await tx.contentQueueItem.count({ where: { queueId, locationId } });
       const taken = new Set(
         (
           await tx.post.findMany({
@@ -83,9 +101,10 @@ export class QueueFillService {
           })
         ).map((p) => p.queueSlotAt!.getTime()),
       );
-      return { missing: due.filter((at) => !taken.has(at.getTime())), hasItems: queue._count.items > 0 };
-    });
+      return { missing: due.filter((at) => !taken.has(at.getTime())), hasItems: items > 0, discards };
+    }, REPLAN_TX);
     if (!plan) return result;
+    await this.dispatch.discard(plan.discards);
 
     for (const at of plan.hasItems ? plan.missing : []) {
       const outcome = await this.fillSlot(locationId, queueId, at);
@@ -105,12 +124,86 @@ export class QueueFillService {
     return result;
   }
 
-  /** `fill` depois de uma mudança: falhar aqui não desfaz a mudança (a varredura completa). */
+  /**
+   * `fill` depois de uma mudança: falhar aqui não desfaz a mudança. A varredura do dia pode já ter
+   * rodado, então uma nova tentativa vai para o worker (`jobId` próprio, com espera e backoff).
+   */
   async fillQuietly(locationId: string, queueId: string): Promise<void> {
     try {
       await this.fill(locationId, queueId);
     } catch (error) {
       this.logger.warn({ locationId, queueId, err: (error as Error).name }, 'preenchimento da fila falhou');
+      await this.enqueue(FILL_QUEUE_JOB, { locationId, queueId }, fillRetryJobId(queueId, new Date()), {
+        delay: FILL_RETRY_DELAY_MS,
+      });
+    }
+  }
+
+  /** As filas ativas da sub-conta, uma a uma (o fuso mudou, FIL-03.6). */
+  async fillLocation(locationId: string): Promise<FillResult> {
+    const queues = await this.prisma.tenantTransaction((tx) =>
+      tx.contentQueue.findMany({
+        where: { locationId, pausedAt: null },
+        orderBy: { id: 'asc' },
+        select: { id: true },
+      }),
+    );
+    const total: FillResult = { scheduled: 0, drafts: 0, empty: 0 };
+    for (const { id } of queues) {
+      const result = await this.fill(locationId, id);
+      total.scheduled += result.scheduled;
+      total.drafts += result.drafts;
+      total.empty += result.empty;
+    }
+    return total;
+  }
+
+  /**
+   * O fuso da sub-conta mudou (FIL-03.6): o worker preenche as filas dela, tirando os posts
+   * intocados que ficaram fora do horário local. Falhar aqui não desfaz a mudança.
+   */
+  async enqueueLocation(agencyId: string, locationId: string): Promise<void> {
+    await this.enqueue(
+      FILL_LOCATION_QUEUES_JOB,
+      { locationId },
+      fillLocationJobId(locationId, new Date()),
+      {},
+      agencyId,
+    );
+  }
+
+  /** Enfileira no worker com o tenant do contexto; Redis fora só gera aviso. */
+  private async enqueue(
+    name: string,
+    data: { locationId: string; queueId?: string },
+    jobId: string,
+    extra: { delay?: number },
+    agencyId = tenantContext.get().agencyId,
+  ): Promise<void> {
+    if (!agencyId) {
+      this.logger.warn(
+        { locationId: data.locationId, jobId },
+        'fila sem agência no contexto: sem nova tentativa',
+      );
+      return;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('timeout ao enfileirar')), ENQUEUE_TIMEOUT_MS);
+    });
+    const queue = {
+      add: (jobName: string, payload: QueuesJobData, opts?: { jobId?: string }) =>
+        this.jobs.add(jobName, payload, { ...QUEUES_JOB_OPTIONS, ...extra, ...opts }),
+    };
+    try {
+      await Promise.race([enqueueForTenant(queue, name, { agencyId, ...data }, { jobId }), timeout]);
+    } catch (error) {
+      this.logger.warn(
+        { locationId: data.locationId, jobId, err: (error as Error).name },
+        'enfileirar falhou',
+      );
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -140,7 +233,8 @@ export class QueueFillService {
    * FIL-04.3, FIL-04.4, com a fila já travada por quem chama: apaga (lógico, cancelando os destinos
    * vivos) os posts da fila que ninguém mexeu, liberando o horário (`queue_slot_at = NULL`) para o
    * preenchimento. Intocado: horário a mais de 15 min, todos os destinos em `DRAFT`, `SCHEDULED` ou
-   * `ON_HOLD`, versão 1, no instante do horário e sem ação de aprovação de pessoa ou do cliente.
+   * `ON_HOLD`, versão 1, sem `updated_by` (nenhuma pessoa agendou, moveu ou cancelou), no instante
+   * do horário e sem ação de aprovação de pessoa ou do cliente.
    */
   async dropUntouched(
     tx: TenantTx,
@@ -173,6 +267,48 @@ export class QueueFillService {
     return discards;
   }
 
+  /**
+   * FIL-03.6, com a fila travada: os posts futuros da fila cujo horário não é mais um dos horários
+   * semanais no fuso atual da sub-conta saem pela mesma regra do replanejamento (os mexidos ficam).
+   */
+  private async dropOffSlot(
+    tx: TenantTx,
+    locationId: string,
+    queueId: string,
+    slots: number[],
+    timezone: string,
+    now: Date,
+  ): Promise<PreparedToDiscard[]> {
+    const future = await tx.post.findMany({
+      where: {
+        locationId,
+        queueId,
+        isSeriesTemplate: false,
+        deletedAt: null,
+        queueSlotAt: { gt: new Date(now.getTime() + LEAD_MS) },
+      },
+      select: { id: true, queueSlotAt: true },
+    });
+    const offSlot = future.filter(({ queueSlotAt }) => {
+      const day = localDate(queueSlotAt!, timezone);
+      return !queueSlots(slots, day, day, timezone).some((at) => at.getTime() === queueSlotAt!.getTime());
+    });
+    if (offSlot.length === 0) return [];
+    const { discards } = await dropUnsentPosts(
+      tx,
+      { audit: this.audit, dispatch: this.dispatch },
+      locationId,
+      offSlot.map((p) => p.id),
+      {
+        keep: (postId, targets) => this.touched(tx, locationId, postId, targets),
+        clear: { queueSlotAt: null },
+        auditData: { queueId, replanned: true, offSlot: true },
+        now,
+      },
+    );
+    return discards;
+  }
+
   /** Com o post travado: alguém mexeu nele (ou ele saiu), e ele fica no horário. */
   private async touched(
     tx: TenantTx,
@@ -183,9 +319,10 @@ export class QueueFillService {
     if (targets.length === 0 || !targets.every((t) => CANCELABLE_TARGETS.includes(t.status))) return true;
     const post = await tx.post.findFirstOrThrow({
       where: { id: postId, locationId },
-      select: { version: true, queueSlotAt: true, scheduledAt: true, plannedAt: true },
+      select: { version: true, updatedBy: true, queueSlotAt: true, scheduledAt: true, plannedAt: true },
     });
-    if (post.version !== 1) return true;
+    // Editado, ou agendado, movido ou cancelado por uma pessoa (o agendamento não muda a versão).
+    if (post.version !== 1 || post.updatedBy !== null) return true;
     // Arrastado no calendário: o agendamento não muda a versão, só o horário.
     const at = post.scheduledAt ?? post.plannedAt;
     if (at?.getTime() !== post.queueSlotAt?.getTime()) return true;
@@ -221,23 +358,17 @@ export class QueueFillService {
         where: { queueId, locationId },
         select: { id: true, position: true, createdAt: true, templatePostId: true, createdBy: true },
       });
-      const uses = await tx.post.findMany({
-        where: {
-          locationId,
-          queueItemId: { in: items.map((i) => i.id) },
-          deletedAt: null,
-          isSeriesTemplate: false,
-          queueSlotAt: { not: null },
-        },
-        select: { queueItemId: true, queueSlotAt: true },
-      });
+      // FIL-03.3: o intervalo conta do instante real de cada uso; o rodízio segue a ordem dos horários.
+      const uses = await itemUses(
+        tx,
+        locationId,
+        items.map((i) => i.id),
+      );
       const usesByItem = new Map<string, Date[]>();
       let previous: { itemId: string; at: number } | null = null;
-      for (const use of uses) {
-        const itemId = use.queueItemId!;
-        const slotAt = use.queueSlotAt!;
-        usesByItem.set(itemId, [...(usesByItem.get(itemId) ?? []), slotAt]);
-        if (slotAt.getTime() < at.getTime() && (!previous || slotAt.getTime() > previous.at)) {
+      for (const { itemId, slotAt, usedAt } of uses) {
+        usesByItem.set(itemId, [...(usesByItem.get(itemId) ?? []), usedAt]);
+        if (slotAt && slotAt.getTime() < at.getTime() && (!previous || slotAt.getTime() > previous.at)) {
           previous = { itemId, at: slotAt.getTime() };
         }
       }

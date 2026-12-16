@@ -230,7 +230,7 @@ export class PostsService {
         tx,
       );
       const scheduled = input.schedule
-        ? await this.scheduleLocked(tx, locationId, post, rows, input.schedule, now)
+        ? await this.scheduleLocked(tx, locationId, post, rows, input.schedule, now, {}, null)
         : null;
       // LOP-02.1: `repeat` cria a série na mesma transação do agendamento.
       const seriesId =
@@ -289,7 +289,17 @@ export class PostsService {
   ): Promise<() => Promise<void>> {
     const now = new Date();
     const { post, targets } = await this.lockPost(tx, locationId, postId);
-    const scheduled = await this.scheduleLocked(tx, locationId, post, targets, { at: at.toISOString() }, now);
+    // Agendamento do sistema (série, fila), mesmo dentro de uma requisição: não marca `updated_by`.
+    const scheduled = await this.scheduleLocked(
+      tx,
+      locationId,
+      post,
+      targets,
+      { at: at.toISOString() },
+      now,
+      {},
+      null,
+    );
     return async () => {
       await this.dispatch.discard(scheduled.discards);
       await this.kickIfSoon(locationId, scheduled, now);
@@ -582,6 +592,7 @@ export class PostsService {
           where: { id: { in: toCancel }, locationId, status: { in: CANCELABLE } },
           data: { status: 'CANCELED', statusChangedAt: new Date() },
         });
+        await markActedBy(tx, postId);
         await this.audit.record(
           {
             action: 'post.canceled',
@@ -719,6 +730,7 @@ export class PostsService {
           where: { id: targetId, locationId, status: 'ON_HOLD' },
           data: { status: 'CANCELED', holdReason: null, statusChangedAt: now },
         });
+        await markActedBy(tx, postId);
         discards = await this.dispatch.takePrepared(tx, postId, [targetId]);
       } else {
         const when = input.action === 'PUBLISH_NOW' ? { now: true as const } : { at: input.at };
@@ -837,6 +849,12 @@ export class PostsService {
     now: Date,
     /** Falso quando quem chama registra a própria ação (decisão sobre vencido, AGE-09.4). */
     audit: AuditOption = {},
+    /**
+     * Quem agenda: a pessoa do contexto (agendar, reagendar, mover, adiar) fica em `updated_by`, e o
+     * replanejamento da fila trata o post como mexido (FIL-04.3). `null`: o sistema (série, fila) ou a
+     * criação, que já guarda o autor.
+     */
+    by: string | null = tenantContext.get().userId ?? null,
   ): Promise<Scheduled> {
     const inFlight = targets.filter((t) => IN_FLIGHT.has(t.status));
     if (inFlight.length > 0) throw postLocked(inFlight.map(locked));
@@ -863,7 +881,10 @@ export class PostsService {
       data: { status: 'SCHEDULED', runAt: at, holdReason: null, autoRetries: 0, statusChangedAt: now },
     });
     // CMP-08.1: o dia pretendido acompanha o horário agendado.
-    await tx.post.update({ where: { id: post.id }, data: { plannedAt: at } });
+    await tx.post.update({
+      where: { id: post.id },
+      data: { plannedAt: at, ...(by && { updatedBy: by }) },
+    });
     if (audit) {
       await this.audit.record(
         {
@@ -1215,3 +1236,12 @@ const auditTarget = (target: ResolvedTarget) => ({
   platform: target.platform,
   format: target.format,
 });
+
+/**
+ * Ação de pessoa sobre o post sem mudar o conteúdo (cancelar destinos): marca `updated_by` com quem
+ * agiu, para o replanejamento da fila não o tratar como intocado (FIL-04.3). Sem pessoa, nada.
+ */
+async function markActedBy(tx: TenantTx, postId: string): Promise<void> {
+  const { userId } = tenantContext.get();
+  if (userId) await tx.post.update({ where: { id: postId }, data: { updatedBy: userId } });
+}

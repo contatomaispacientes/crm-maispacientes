@@ -180,6 +180,30 @@ describe('[FIL-03.2] [FIL-03.3] item da vez', () => {
     expect(pickQueueItem(base({ items: [] }))).toBeNull();
   });
 
+  it('[FIL-03.3][FIL-03.6] horário de verão: o semanal de 7 dias não fica vazio na semana da mudança', () => {
+    // America/New_York: segunda 09:00 local antes (EST, 14:00Z) e depois (EDT, 13:00Z) de 14/03/2027.
+    const [before, after] = queueSlots(
+      [slotOfWeek(1, 9 * 60)],
+      '2027-03-08',
+      '2027-03-15',
+      'America/New_York',
+    );
+    expect(iso([before!, after!])).toEqual(['2027-03-08T14:00:00.000Z', '2027-03-15T13:00:00.000Z']);
+    const input = base({
+      items: [items[0]!],
+      uses: new Map([['a', [before!]]]),
+      slotAt: after!,
+      minRepeatDays: 7,
+      prioritizeNew: false,
+    });
+    expect(pickQueueItem(input)).toBe('a');
+    // A folga é de 1 h: um dia a menos continua recusado.
+    expect(pickQueueItem({ ...input, slotAt: new Date(after!.getTime() - DAY) })).toBeNull();
+    expect(
+      pickQueueItem({ ...input, slotAt: new Date(before!.getTime() + 7 * DAY - 61 * 60_000) }),
+    ).toBeNull();
+  });
+
   it('[FIL-03.3] o mesmo item pode voltar sozinho se for o único elegível', () => {
     const uses = usedLongAgo('a', 'b', 'c');
     uses.set('b', [new Date(slotAt.getTime() - DAY)]);

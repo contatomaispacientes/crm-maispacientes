@@ -95,4 +95,13 @@ describe('queues-sweep', () => {
     const days = new Set([now, new Date(now.getTime() + HOUR)].map((d) => d.toISOString().slice(0, 10)));
     expect(jobs.length).toBe(days.size);
   });
+
+  it('[FIL-03.1] ignora as filas de sub-contas arquivadas', async () => {
+    const active = await seedQueue(ids.locationA1);
+    const archived = await seedQueue(ids.locationB1);
+    await db.location.update({ where: { id: ids.locationB1 }, data: { status: 'ARCHIVED' } });
+    await sweep(new Date());
+    const jobs = await jobsFor([active.id, archived.id]);
+    expect(jobs.map((j) => j.data.queueId)).toEqual([active.id]);
+  });
 });
