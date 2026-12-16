@@ -191,7 +191,8 @@ export class AssetsService {
       if (!asset) throw assetNotFound();
       // Post apagado ou com todos os destinos encerrados (publicados ou cancelados) libera a mídia.
       // O post-modelo de uma série (destinos sempre `DRAFT`) só conta enquanto ela não for
-      // encerrada (spec 06, seção 3.4): depois disso ele não gera mais ocorrências.
+      // encerrada (spec 06, seção 3.4): depois disso ele não gera mais ocorrências. O modelo de um
+      // item de fila (spec 11) conta enquanto o item existir (o item removido apaga o modelo).
       const inUse = await tx.postMedia.count({
         where: {
           assetId: id,
@@ -199,7 +200,11 @@ export class AssetsService {
           post: {
             deletedAt: null,
             targets: { some: { status: { in: [...OPEN_TARGET_STATUSES] } } },
-            OR: [{ isSeriesTemplate: false }, { templateOf: { is: { endedAt: null } } }],
+            OR: [
+              { isSeriesTemplate: false },
+              { templateOf: { is: { endedAt: null } } },
+              { queueItemOf: { isNot: null } },
+            ],
           },
         },
       });

@@ -10,6 +10,8 @@ export const socialHealthKey = (day: string) => `scheduler:social-health:${day}`
 export const metricsSweepKey = (bucket: number) => `scheduler:metrics-sweep:${bucket}`;
 /** Varredura das séries uma vez por hora (spec 06, 3.4); `hour` = horas desde a época, em UTC. */
 export const seriesSweepKey = (hour: number) => `scheduler:series-sweep:${hour}`;
+/** Varredura das filas evergreen uma vez por hora (spec 11, 3.4); `hour` como acima. */
+export const queuesSweepKey = (hour: number) => `scheduler:queues-sweep:${hour}`;
 /** Varredura do envio mensal dos relatórios uma vez por hora (spec 07, 3.6); `hour` como acima. */
 export const reportsSweepKey = (hour: number) => `scheduler:reports-sweep:${hour}`;
 /** Limpeza diária das notificações com mais de 90 dias (spec 09, 3.4). */

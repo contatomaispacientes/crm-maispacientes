@@ -15,6 +15,7 @@ import { DISPATCH_INTERVAL_MS, Dispatcher } from './dispatcher';
 import { MetricsSweepService } from './metrics-sweep';
 import { NotificationsCleanupSweepService } from './notifications-cleanup-sweep';
 import { ReportsSweepService } from './reports-sweep';
+import { QueuesSweepService } from './queues-sweep';
 import { SeriesSweepService } from './series-sweep';
 import {
   HEARTBEAT_INTERVAL_MS,
@@ -68,6 +69,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly dispatcher: Dispatcher,
     private readonly metrics: MetricsSweepService,
     private readonly series: SeriesSweepService,
+    private readonly queues: QueuesSweepService,
     private readonly reports: ReportsSweepService,
     private readonly notifications: NotificationsCleanupSweepService,
   ) {}
@@ -93,6 +95,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     await this.sweeps.idle();
     await this.metrics.idle();
     await this.series.idle();
+    await this.queues.idle();
     await this.reports.idle();
     await this.notifications.idle();
     if (!this.leader) return;
@@ -170,6 +173,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
       void this.sweeps.runIfDue();
       void this.metrics.runIfDue();
       void this.series.runIfDue();
+      void this.queues.runIfDue();
       void this.reports.runIfDue();
       void this.notifications.runIfDue();
     }

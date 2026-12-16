@@ -58,6 +58,7 @@ import { SeriesService } from './series.service';
     SeriesProcessor,
     { provide: PostDispatcher, useClass: ApiPostDispatcher },
   ],
-  exports: [PostsDispatchModule],
+  // As filas evergreen (spec 11) criam e agendam os posts pelo mesmo service.
+  exports: [PostsDispatchModule, PostsService],
 })
 export class PostsWorkerModule {}

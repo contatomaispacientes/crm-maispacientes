@@ -453,6 +453,44 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
     path: (bad) => `/locations/${ids.locationA1}/series/${bad}/end`,
     body: { fromPostId: randomUUID() },
   },
+  // Spec 11: filas evergreen (id da fila e do item).
+  ...(
+    [
+      ['GET', '', undefined],
+      ['PATCH', '', { name: 'Fila' }],
+      ['DELETE', '', undefined],
+      ['POST', '/pause', undefined],
+      ['POST', '/resume', undefined],
+      ['GET', '/plan', undefined],
+      ['POST', '/items', { fromPostId: randomUUID() }],
+      ['PUT', '/items/order', { itemIds: [randomUUID()] }],
+    ] as const
+  ).map(([method, tail, body]) => ({
+    route: `${method} /locations/:locationId/queues/:queueId${tail}`,
+    method: method.toLowerCase() as Method,
+    path: (bad: string) => `/locations/${ids.locationA1}/queues/${bad}${tail}`,
+    body,
+  })),
+  ...(
+    [
+      ['GET', undefined],
+      ['PUT', { version: 1, caption: 'Legenda' }],
+      ['DELETE', undefined],
+    ] as const
+  ).flatMap(([method, body]) => [
+    {
+      route: `${method} /locations/:locationId/queues/:queueId/items/:itemId`,
+      method: method.toLowerCase() as Method,
+      path: (bad: string) => `/locations/${ids.locationA1}/queues/${bad}/items/${randomUUID()}`,
+      body,
+    },
+    {
+      route: `${method} /locations/:locationId/queues/:queueId/items/:itemId`,
+      method: method.toLowerCase() as Method,
+      path: (bad: string) => `/locations/${ids.locationA1}/queues/${randomUUID()}/items/${bad}`,
+      body,
+    },
+  ]),
   { route: 'PATCH /users/:id', method: 'patch', path: (bad) => `/users/${bad}`, body: { name: 'Nome' } },
   ...['resend-invite', 'deactivate', 'activate', 'reset-totp'].map((action) => ({
     route: `POST /users/:id/${action}`,
@@ -497,6 +535,8 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['get', '/report-settings'],
   ['put', '/report-settings'],
   ['put', '/approval-mode'],
+  ['get', '/queues'],
+  ['post', '/queues'],
 ];
 
 /**
@@ -728,6 +768,43 @@ const BODIES: Record<string, BodyCase> = {
     path: () => `/locations/${ids.locationA1}/posts/${randomUUID()}/schedule`,
     valid: () => ({ at: '2027-05-10T15:00:00Z' }),
     strict: ['at'],
+  },
+  // Spec 11: o nome é texto livre (chega ao domínio e cria a fila); booleanos aceitam `true`, fora daqui.
+  'POST /locations/:locationId/queues': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/queues`,
+    valid: () => ({ name: `Fila ${randomUUID()}`, slots: [{ weekday: 1, time: '09:00' }] }),
+    strict: ['slots', 'minRepeatDays'],
+    listFields: ['slots'],
+  },
+  'PATCH /locations/:locationId/queues/:queueId': {
+    method: 'patch',
+    path: () => `/locations/${ids.locationA1}/queues/${randomUUID()}`,
+    valid: () => ({ recycle: true }),
+    strict: ['slots', 'minRepeatDays'],
+    literal: { name: [[404, 'QUEUE_NOT_FOUND']] },
+    listFields: ['slots'],
+  },
+  'POST /locations/:locationId/queues/:queueId/items': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/queues/${randomUUID()}/items`,
+    valid: () => ({ fromPostId: randomUUID() }),
+    strict: ['fromPostId'],
+  },
+  'PUT /locations/:locationId/queues/:queueId/items/order': {
+    method: 'put',
+    path: () => `/locations/${ids.locationA1}/queues/${randomUUID()}/items/order`,
+    valid: () => ({ itemIds: [randomUUID()] }),
+    strict: ['itemIds'],
+    listFields: ['itemIds'],
+  },
+  'PUT /locations/:locationId/queues/:queueId/items/:itemId': {
+    method: 'put',
+    path: () => `/locations/${ids.locationA1}/queues/${randomUUID()}/items/${randomUUID()}`,
+    valid: () => ({ version: 1, caption: 'Legenda' }),
+    strict: ['version', 'mediaAssetIds', 'targets'],
+    literal: { caption: [[404, 'QUEUE_NOT_FOUND']] },
+    listFields: ['mediaAssetIds', 'targets'],
   },
   'PUT /locations/:locationId/series/:seriesId': {
     method: 'put',
