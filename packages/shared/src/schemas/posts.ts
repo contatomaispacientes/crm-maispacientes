@@ -246,6 +246,8 @@ export interface PostSummary {
   updatedAt: string;
   /** Série de repetição do post (LOP-02.6); `null` fora de série. */
   seriesId: string | null;
+  /** Fila evergreen que criou o post (FIL-04.2); `null` fora de fila. */
+  queueId: string | null;
   /** Status de aprovação do post inteiro (APR-02.5). */
   approvalStatus: ApprovalStatus;
 }
@@ -267,6 +269,8 @@ export interface PostDetail extends Omit<PostSummary, 'targets' | 'captionPrevie
   mediaAssetIds: string[];
   targets: PostTargetView[];
   series: PostSeriesInfo | null;
+  /** Fila que criou o post, para o "Da fila: <nome>" do detalhe (FIL-04.2); `null` fora de fila. */
+  queue: { id: string; name: string } | null;
   /** Modo de aprovação da sub-conta, para a faixa do composer (APR-02.4). */
   approvalMode: ApprovalMode;
 }
@@ -328,6 +332,8 @@ export interface CalendarItem {
   reschedulable: boolean;
   /** Série de repetição do post (LOP-02.6), para o ícone do cartão. */
   seriesId: string | null;
+  /** Fila evergreen do post (FIL-04.2), para o ícone do cartão; ausente = fora de fila. */
+  queueId?: string | null;
   /** Selo de aprovação do cartão (APR-02.5). */
   approvalStatus: ApprovalStatus;
 }

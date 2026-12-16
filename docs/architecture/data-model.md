@@ -518,6 +518,49 @@ Sem linha = todos os e-mails ligados (NOT-04.1).
 
 Roles: `crm_app` com DML nas duas; `crm_system` sem acesso (`REVOKE` do privilégio padrão). A limpeza roda no worker, por agência, com RLS; o scheduler só lê `agencies.id`, que o `crm_system` já lia.
 
+## Tabelas da spec 11 (Filas evergreen) — spec aprovada
+
+Função `queue_slots_valid(int[])` (imutável) usada no CHECK de `slots`: 1 a 28 itens, uma dimensão, sem repetição nem nulos, cada um entre 0 e 10079.
+
+Classe Tenant (`ENABLE` + `FORCE`, política por `app.location_id`), com FKs compostas com `location_id` (ADR-018). Horários materializados e item como post-modelo oculto, reaproveitando `posts.is_series_template` (ADR-027).
+
+### content_queues — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | Único (`id`, `location_id`), alvo das FKs de `content_queue_items` e `posts.queue_id` |
+| location_id | uuid FK → locations | |
+| name | text | 1 a 60 caracteres (CHECK); único (`location_id`, `lower(name)`) (`content_queues_location_id_lower_name_key`) |
+| slots | int[] | Minuto da semana local: (dia ISO − 1) × 1440 + minuto do dia; CHECK `slots IS NOT NULL AND queue_slots_valid(slots)` |
+| recycle | boolean | Padrão `true` |
+| min_repeat_days | smallint | 7 a 365 (CHECK), padrão 30 |
+| prioritize_new | boolean | Padrão `true` |
+| paused_at | timestamptz nulo | |
+| filled_at | timestamptz nulo | Último preenchimento concluído |
+| created_by | uuid FK → users | |
+| created_at, updated_at | timestamptz | Índice (`location_id`, `created_at`) |
+
+### content_queue_items — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | Único (`id`, `location_id`), alvo da FK de `posts.queue_item_id` |
+| location_id | uuid FK → locations | |
+| queue_id | uuid | FK composta (`queue_id`, `location_id`) → content_queues, `ON DELETE CASCADE` |
+| template_post_id | uuid | FK composta (`template_post_id`, `location_id`) → posts, `ON DELETE CASCADE`; único (e único (`template_post_id`, `location_id`), exigido pelo Prisma na relação 1:1). O post-modelo oculto (`is_series_template = true`, destinos sempre `DRAFT`) |
+| position | int | ≥ 0 (CHECK); ordem na fila, reescrita inteira ao reordenar |
+| created_by | uuid FK → users | Autor dos posts criados com o item |
+| created_at, updated_at | timestamptz | Índice (`queue_id`, `position`) |
+
+### posts — colunas novas
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| queue_id | uuid nulo | FK composta (`queue_id`, `location_id`) → content_queues, `ON DELETE SET NULL (queue_id)` (no Prisma aparece como `NoAction`) |
+| queue_item_id | uuid nulo | FK composta (`queue_item_id`, `location_id`) → content_queue_items, `ON DELETE SET NULL (queue_item_id)` (no Prisma aparece como `NoAction`) |
+| queue_slot_at | timestamptz nulo | Instante do horário; único (`queue_id`, `queue_slot_at`) parcial onde `queue_id IS NOT NULL AND queue_slot_at IS NOT NULL`, **inclusive apagados**: o horário pulado fica reservado (FIL-03.8) e dois preenchimentos não duplicam (FIL-NF2); o replanejamento libera o horário gravando `NULL`. Índice (`queue_item_id`, `queue_slot_at`) |
+
+O uso de um item = posts não apagados com o `queue_item_id` dele (planejados ou já enviados); não há contador gravado.
+
+Roles: `crm_app` com DML nas duas tabelas novas e nas colunas novas; `crm_system` lê só `content_queues` (`id`, `location_id`, `paused_at`, `filled_at`) (`REVOKE` do privilégio padrão); nada de `content_queue_items` nem das colunas novas de `posts`.
+
 ## Changelog
 
 | Data | Mudança |
@@ -537,3 +580,4 @@ Roles: `crm_app` com DML nas duas; `crm_system` sem acesso (`REVOKE` do privilé
 | 15/12/2026 | Spec 08, tarefa 2 (migration `20261218000000_aprovacao`): `post_approval_events`, `approval_links`, enums `approval_mode`, `approval_status` e `approval_action`, `post_hold_reason` + `APPROVAL_PENDING`, `locations.approval_mode`, `posts.approval_status`/`approved_version` e índice parcial; além da seção 3.3: CHECK de link só (e sempre) nas ações do cliente e sem usuário nelas, `post_version >= 1`, `approved_version >= 1`, `token_hint` de 4 caracteres, nome do cliente não vazio; índice em `post_approval_events.link_id`; ações das FKs que a spec não fixava (`link_id` `RESTRICT`, `user_id` e `revoked_by` `SET NULL`); `crm_system` sem nada novo. |
 | 15/12/2026 | Spec 09, tarefa 2 (migration `20261219000000_notificacoes`): `notifications` e `notification_preferences` (classe Agência), enums `notification_kind` e `notification_group`; FK composta (`location_id`, `agency_id`) → locations e `user_id` → users, ambas `ON DELETE CASCADE`; único (`user_id`, `dedupe_key`); índices (`user_id`, `created_at desc`), parcial (`user_id`) das não lidas e (`created_at`); CHECK de `email_disabled` não nulo e sem repetição pela função imutável `notification_groups_distinct`; `crm_system` sem acesso às duas. |
 | 15/12/2026 | Spec 10, tarefa 1 (migration `20261220000000_metricas_tiktok_youtube`): o índice parcial do sweep `post_targets_metrics_published_at_idx` passa a cobrir Instagram, Facebook, TikTok e YouTube (`DROP INDEX` + `CREATE INDEX` com o mesmo nome, sem perda de dado); sem tabela, RLS nem grant novo. |
+| 16/12/2026 | Spec 11, tarefa 2 (migration `20261221000000_filas`): `content_queues` e `content_queue_items` (classe Tenant), função imutável `queue_slots_valid`, colunas `queue_id`, `queue_item_id` e `queue_slot_at` em `posts` com FKs compostas `ON DELETE SET NULL` por coluna; único (`location_id`, `lower(name)`), único parcial (`queue_id`, `queue_slot_at`) que inclui os apagados, índices (`location_id`, `created_at`), (`queue_id`, `position`) e (`queue_item_id`, `queue_slot_at`); além da seção 3.2: `slots` como `int[]` com CHECK de uma dimensão e sem nulos, CHECK do nome (1 a 60), `ON DELETE` das FKs para `users` e `locations` como nas outras tabelas (`RESTRICT`); `crm_system` lê só (`id`, `location_id`, `paused_at`, `filled_at`) de `content_queues`. |

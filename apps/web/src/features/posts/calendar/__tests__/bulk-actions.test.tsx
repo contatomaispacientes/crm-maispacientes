@@ -57,6 +57,7 @@ const post = (n: number, caption: string): PostSummary => ({
   createdBy: { id: 'u1', name: 'Ana' },
   updatedAt: '2026-12-10T12:00:00.000Z',
   seriesId: null,
+  queueId: null,
   approvalStatus: 'NONE',
 });
 const page = [post(1, 'Dica de verão'), post(2, 'Consulta de rotina'), post(3, 'Vacinação')];

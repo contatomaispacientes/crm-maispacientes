@@ -174,10 +174,10 @@ Erros novos: `QUEUE_NOT_FOUND` (404), `QUEUE_ITEM_NOT_FOUND` (404), `QUEUE_NAME_
 > Regras do modo entrega: cada tarefa com testes e `graphify update .`, commit `feat(filas): <resumo> [IDs]`. **Onda 1** num agente; **onda 2** com três agentes em paralelo (servidor, web da fila, web do composer e integrações); **onda 3** fecha. Os contratos de 3.3–3.5 são o acordo entre as tarefas paralelas: quem precisar mudá-los atualiza esta spec antes.
 
 ### Onda 1
-- [ ] 1. **Contratos no shared + ADR-027**
+- [x] 1. **Contratos no shared + ADR-027**
   - `queues.ts` com testes, schemas e respostas, `queueId`/`queue` em `PostSummary`/`PostDetail`/`CalendarItem`, códigos de erro e mensagens pt-BR, ações de auditoria. ADR-027 (fila materializada reaproveitando o post-modelo oculto e `is_series_template`).
   - _Requisitos: FIL-01.1, FIL-03.2, FIL-03.3, FIL-03.6, FIL-05.3_
-- [ ] 2. **Schema com RLS**
+- [x] 2. **Schema com RLS**
   - `schema.prisma` + migration `20261221000000_filas` (função de CHECK, duas tabelas, colunas de `posts`, FKs compostas, únicos, índices, `ENABLE`/`FORCE`, políticas, grants por coluna ao `crm_system`); `data-model.md` no mesmo commit.
   - _Requisitos: FIL-03.8, FIL-05.2, FIL-NF2_
 
@@ -214,3 +214,5 @@ Erros novos: `QUEUE_NOT_FOUND` (404), `QUEUE_ITEM_NOT_FOUND` (404), `QUEUE_NAME_
 | --- | --- |
 | 16/12/2026 | Versão inicial em modo entrega. `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
 | 16/12/2026 | Aprovada pelo dono, com as oito decisões da seção 5. |
+| 16/12/2026 | Tarefa 1 (contratos no shared + ADR-027). Além da seção 3.3: `QueueSettingsUpdateBody` (PATCH só com os campos que mudam, ao menos um); `removeSource` com padrão `false`; `QueueItemUpdateBody` = `UpdatePostBody` sem `plannedAt` (o item não tem dia); `QueuePlanResponse` ganha `timezone`; `QueueSummary` traz `slots`, regras, `itemCount`, `nextAt`, `state` (`ACTIVE`, `PAUSED`, `NO_ITEMS_AVAILABLE`) e `pausedAt`; `QueueItemSummary` traz `useCount`, `lastUsedAt` e `exhausted`; constantes (`QUEUES_PER_LOCATION_MAX`, `QUEUE_ITEMS_MAX`, `QUEUE_HORIZON_DAYS`, `QUEUE_LEAD_MINUTES`…), `QUEUE_ERROR_MESSAGES` e rótulos pt-BR no shared. `queueSlots` funde em um os horários que a hora inexistente do horário de verão leva ao mesmo instante. `pickQueueItem`: "a menos de" é estrito (uso a exatamente `minRepeatDays` já libera); empate de `createdAt` entre novos fica com a maior `position`. `queueId` é obrigatório em `PostSummary`/`PostDetail` e opcional em `CalendarItem`; `queue` é obrigatório em `PostDetail`, e o servidor já preenche `queueId`/`queue` no `post-view` e `queueId` no calendário (adiantado da tarefa 3 para o typecheck seguir verde). |
+| 16/12/2026 | Tarefa 2 (migration `20261221000000_filas`). Além da seção 3.2: `slots` como `int[]` com CHECK também de uma dimensão e sem nulos; CHECK do nome (1 a 60); FKs para `users` e `locations` com `RESTRICT`, como nas outras tabelas; o `crm_system` também não lê as colunas novas de `posts`. Teste de schema em `test/security/rls-filas.int-spec.ts`. |

@@ -74,6 +74,9 @@ model Location {
 
   notifications Notification[]
 
+  contentQueues     ContentQueue[]
+  contentQueueItems ContentQueueItem[]
+
   // Alvo da FK composta de location_users: garante que o vínculo é da mesma agência.
   @@unique([id, agencyId])
   @@index([agencyId, status])
@@ -138,6 +141,9 @@ model User {
 
   notifications          Notification[]
   notificationPreference NotificationPreference?
+
+  contentQueuesCreated     ContentQueue[]
+  contentQueueItemsCreated ContentQueueItem[]
 
   @@index([agencyId])
   @@map("users")
@@ -555,6 +561,10 @@ model Post {
   /// Status de aprovação do post inteiro (spec 08) e versão na última aprovação.
   approvalStatus   ApprovalStatus @default(NONE) @map("approval_status")
   approvedVersion  Int?           @map("approved_version")
+  /// Fila evergreen que criou o post (spec 11), o item usado e o instante do horário.
+  queueId          String?        @map("queue_id") @db.Uuid
+  queueItemId      String?        @map("queue_item_id") @db.Uuid
+  queueSlotAt      DateTime?      @map("queue_slot_at") @db.Timestamptz
   createdBy        String         @map("created_by") @db.Uuid
   updatedBy        String?        @map("updated_by") @db.Uuid
   deletedAt        DateTime?      @map("deleted_at") @db.Timestamptz
@@ -572,10 +582,16 @@ model Post {
   templateOf     PostSeries?         @relation("SeriesTemplate")
   import         PostImport?         @relation(fields: [importId, locationId], references: [id, locationId], onDelete: Restrict)
   approvalEvents PostApprovalEvent[]
+  // No banco as duas FKs da fila são ON DELETE SET NULL (queue_id) e SET NULL (queue_item_id):
+  // só a coluna da fila é anulada. Não deixe um `migrate diff` trocar a ação destas FKs.
+  queue          ContentQueue?       @relation(fields: [queueId, locationId], references: [id, locationId], onDelete: NoAction)
+  queueItem      ContentQueueItem?   @relation("QueueItemPosts", fields: [queueItemId, locationId], references: [id, locationId], onDelete: NoAction)
+  queueItemOf    ContentQueueItem?   @relation("QueueItemTemplate")
 
   @@unique([id, locationId])
   @@index([locationId, status])
   @@index([importId])
+  @@index([queueItemId, queueSlotAt])
   @@map("posts")
 }
 
@@ -1041,4 +1057,62 @@ model NotificationPreference {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("notification_preferences")
+}
+
+// ───────── Spec 11: filas evergreen ─────────
+// Além do que o Prisma expressa (migration 20261221000000_filas): CHECKs (nome, horários pela
+// função queue_slots_valid, intervalo, posição), único (location_id, lower(name)), único parcial
+// (queue_id, queue_slot_at) em posts (inclui apagados: o horário pulado fica reservado) e as FKs
+// de posts com ON DELETE SET NULL por coluna.
+
+/// Classe Tenant. Fila evergreen: horários semanais e regras de escolha do item (FIL-01).
+model ContentQueue {
+  id            String    @id @default(uuid()) @db.Uuid
+  locationId    String    @map("location_id") @db.Uuid
+  name          String
+  /// Minuto da semana local: (dia ISO − 1) × 1440 + minuto do dia; 1 a 28, sem repetição.
+  slots         Int[]
+  recycle       Boolean   @default(true)
+  minRepeatDays Int       @default(30) @map("min_repeat_days") @db.SmallInt
+  prioritizeNew Boolean   @default(true) @map("prioritize_new")
+  pausedAt      DateTime? @map("paused_at") @db.Timestamptz
+  /// Último preenchimento concluído.
+  filledAt      DateTime? @map("filled_at") @db.Timestamptz
+  createdBy     String    @map("created_by") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  location Location           @relation(fields: [locationId], references: [id])
+  creator  User               @relation(fields: [createdBy], references: [id])
+  items    ContentQueueItem[]
+  posts    Post[]
+
+  @@unique([id, locationId])
+  @@index([locationId, createdAt])
+  @@map("content_queues")
+}
+
+/// Classe Tenant. Item da fila: o conteúdo fica num post-modelo oculto (ADR-027).
+model ContentQueueItem {
+  id             String   @id @default(uuid()) @db.Uuid
+  locationId     String   @map("location_id") @db.Uuid
+  queueId        String   @map("queue_id") @db.Uuid
+  templatePostId String   @unique @map("template_post_id") @db.Uuid
+  /// Ordem na fila (reescrita inteira ao reordenar).
+  position       Int
+  createdBy      String   @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  location Location     @relation(fields: [locationId], references: [id])
+  queue    ContentQueue @relation(fields: [queueId, locationId], references: [id, locationId], onDelete: Cascade)
+  template Post         @relation("QueueItemTemplate", fields: [templatePostId, locationId], references: [id, locationId], onDelete: Cascade)
+  creator  User         @relation(fields: [createdBy], references: [id])
+  posts    Post[]       @relation("QueueItemPosts")
+
+  @@unique([id, locationId])
+  /// Exigido pelo Prisma na relação 1:1 com FK composta (template_post_id já é único).
+  @@unique([templatePostId, locationId])
+  @@index([queueId, position])
+  @@map("content_queue_items")
 }

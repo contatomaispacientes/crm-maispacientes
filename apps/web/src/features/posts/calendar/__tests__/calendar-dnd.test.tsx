@@ -46,6 +46,7 @@ const noAttention: IntegrationStatus = {
 function item(overrides: Partial<CalendarItem> = {}): CalendarItem {
   return {
     seriesId: null,
+    queueId: null,
     approvalStatus: 'NONE',
     id: POST_ID,
     status: 'SCHEDULED',

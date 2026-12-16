@@ -127,6 +127,7 @@ export class CalendarService {
         scheduledAt: true,
         plannedAt: true,
         seriesId: true,
+        queueId: true,
         approvalStatus: true,
         media: {
           orderBy: { position: 'asc' },
@@ -164,6 +165,7 @@ export class CalendarService {
         mediaCount: post._count.media,
         targets: post.targets,
         seriesId: post.seriesId,
+        queueId: post.queueId,
         approvalStatus: post.approvalStatus,
         // Regra 2.6 (Regra 2.1 da spec 02): há o que mover e nada saiu para publicação.
         reschedulable:

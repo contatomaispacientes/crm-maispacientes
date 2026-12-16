@@ -19,4 +19,5 @@ export * from './csv.js';
 export * from './csv-export.js';
 export * from './approval.js';
 export * from './notifications.js';
+export * from './queues.js';
 export * from './schemas/index.js';
