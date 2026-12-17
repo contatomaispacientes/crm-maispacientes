@@ -38,18 +38,23 @@ export function notificationEmail(input: NotificationEmailContent): MailMessage 
   const detail = notificationDetail(input.kind, input.data);
   const link = `${trimSlash(input.appUrl)}${notificationHref(input.kind, input.locationId, input.data)}`;
   const intro = `${title} em ${input.locationName}.`;
+  // Nos alertas (spec 13), o detalhe são números do sistema (taxas, metas), não a fala de alguém:
+  // vai como linha comum, sem aspas nem citação.
+  const quoted = notificationGroupOf(input.kind) !== 'ALERTS';
   return withPreferencesFooter(
     {
       to: input.to,
       subject: `${title} · ${input.locationName}`,
       text:
         `Olá, ${input.name}.\n\n${intro}\n` +
-        (detail ? `\n“${detail}”\n` : '') +
+        (detail ? (quoted ? `\n“${detail}”\n` : `\n${detail}\n`) : '') +
         `\nVeja na plataforma:\n${link}\n`,
       html: [
         `<p>Olá, ${escapeHtml(input.name)}.</p>`,
         `<p>${escapeHtml(intro)}</p>`,
-        ...(detail ? [`<blockquote>${escapeHtml(detail)}</blockquote>`] : []),
+        ...(detail
+          ? [quoted ? `<blockquote>${escapeHtml(detail)}</blockquote>` : `<p>${escapeHtml(detail)}</p>`]
+          : []),
         `<p><a href="${escapeHtml(link)}">Abrir na plataforma</a></p>`,
         `<p>Se o botão não abrir, copie este endereço:<br>${escapeHtml(link)}</p>`,
       ].join('\n'),

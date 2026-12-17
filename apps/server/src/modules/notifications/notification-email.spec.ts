@@ -41,6 +41,40 @@ describe('[NOT-04.4] e-mail de uma notificação', () => {
   });
 });
 
+describe('[MTA-03.4] e-mail dos alertas', () => {
+  it('[MTA-03.4] queda de engajamento: título, as duas taxas sem aspas e link das Estatísticas', () => {
+    const mail = notificationEmail({
+      to: 'pessoa@clinica.example',
+      name: 'Bia',
+      locationName: 'Clínica A1',
+      kind: 'ENGAGEMENT_DROP',
+      locationId: LOCATION,
+      data: { month: '2026-11', previousRate: 4, rate: 2.5, dropPct: 37.5 },
+      appUrl: 'https://app.exemplo.com',
+    });
+    expect(mail.subject).toBe('A taxa de engajamento caiu 38% em novembro de 2026 · Clínica A1');
+    expect(mail.text).toContain('De 4% no mês anterior para 2,5%');
+    expect(mail.text).not.toContain('“');
+    expect(mail.html).not.toContain('<blockquote>');
+    expect(mail.html).toContain('<p>De 4% no mês anterior para 2,5%</p>');
+    expect(mail.text).toContain(`https://app.exemplo.com/l/${LOCATION}/estatisticas`);
+  });
+
+  it('[MTA-03.1] sem posts agendados leva ao calendário', () => {
+    const mail = notificationEmail({
+      to: 'pessoa@clinica.example',
+      name: 'Bia',
+      locationName: 'Clínica A1',
+      kind: 'NO_POSTS_SCHEDULED',
+      locationId: LOCATION,
+      data: { days: 5 },
+      appUrl: 'https://app.exemplo.com',
+    });
+    expect(mail.subject).toBe('Sem posts agendados para os próximos 5 dias · Clínica A1');
+    expect(mail.text).toContain(`https://app.exemplo.com/l/${LOCATION}/calendario`);
+  });
+});
+
 describe('[NOT-01.5] cursor da lista', () => {
   it('[NOT-01.5] ida e volta; formato estranho vira null', () => {
     const cursor = { createdAt: new Date('2026-12-15T10:00:00.123Z'), id: POST };
