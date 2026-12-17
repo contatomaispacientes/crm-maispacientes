@@ -433,6 +433,99 @@ describe('preferências de e-mail em /conta', () => {
   });
 });
 
+const noPosts: NotificationDto = {
+  id: uuid(910),
+  kind: 'NO_POSTS_SCHEDULED',
+  locationId: LOCATION_A,
+  locationName: 'Clínica Alfa',
+  data: { days: 5 },
+  readAt: '2026-12-14T10:00:00.000Z',
+  createdAt: ago(10),
+};
+const engagementDrop: NotificationDto = {
+  id: uuid(911),
+  kind: 'ENGAGEMENT_DROP',
+  locationId: LOCATION_A,
+  locationName: 'Clínica Alfa',
+  data: { month: '2026-11', previousRate: 4, rate: 2.5, dropPct: 37.5 },
+  readAt: '2026-12-14T10:00:00.000Z',
+  createdAt: ago(20),
+};
+const goalsBehind: NotificationDto = {
+  id: uuid(912),
+  kind: 'GOALS_BEHIND',
+  locationId: LOCATION_B,
+  locationName: 'Clínica Beta',
+  data: {
+    month: '2026-12',
+    goals: [
+      { metric: 'POSTS', current: 3, target: 8 },
+      { metric: 'ENGAGEMENT_RATE', current: 1.5, target: 3 },
+    ],
+  },
+  readAt: '2026-12-14T10:00:00.000Z',
+  createdAt: ago(30),
+};
+
+describe('alertas de metas (spec 13)', () => {
+  it('[MTA-03.4] as preferências de e-mail mostram o grupo "Alertas", ligado por padrão', async () => {
+    signIn('OWNER');
+    setup();
+    renderApp('/conta');
+
+    const section = await screen.findByRole('region', { name: 'Notificações por e-mail' });
+    const alerts = await within(section).findByRole('switch', { name: 'Alertas' });
+    expect(alerts).toBeChecked();
+    expect(alerts).toHaveAccessibleDescription(
+      'Sub-conta sem posts agendados, queda de engajamento e metas abaixo do ritmo.',
+    );
+  });
+
+  it('[MTA-03.4] desligar "Alertas" salva o grupo ALERTS', async () => {
+    const user = userEvent.setup();
+    signIn('MEMBER');
+    const { calls } = setup();
+    renderApp('/conta');
+    const section = await screen.findByRole('region', { name: 'Notificações por e-mail' });
+
+    await user.click(await within(section).findByRole('switch', { name: 'Alertas' }));
+    await waitFor(() => expect(within(section).getByRole('switch', { name: 'Alertas' })).not.toBeChecked());
+    const put = calls.find((c) => c.method === 'PUT' && c.path === '/me/notification-preferences');
+    expect(put?.body).toEqual({ emailDisabled: ['ALERTS'] });
+  });
+
+  it('[MTA-03.4] os três alertas aparecem no sino com título e detalhe', async () => {
+    const user = userEvent.setup();
+    signIn('OWNER');
+    setup({ list: () => ({ items: [noPosts, engagementDrop, goalsBehind], nextCursor: null }) });
+    renderApp('/agencia/visao-geral');
+
+    const panel = await openBell(user, 'Notificações, 3 não lidas');
+    const items = await panel.findAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Sem posts agendados para os próximos 5 dias');
+    expect(items[0]).toHaveTextContent('Clínica Alfa');
+    expect(items[1]).toHaveTextContent('A taxa de engajamento caiu 38% em novembro de 2026');
+    expect(items[1]).toHaveTextContent('De 4% no mês anterior para 2,5%');
+    expect(items[2]).toHaveTextContent('2 metas abaixo do ritmo em dezembro de 2026');
+    expect(items[2]).toHaveTextContent('Posts publicados: 3 de 8 · Taxa de engajamento: 1,5% de 3%');
+  });
+
+  it('[MTA-03.4] "Sem posts agendados" leva ao calendário; os outros, às Estatísticas', async () => {
+    const user = userEvent.setup();
+    signIn('OWNER');
+    setup({ list: () => ({ items: [noPosts, goalsBehind], nextCursor: null }) });
+    const { router } = renderApp('/agencia/visao-geral');
+
+    let panel = await openBell(user, 'Notificações, 3 não lidas');
+    await user.click(await panel.findByRole('button', { name: /Sem posts agendados/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/l/${LOCATION_A}/calendario`));
+
+    panel = await openBell(user);
+    await user.click(await panel.findByRole('button', { name: /metas abaixo do ritmo/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/l/${LOCATION_B}/estatisticas`));
+  });
+});
+
 describe('tempo relativo', () => {
   it('[NOT-01.2] em pt-BR, de "agora" a dias; depois de uma semana, a data', () => {
     const now = Date.parse('2026-12-15T12:00:00.000Z');

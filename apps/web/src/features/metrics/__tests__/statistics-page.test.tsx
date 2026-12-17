@@ -5,6 +5,7 @@ import { axe } from 'vitest-axe';
 import {
   KPIS,
   type CategoryListResponse,
+  type GoalsProgressResponse,
   type Kpi,
   type KpiValue,
   type LocationDto,
@@ -271,6 +272,16 @@ function setup({
     [`GET ${base}/metrics/breakdown`]: breakdownHandler,
     [`GET ${base}/categories`]: () => json(categories),
     [`GET ${base}/tags`]: () => json(tags),
+    // Cartão "Metas do mês" (MTA-02.2), testado em features/goals.
+    [`GET ${base}/goals/progress`]: (req) =>
+      json({
+        month: req.query.get('month') ?? '2026-12',
+        closed: false,
+        dayOfMonth: 14,
+        daysInMonth: 31,
+        goals: [],
+        freshness: overview.freshness,
+      } satisfies GoalsProgressResponse),
   });
 }
 

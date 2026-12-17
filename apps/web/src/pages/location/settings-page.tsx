@@ -29,6 +29,7 @@ import { Select } from '@/components/ui/select';
 import { Table, TBody, Td, Th, THead } from '@/components/ui/table';
 import { approvalsApi } from '@/features/approvals/approvals-api';
 import { locationApprovalMode } from '@/features/approvals/location-mode';
+import { GoalsSettingsSection } from '@/features/goals/goals-settings';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { agencyErrorMessage } from '@/lib/agency-errors';
 import { hasCode } from '@/lib/auth-errors';
@@ -37,7 +38,10 @@ import { locationApi } from '@/lib/location-api';
 import { postErrorMessage } from '@/features/posts/post-errors';
 import { useCan } from '@/lib/permissions';
 
-/** Configurações da sub-conta (FND-11.7): nome, fuso, modo de aprovação (APR-01.1) e membros. */
+/**
+ * Configurações da sub-conta (FND-11.7): nome, fuso, modo de aprovação (APR-01.1), metas e alertas
+ * (MTA-01.1, MTA-03.5) e membros.
+ */
 export function SettingsPage() {
   const location = useCurrentLocation();
   const can = useCan();
@@ -54,6 +58,7 @@ export function SettingsPage() {
       <div className="space-y-6">
         <DetailsSection location={location} editable={can('LOCATIONS_MANAGE') && !archived} />
         <ApprovalSection location={location} editable={can('POSTS_PUBLISH') && !archived} />
+        <GoalsSettingsSection locationId={location.id} editable={can('REPORTS_MANAGE') && !archived} />
         <MembersSection location={location} editable={can('USERS_MANAGE') && !archived} />
       </div>
     </>
