@@ -17,6 +17,7 @@ import {
 } from './goals.js';
 import type { Kpi } from './metrics.js';
 import { KPIS } from './metrics.js';
+import { goalValueLabel } from './notifications.js';
 import { AUDIT_ACTIONS } from './schemas/audit.js';
 import { GoalsBody, GoalsProgressQuery } from './schemas/goals.js';
 
@@ -104,6 +105,19 @@ describe('[MTA-02.1] goalProgress', () => {
     });
     expect(goalProgress({ ...base, metric: 'ENGAGEMENT_RATE', target: 3, current: 3 }).status).toBe(
       'ACHIEVED',
+    );
+  });
+
+  it('[MTA-02.1] a taxa é comparada nas casas da meta, como é exibida', () => {
+    // 2,9996% aparece "3%" (goalValueLabel, 2 casas): atinge a meta de 3%, não fica "abaixo do ritmo".
+    expect(goalValueLabel('ENGAGEMENT_RATE', 2.9996)).toBe(goalValueLabel('ENGAGEMENT_RATE', 3));
+    expect(goalProgress({ ...base, metric: 'ENGAGEMENT_RATE', target: 3, current: 2.9996 })).toMatchObject({
+      status: 'ACHIEVED',
+      ratio: 1,
+    });
+    // 2,994% aparece "2,99%": continua abaixo.
+    expect(goalProgress({ ...base, metric: 'ENGAGEMENT_RATE', target: 3, current: 2.994 }).status).toBe(
+      'BEHIND',
     );
   });
 

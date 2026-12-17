@@ -22,3 +22,4 @@ A spec 13 traz três alertas para a equipe: "Sem posts agendados" (checado todo 
 - Duas varreduras na mesma hora (reinício do scheduler) não duplicam: a marca no Redis segura a varredura, o `jobId` segura o job e a `dedupe_key` segura a notificação (MTA-NF2).
 - Mudar o fuso da sub-conta pode antecipar ou atrasar a checagem do dia, mas não duplica o aviso do período.
 - A falta de histórico vale também para as metas: o mês passado é avaliado com as metas atuais (decisão 4 da spec).
+- **Revisão (17/12/2026, tarefa 6 da spec 13):** a varredura enfileira o job do dia de toda sub-conta que já passou das 9 h locais (não só a que está às 9 h): a hora das 9 h sem varredura (deploy, troca de líder) ou um fuso de meia hora não perdem o dia, e o `jobId` do dia (concluído guardado 2 dias) segura a repetição. O job propaga a falha ao gravar o sino (`notifyOrThrow`) para as tentativas rodarem; a `dedupe_key` torna a repetição segura.

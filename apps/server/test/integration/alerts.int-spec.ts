@@ -1,6 +1,7 @@
 /**
- * Alertas da spec 13 (tarefa 4), com Postgres, RLS e Redis reais: varredura do scheduler às 09:00
- * locais (fusos diferentes, sem repetir na mesma hora, 1.000 sub-contas), os três alertas (positivo,
+ * Alertas da spec 13 (tarefa 4), com Postgres, RLS e Redis reais: varredura do scheduler a partir das
+ * 09:00 locais (fusos diferentes, hora perdida, sem repetir no dia, 1.000 sub-contas), falha passageira
+ * ao notificar, os três alertas (positivo,
  * negativo, mínimo de posts, desligado, dedupe da semana e do mês), destinatários, e-mail com o grupo
  * `ALERTS` das preferências e sub-conta arquivada.
  */
@@ -9,11 +10,11 @@ import { getQueueToken } from '@nestjs/bullmq';
 import type { INestApplicationContext } from '@nestjs/common';
 import type { Job, Queue } from 'bullmq';
 import Redis from 'ioredis';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { createScheduler, createWorker } from '../../src/app/bootstrap';
 import { runInTenant } from '../../src/common/tenant/tenant-context';
 import type { PrismaClient } from '../../src/generated/prisma/client';
-import { ALERTS_QUEUE, type AlertsCheckJob } from '../../src/modules/alerts/alerts-queue';
+import { ALERTS_CHECK_JOB, ALERTS_QUEUE, type AlertsCheckJob } from '../../src/modules/alerts/alerts-queue';
 import { AlertsProcessor } from '../../src/modules/alerts/alerts.processor';
 import { AlertsService } from '../../src/modules/alerts/alerts.service';
 import {
@@ -22,6 +23,10 @@ import {
   type NotificationsJob,
 } from '../../src/modules/notifications/notifications-queue';
 import { NotificationsProcessor } from '../../src/modules/notifications/notifications.processor';
+import type {
+  NotificationsService,
+  NotifyEvent,
+} from '../../src/modules/notifications/notifications.service';
 import { AlertsSweepService } from '../../src/modules/scheduling/alerts-sweep';
 import { LOCK_KEY } from '../../src/modules/scheduling/scheduler-keys';
 import { seedTenants, superClient, type TenantFixture } from '../db';
@@ -216,34 +221,58 @@ afterAll(async () => {
 });
 
 describe('varredura dos alertas', () => {
-  it('[MTA-03.1][MTA-NF2] só às 09:00 locais, em fusos diferentes, com o tenant e o dia local', async () => {
+  it('[MTA-03.1][MTA-NF2] a partir das 09:00 locais, em fusos diferentes, com o tenant e o dia local', async () => {
     await db.location.update({ where: { id: ids.locationA2 }, data: { timezone: 'Europe/Lisbon' } });
     await db.location.update({ where: { id: ids.locationB1 }, data: { timezone: 'Asia/Tokyo' } });
     const all = [ids.locationA1, ids.locationA2, ids.locationB1];
+    const sorted = (rows: AlertsCheckJob[]) =>
+      [...rows].sort((a, b) => a.locationId.localeCompare(b.locationId));
 
-    // 12:00 UTC = 09:00 em São Paulo, 12:00 em Lisboa, 21:00 em Tóquio.
-    await sweep(new Date('2026-11-10T12:00:00Z'));
+    // 11:30 UTC = 08:30 em São Paulo (ainda não), 11:30 em Lisboa e 20:30 em Tóquio.
+    await sweep(new Date('2026-11-10T11:30:00Z'));
     let jobs = await jobsFor(all);
-    expect(jobs.map((j) => j.data)).toEqual([
-      { agencyId: ids.agencyA, locationId: ids.locationA1, localDate: '2026-11-10' },
-    ]);
-    expect(jobs[0]!.id).toBe(`alerts-${ids.locationA1}-2026-11-10`);
+    expect(sorted(jobs.map((j) => j.data))).toEqual(
+      sorted([
+        { agencyId: ids.agencyA, locationId: ids.locationA2, localDate: '2026-11-10' },
+        { agencyId: ids.agencyB, locationId: ids.locationB1, localDate: '2026-11-10' },
+      ]),
+    );
     expect(
-      await redis.exists(`scheduler:alerts-sweep:${Math.floor(Date.parse('2026-11-10T12:00:00Z') / HOUR)}`),
+      await redis.exists(`scheduler:alerts-sweep:${Math.floor(Date.parse('2026-11-10T11:30:00Z') / HOUR)}`),
     ).toBe(1);
 
-    // 09:20 UTC = 09:20 em Lisboa.
-    await sweep(new Date('2026-11-10T09:20:00Z'));
-    // 00:30 UTC do dia 10 = 09:30 do dia 10 em Tóquio (21:30 do dia 9 em São Paulo).
-    await sweep(new Date('2026-11-10T00:30:00Z'));
+    // 12:00 UTC = 09:00 em São Paulo: entra; Lisboa e Tóquio não se repetem no mesmo dia.
+    await sweep(new Date('2026-11-10T12:00:00Z'));
     jobs = await jobsFor(all);
-    expect(jobs.map((j) => j.data).sort((a, b) => a.locationId.localeCompare(b.locationId))).toEqual(
-      [
+    expect(sorted(jobs.map((j) => j.data))).toEqual(
+      sorted([
         { agencyId: ids.agencyA, locationId: ids.locationA1, localDate: '2026-11-10' },
         { agencyId: ids.agencyA, locationId: ids.locationA2, localDate: '2026-11-10' },
         { agencyId: ids.agencyB, locationId: ids.locationB1, localDate: '2026-11-10' },
-      ].sort((a, b) => a.locationId.localeCompare(b.locationId)),
+      ]),
     );
+    expect(jobs.find((j) => j.data.locationId === ids.locationA1)!.id).toBe(
+      `alerts-${ids.locationA1}-2026-11-10`,
+    );
+  });
+
+  it('[MTA-03.1][MTA-03.2][MTA-03.3][MTA-NF2] hora das 09:00 sem varredura: a das 14:00 enfileira, e o dia não se repete', async () => {
+    await sweep(sp('2026-11-10', 8, 10));
+    expect(await jobsFor([ids.locationA1])).toHaveLength(0);
+    // Deploy ou troca de líder: nenhuma varredura das 09:00 às 13:59.
+    await sweep(sp('2026-11-10', 14, 10));
+    expect((await jobsFor([ids.locationA1])).map((j) => j.data.localDate)).toEqual(['2026-11-10']);
+    await sweep(sp('2026-11-10', 15, 10));
+    await sweep(sp('2026-11-10', 23, 50));
+    expect(await jobsFor([ids.locationA1])).toHaveLength(1);
+    // Dia seguinte: nada antes das 09:00; depois, o job do dia novo.
+    await sweep(sp('2026-11-11', 0, 10));
+    expect(await jobsFor([ids.locationA1])).toHaveLength(1);
+    await sweep(sp('2026-11-11', 9, 10));
+    expect((await jobsFor([ids.locationA1])).map((j) => j.data.localDate).sort()).toEqual([
+      '2026-11-10',
+      '2026-11-11',
+    ]);
   });
 
   it('[MTA-NF2] duas varreduras na mesma hora: um job só e nenhuma notificação repetida', async () => {
@@ -487,6 +516,60 @@ describe('Metas abaixo do ritmo', () => {
       { metric: 'ENGAGEMENT_RATE', target: 3 },
     ]);
     expect(await check(day20)).toEqual({ notified: [] });
+  });
+
+  it('[MTA-03.3][MTA-03.4] falha passageira ao notificar: o job falha e a nova tentativa notifica uma vez só', async () => {
+    await goals([{ metric: 'POSTS', target: 30 }]);
+    // Sem nada agendado: o job do dia 20 notifica "Sem posts" e depois "Metas abaixo do ritmo".
+    await db.postTarget.deleteMany({ where: { locationId: ids.locationA1, status: 'SCHEDULED' } });
+    const notifications = (worker.get(AlertsService) as unknown as { notifications: NotificationsService })
+      .notifications;
+    const internal = notifications as unknown as { write: (e: NotifyEvent) => Promise<void> };
+    const write = internal.write.bind(notifications);
+    let calls = 0;
+    const spy = vi.spyOn(internal, 'write').mockImplementation(async (e) => {
+      calls += 1;
+      if (calls === 2) throw new Error('banco fora');
+      return write(e);
+    });
+    try {
+      const job = await alertsQueue.add(
+        ALERTS_CHECK_JOB,
+        { agencyId: ids.agencyA, locationId: ids.locationA1, localDate: day20 },
+        { jobId: `alerts-${ids.locationA1}-${day20}` },
+      );
+      const run = () => worker.get(AlertsProcessor).process(job);
+      await expect(run()).rejects.toThrow('banco fora');
+      expect(await notificationsOf('NO_POSTS_SCHEDULED')).toHaveLength(2);
+      expect(await notificationsOf('GOALS_BEHIND')).toHaveLength(0);
+
+      // Nova tentativa do mesmo job: a dedupe_key segura o "Sem posts"; as metas saem uma vez.
+      await expect(run()).resolves.toEqual({ notified: ['NO_POSTS_SCHEDULED', 'GOALS_BEHIND'] });
+      await run();
+      expect(await notificationsOf('NO_POSTS_SCHEDULED')).toHaveLength(2);
+      const rows = await notificationsOf('GOALS_BEHIND');
+      expect(rows.map((r) => r.userId).sort()).toEqual([owner, manager].sort());
+      // O relógio do job é o do dia 20 (fim do dia), não o de hoje: esperado 20 → 5 abaixo do ritmo.
+      expect(rows[0]!.data).toEqual({
+        month: '2026-11',
+        goals: [{ metric: 'POSTS', current: 5, target: 30 }],
+      });
+
+      // Os outros chamadores seguem com o `notify` que nunca lança.
+      calls = 1;
+      await expect(
+        notifications.notify({
+          agencyId: ids.agencyA,
+          locationId: ids.locationA1,
+          recipients: [owner],
+          kind: 'NO_POSTS_SCHEDULED',
+          dedupeKey: 'outro',
+          data: { days: 5 },
+        }),
+      ).resolves.toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('[MTA-03.5] desligado: sem alerta', async () => {

@@ -82,7 +82,7 @@ export class NotificationsService {
    */
   async notify(e: NotifyEvent): Promise<void> {
     try {
-      await runInTenant({ agencyId: e.agencyId, locationId: e.locationId }, () => this.write(e));
+      await this.notifyOrThrow(e);
     } catch (error) {
       this.logger.warn({
         msg: 'notification_failed',
@@ -92,6 +92,15 @@ export class NotificationsService {
         error: errorName(error),
       });
     }
+  }
+
+  /**
+   * Como `notify`, mas propaga a falha ao gravar o sino. Para quem é um job e precisa da nova
+   * tentativa (alertas, MTA-03): a `dedupe_key` torna a repetição segura. A falha ao enfileirar o
+   * e-mail continua só logada.
+   */
+  notifyOrThrow(e: NotifyEvent): Promise<void> {
+    return runInTenant({ agencyId: e.agencyId, locationId: e.locationId }, () => this.write(e));
   }
 
   /**

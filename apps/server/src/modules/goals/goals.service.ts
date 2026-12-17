@@ -37,6 +37,9 @@ export class GoalsService {
   update(locationId: string, body: GoalsInput): Promise<GoalsResponse> {
     const { userId } = tenantContext.get();
     return this.prisma.tenantTransaction(async (tx) => {
+      // Dois PUT ao mesmo tempo: sem a trava, os dois apagam e inserem as mesmas metas (e criam a linha
+      // dos alertas) e um deles quebra no único (P2002 → 500). Com ela, o segundo espera e substitui.
+      await tx.$queryRaw`SELECT id FROM locations WHERE id = ${locationId}::uuid FOR UPDATE`;
       const before = await this.read(tx, locationId);
       await tx.locationGoal.deleteMany({ where: { locationId } });
       if (body.goals.length > 0) {
