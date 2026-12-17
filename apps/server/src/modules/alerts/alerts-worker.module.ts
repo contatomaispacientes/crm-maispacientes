@@ -1,5 +1,6 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { GoalsProgressModule } from '../goals/goals-progress.module';
 import { MetricsService } from '../metrics/metrics.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ALERTS_QUEUE } from './alerts-queue';
@@ -11,7 +12,7 @@ import { AlertsService } from './alerts.service';
  * três alertas da sub-conta e notifica no sino e por e-mail (`NotificationsService`).
  */
 @Module({
-  imports: [NotificationsModule, BullModule.registerQueue({ name: ALERTS_QUEUE })],
+  imports: [NotificationsModule, GoalsProgressModule, BullModule.registerQueue({ name: ALERTS_QUEUE })],
   providers: [AlertsProcessor, AlertsService, MetricsService],
 })
 export class AlertsWorkerModule {}

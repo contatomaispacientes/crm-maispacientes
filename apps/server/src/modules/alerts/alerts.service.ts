@@ -1,31 +1,32 @@
 import {
   ALERT_DEFAULTS,
   type AlertSettings,
-  daysInMonth,
   ENGAGEMENT_DROP_DAY,
   ENGAGEMENT_DROP_MIN_POSTS,
   engagementDropOf,
-  GOAL_METRICS,
-  type GoalMetric,
-  goalCurrentFromKpis,
-  goalProgress,
+  fromZonedParts,
   GOALS_BEHIND_DAY,
   isoWeekKey,
+  localDate as localDateOf,
   type NotificationData,
   type NotificationKind,
   ratePct,
 } from '@crmsociais/shared';
 import { Injectable, Logger } from '@nestjs/common';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
+import { GoalsProgressService, progressOf } from '../goals/goals-progress.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { addMonths, lastDayOf } from '../reports/report-month';
+import { addMonths, lastDayOf, monthRange } from '../reports/report-month';
 import { RecipientsService } from '../users/recipients.service';
 import type { AlertsCheckJob } from './alerts-queue';
 
 const HOUR_MS = 3_600_000;
 
-/** Destinos que contam como "agendados" (MTA-03.1, seção 3.5). */
+/**
+ * Status considerados (MTA-03.1, seção 3.5). Na prática contam os `SCHEDULED` e os `RETRYING`: a
+ * janela começa agora, e `QUEUED`/`PUBLISHING` já têm o horário vencido.
+ */
 const PENDING_STATUSES = ['SCHEDULED', 'QUEUED', 'PUBLISHING', 'RETRYING'] as const;
 
 /** O que a conferência fez (o resultado do job vai para o Redis: só tipos, nada da pessoa). */
@@ -48,6 +49,7 @@ export class AlertsService {
   constructor(
     private readonly prisma: AppPrismaService,
     private readonly metrics: MetricsService,
+    private readonly goals: GoalsProgressService,
     private readonly notifications: NotificationsService,
     private readonly recipients: RecipientsService,
   ) {}
@@ -56,7 +58,7 @@ export class AlertsService {
     const { agencyId, locationId, localDate } = job;
     const location = await this.prisma.db.location.findFirst({
       where: { id: locationId, agencyId },
-      select: { status: true },
+      select: { status: true, timezone: true },
     });
     if (!location || location.status !== 'ACTIVE') return { skipped: 'LOCATION_INACTIVE', notified: [] };
 
@@ -83,7 +85,7 @@ export class AlertsService {
       }
     }
     if (settings.goalsBehindEnabled && day === GOALS_BEHIND_DAY) {
-      const data = await this.goalsBehind(locationId, localDate);
+      const data = await this.goalsBehind(locationId, localDate, location.timezone, now);
       if (data) {
         alerts.push({ kind: 'GOALS_BEHIND', dedupeKey: `goals-behind:${locationId}:${month}`, data });
       }
@@ -91,8 +93,10 @@ export class AlertsService {
     if (alerts.length === 0) return { notified: [] };
 
     const recipients = (await this.recipients.approvers(agencyId, locationId)).map((r) => r.userId);
+    // Propaga a falha: o job falha e a nova tentativa notifica de novo; a `dedupe_key` segura quem
+    // já recebeu (sem isso, o `jobId` do dia impediria outro job e o alerta do mês se perderia).
     for (const alert of alerts) {
-      await this.notifications.notify({ agencyId, locationId, recipients, ...alert });
+      await this.notifications.notifyOrThrow({ agencyId, locationId, recipients, ...alert });
     }
     this.logger.log({ msg: 'alerts_notified', locationId, kinds: alerts.map((a) => a.kind) });
     return { notified: alerts.map((a) => a.kind) };
@@ -154,36 +158,31 @@ export class AlertsService {
     return { month: closed, previousRate, rate, dropPct: Math.min(100, round2(drop)) };
   }
 
-  /** MTA-03.3: metas "Abaixo do ritmo" no mês corrente, com o progresso do cartão (MTA-02.1). */
+  /**
+   * MTA-03.3: metas "Abaixo do ritmo" no mês do job, pelo mesmo cálculo do cartão (`progressOf`,
+   * MTA-02.1). O relógio é o do dia local do job: uma nova tentativa depois da meia-noite avalia
+   * o mesmo dia (fim dele), não o seguinte.
+   */
   private async goalsBehind(
     locationId: string,
-    localDate: string,
+    jobDate: string,
+    timezone: string,
+    now: Date,
   ): Promise<NotificationData<'GOALS_BEHIND'> | null> {
-    const goals = await this.prisma.db.locationGoal.findMany({
-      where: { locationId },
-      select: { metric: true, target: true },
-    });
+    const goals = await this.goals.goalsOf(locationId);
     if (goals.length === 0) return null;
-    const month = localDate.slice(0, 7);
-    const [year, m] = month.split('-').map(Number) as [number, number];
-    const { kpis } = await this.metrics.overview(locationId, { from: `${month}-01`, to: localDate });
-    const behind = goals
-      .map((goal) => {
-        const metric = goal.metric as GoalMetric;
-        const target = Number(goal.target);
-        const current = goalCurrentFromKpis(metric, kpis);
-        const { status } = goalProgress({
-          metric,
-          target,
-          current,
-          dayOfMonth: Number(localDate.slice(8, 10)),
-          daysInMonth: daysInMonth(year, m),
-          closed: false,
-        });
-        return status === 'BEHIND' && current !== null ? { metric, current, target } : null;
-      })
-      .filter((g) => g !== null)
-      .sort((a, b) => GOAL_METRICS.indexOf(a.metric) - GOAL_METRICS.indexOf(b.metric));
+    const month = jobDate.slice(0, 7);
+    const asOf = localDateOf(now, timezone) === jobDate ? now : endOfLocalDay(jobDate, timezone);
+    const overview = await this.metrics.overview(locationId, monthRange(month, asOf, timezone));
+    const behind = progressOf(month, asOf, timezone, goals, overview)
+      .goals.filter((g) => g.status === 'BEHIND' && g.current !== null)
+      .map((g) => ({ metric: g.metric, current: g.current!, target: g.target }));
     return behind.length > 0 ? { month, goals: behind } : null;
   }
+}
+
+/** 23:59 do dia local `AAAA-MM-DD` no fuso. */
+function endOfLocalDay(date: string, timezone: string): Date {
+  const [year, month, day] = date.split('-').map(Number) as [number, number, number];
+  return fromZonedParts({ year, month, day, hour: 23, minute: 59 }, timezone);
 }

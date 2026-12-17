@@ -23,9 +23,11 @@ const ENQUEUE_TIMEOUT_MS = 5_000;
 
 /**
  * Alertas da spec 13 (seção 3.5, ADR-029): uma vez por hora, lê com o `crm_system` as sub-contas
- * `ACTIVE` e enfileira a conferência de quem está às 09:00 locais. O `jobId` por sub-conta e dia, a
- * marca da hora no Redis e a `dedupe_key` da notificação impedem alerta repetido (MTA-NF2); quem
- * confere e notifica é o worker, com RLS.
+ * `ACTIVE` e enfileira a conferência do dia de quem já passou das 09:00 locais. Uma hora sem
+ * varredura (deploy, troca de líder) ou um fuso de meia hora não perdem o dia: a varredura seguinte
+ * do mesmo dia local enfileira. O `jobId` por sub-conta e dia (guardado 2 dias, mais que o resto do
+ * dia), a marca da hora no Redis e a `dedupe_key` da notificação impedem alerta repetido (MTA-NF2);
+ * quem confere e notifica é o worker, com RLS.
  */
 @Injectable()
 export class AlertsSweepService {
@@ -67,7 +69,7 @@ export class AlertsSweepService {
         orderBy: { id: 'asc' },
         take: BATCH_SIZE,
       });
-      const due = batch.filter((l) => zonedParts(now, l.timezone).hour === ALERTS_LOCAL_HOUR);
+      const due = batch.filter((l) => zonedParts(now, l.timezone).hour >= ALERTS_LOCAL_HOUR);
       if (due.length > 0) {
         // Em paralelo dentro do lote: 1.000 sub-contas em poucos segundos (MTA-NF2).
         await this.enqueueAll(

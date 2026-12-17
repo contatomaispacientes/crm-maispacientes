@@ -229,6 +229,36 @@ describe('metas e alertas', () => {
     });
   });
 
+  it('[MTA-01.1][MTA-01.3] dois PUT ao mesmo tempo: ambos 200, estado final de um deles e duas auditorias', async () => {
+    const api = await as('MANAGER');
+    const a = { goals: [{ metric: 'POSTS', target: 8 }], alerts: ALERTS };
+    const b = {
+      goals: [
+        { metric: 'POSTS', target: 12 },
+        { metric: 'REACH', target: 9_000 },
+      ],
+      alerts: ALERT_DEFAULTS,
+    };
+    // Algumas rodadas sem nada gravado: a corrida no `deleteMany` + `createMany` e no upsert dos alertas.
+    for (let round = 0; round < 5; round += 1) {
+      await db.locationGoal.deleteMany({ where: { locationId: ids.locationA1 } });
+      await db.locationAlertSettings.deleteMany({ where: { locationId: ids.locationA1 } });
+      await db.auditLog.deleteMany({ where: { action: 'goals.updated', locationId: ids.locationA1 } });
+      const [ra, rb] = await Promise.all([api.put(a), api.put(b)]);
+      expect(ra.status, JSON.stringify(ra.body)).toBe(200);
+      expect(rb.status, JSON.stringify(rb.body)).toBe(200);
+      const final = (await api.get()).body as GoalsResponse;
+      const expected = [
+        { goals: a.goals, alerts: a.alerts },
+        { goals: b.goals, alerts: b.alerts },
+      ];
+      expect(expected).toContainEqual({ goals: final.goals, alerts: final.alerts });
+      expect(
+        await db.auditLog.count({ where: { action: 'goals.updated', locationId: ids.locationA1 } }),
+      ).toBe(2);
+    }
+  });
+
   it('[MTA-01.1] limites de cada meta e dos alertas → 400 VALIDATION_ERROR, sem gravar nada', async () => {
     const api = await as('MANAGER');
     const goal = (metric: string, target: unknown) => ({ goals: [{ metric, target }], alerts: ALERTS });

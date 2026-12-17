@@ -100,11 +100,15 @@ const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
  * no mês fechado e na Taxa de engajamento (que não acumula), a própria meta.
  */
 export function goalProgress(input: GoalProgressInput): GoalProgress {
-  const { metric, target, current, closed } = input;
+  const { metric, target, closed } = input;
   const days = Math.max(1, input.daysInMonth);
   const elapsed = Math.min(days, Math.max(1, input.dayOfMonth));
   const expected = closed || metric === 'ENGAGEMENT_RATE' ? target : round4((target * elapsed) / days);
-  if (current === null) return { expected, status: 'NO_DATA', ratio: null };
+  if (input.current === null) return { expected, status: 'NO_DATA', ratio: null };
+  // O atual nas casas da meta, como a tela e o PDF mostram (`goalValueLabel`): 2,9996% é "3%" e
+  // atinge a meta de 3%, em vez de aparecer "3% de 3%" abaixo do ritmo.
+  const scale = 10 ** GOAL_LIMITS[metric].decimals;
+  const current = Math.round(input.current * scale) / scale;
   const status: GoalStatus = current >= target ? 'ACHIEVED' : current >= expected ? 'ON_TRACK' : 'BEHIND';
   return { expected, status, ratio: target > 0 ? current / target : null };
 }
@@ -143,7 +147,7 @@ export const ALERT_LIMITS = Object.freeze({
   engagementDropPct: { min: 10, max: 90 },
 });
 
-/** Hora local da varredura dos alertas (MTA-03.1 a 03.3). */
+/** Hora local a partir da qual a varredura confere os alertas do dia (MTA-03.1 a 03.3). */
 export const ALERTS_LOCAL_HOUR = 9;
 /** Dia local do alerta de queda de engajamento (MTA-03.2) e do de metas abaixo do ritmo (MTA-03.3). */
 export const ENGAGEMENT_DROP_DAY = 1;
