@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { connectionsApi, connectionsKeys } from '@/features/connections/connections-api';
+import { GoalsCard } from '@/features/goals/goals-card';
 import { useKnownLabelIds } from '@/features/labels/labels-ui';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { ReportSection } from '@/features/reports/report-section';
@@ -204,6 +205,8 @@ export function StatisticsPage() {
         ) : (
           <KpiSkeleton />
         )}
+
+        <GoalsCard locationId={locationId} today={today} />
 
         {daily.isError ? (
           <section className="rounded-lg border bg-card">
