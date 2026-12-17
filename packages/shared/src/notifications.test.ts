@@ -33,11 +33,20 @@ const SAMPLES: { [K in NotificationKind]: NotificationData<K> } = {
   ACCOUNT_EXPIRING: { accountId: ID, accountName: 'Clínica Sol', days: 7 },
   INVITE_ACCOUNTS_CONNECTED: { inviteId: ID, count: 2 },
   REPORT_FAILED: { deliveryId: ID, month: '2026-11' },
+  NO_POSTS_SCHEDULED: { days: 5 },
+  ENGAGEMENT_DROP: { month: '2026-11', previousRate: 4.2, rate: 2.1, dropPct: 50 },
+  GOALS_BEHIND: {
+    month: '2026-12',
+    goals: [
+      { metric: 'POSTS', current: 3, target: 8 },
+      { metric: 'ENGAGEMENT_RATE', current: 2.5, target: 3 },
+    ],
+  },
 };
 
 describe('[NOT-01.2] catálogo das notificações', () => {
-  it('[NOT-01.2] os 11 tipos da seção 3.2', () => {
-    expect(NOTIFICATION_KINDS).toHaveLength(11);
+  it('[NOT-01.2] os 11 tipos da seção 3.2 e os 3 alertas da spec 13', () => {
+    expect(NOTIFICATION_KINDS).toHaveLength(14);
     expect(Object.keys(SAMPLES).sort()).toEqual([...NOTIFICATION_KINDS].sort());
   });
 
@@ -50,7 +59,7 @@ describe('[NOT-01.2] catálogo das notificações', () => {
   });
 
   it('[NOT-04.1] grupos de cada tipo, com rótulo e descrição', () => {
-    expect(NOTIFICATION_GROUPS).toEqual(['APPROVAL', 'PUBLISHING', 'CONNECTIONS', 'REPORTS']);
+    expect(NOTIFICATION_GROUPS).toEqual(['APPROVAL', 'PUBLISHING', 'CONNECTIONS', 'REPORTS', 'ALERTS']);
     for (const group of NOTIFICATION_GROUPS) {
       expect(NOTIFICATION_GROUP_LABELS[group]).toBeTruthy();
       expect(NOTIFICATION_GROUP_DESCRIPTIONS[group]).toBeTruthy();
@@ -128,5 +137,68 @@ describe('[NOT-01.2] catálogo das notificações', () => {
         excerpt: notificationExcerpt('ligue para dr@clinica.example'),
       }),
     ).toMatchObject({ clientName: '[e-mail]', excerpt: 'ligue para [e-mail]' });
+  });
+});
+
+describe('[MTA-03.4] notificações de alerta', () => {
+  it('[MTA-03.4] os três alertas vão para o grupo ALERTS, com rótulo e descrição', () => {
+    for (const kind of ['NO_POSTS_SCHEDULED', 'ENGAGEMENT_DROP', 'GOALS_BEHIND'] as const) {
+      expect(notificationGroupOf(kind)).toBe('ALERTS');
+    }
+    expect(NOTIFICATION_GROUP_LABELS.ALERTS).toBe('Alertas');
+    expect(NOTIFICATION_GROUP_DESCRIPTIONS.ALERTS).toBeTruthy();
+  });
+
+  it('[MTA-03.1] "Sem posts agendados" leva ao calendário', () => {
+    expect(notificationHref('NO_POSTS_SCHEDULED', LOC, SAMPLES.NO_POSTS_SCHEDULED)).toBe(
+      `/l/${LOC}/calendario`,
+    );
+    expect(notificationTitle('NO_POSTS_SCHEDULED', SAMPLES.NO_POSTS_SCHEDULED)).toBe(
+      'Sem posts agendados para os próximos 5 dias',
+    );
+    expect(notificationTitle('NO_POSTS_SCHEDULED', { days: 1 })).toBe(
+      'Sem posts agendados para as próximas 24 horas',
+    );
+    expect(notificationDetail('NO_POSTS_SCHEDULED', SAMPLES.NO_POSTS_SCHEDULED)).toBeNull();
+    expect(NotificationDataSchemas.NO_POSTS_SCHEDULED.safeParse({ days: 0 }).success).toBe(false);
+    expect(NotificationDataSchemas.NO_POSTS_SCHEDULED.safeParse({ days: 15 }).success).toBe(false);
+  });
+
+  it('[MTA-03.2] "Queda de engajamento" com as duas taxas, leva às Estatísticas', () => {
+    expect(notificationHref('ENGAGEMENT_DROP', LOC, SAMPLES.ENGAGEMENT_DROP)).toBe(`/l/${LOC}/estatisticas`);
+    expect(notificationTitle('ENGAGEMENT_DROP', SAMPLES.ENGAGEMENT_DROP)).toBe(
+      'A taxa de engajamento caiu 50% em novembro de 2026',
+    );
+    expect(notificationDetail('ENGAGEMENT_DROP', SAMPLES.ENGAGEMENT_DROP)).toBe(
+      'De 4,2% no mês anterior para 2,1%',
+    );
+    expect(
+      NotificationDataSchemas.ENGAGEMENT_DROP.safeParse({ ...SAMPLES.ENGAGEMENT_DROP, dropPct: 120 }).success,
+    ).toBe(false);
+  });
+
+  it('[MTA-03.3] "Metas abaixo do ritmo" lista atual e meta, leva às Estatísticas', () => {
+    expect(notificationHref('GOALS_BEHIND', LOC, SAMPLES.GOALS_BEHIND)).toBe(`/l/${LOC}/estatisticas`);
+    expect(notificationTitle('GOALS_BEHIND', SAMPLES.GOALS_BEHIND)).toBe(
+      '2 metas abaixo do ritmo em dezembro de 2026',
+    );
+    expect(notificationDetail('GOALS_BEHIND', SAMPLES.GOALS_BEHIND)).toBe(
+      'Posts publicados: 3 de 8 · Taxa de engajamento: 2,5% de 3%',
+    );
+    expect(
+      notificationTitle('GOALS_BEHIND', {
+        month: '2026-12',
+        goals: [{ metric: 'REACH', current: 1200, target: 5000 }],
+      }),
+    ).toBe('1 meta abaixo do ritmo em dezembro de 2026');
+    expect(NotificationDataSchemas.GOALS_BEHIND.safeParse({ month: '2026-12', goals: [] }).success).toBe(
+      false,
+    );
+    expect(
+      NotificationDataSchemas.GOALS_BEHIND.safeParse({
+        month: '2026-12',
+        goals: [{ metric: 'FOLLOWER_GROWTH', current: -4, target: 100 }],
+      }).success,
+    ).toBe(true);
   });
 });

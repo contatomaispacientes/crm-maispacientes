@@ -18,6 +18,7 @@ export * from './recurrence.js';
 export * from './csv.js';
 export * from './csv-export.js';
 export * from './approval.js';
+export * from './goals.js';
 export * from './notifications.js';
 export * from './queues.js';
 export * from './labels.js';
