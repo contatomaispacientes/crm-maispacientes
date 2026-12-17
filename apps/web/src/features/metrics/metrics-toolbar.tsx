@@ -5,7 +5,9 @@ import {
   METRICS_MAX_RANGE_DAYS,
   METRICS_PRESET_DAYS,
   PLATFORM_LABELS,
+  type CategoryItem,
   type SocialAccountDto,
+  type TagItem,
 } from '@crmsociais/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +16,7 @@ import { PlatformIcon } from '@/features/connections/platform-icon';
 import { AccountAvatar, CheckRow, FilterButton, toggle } from '@/features/posts/calendar/calendar-toolbar';
 import { formatCalendarDate } from '@/features/posts/calendar/calendar-format';
 import { cn } from '@/lib/utils';
+import { LabelFilters } from './label-filters';
 import {
   activePreset,
   isValidRange,
@@ -24,18 +27,22 @@ import {
 
 /**
  * Cabeçalho das estatísticas (MET-04.1, MET-03.1): presets de período e personalizado, contas,
- * redes e o "Atualizado há X min".
+ * redes, categoria, tags e origem (CAT-05.1) e o "Atualizado há X min".
  */
 export function MetricsToolbar({
   state,
   today,
   accounts,
+  categories,
+  tags,
   updatedText,
   onChange,
 }: {
   state: MetricsState;
   today: string;
   accounts: SocialAccountDto[];
+  categories: CategoryItem[];
+  tags: TagItem[];
   updatedText: string | null;
   onChange: (patch: Partial<MetricsState>) => void;
 }) {
@@ -102,6 +109,8 @@ export function MetricsToolbar({
           );
         })}
       </div>
+
+      <LabelFilters state={state} categories={categories} tags={tags} onChange={onChange} />
 
       {updatedText && (
         <p className="flex w-full items-center gap-1.5 text-xs text-muted-foreground sm:ml-auto sm:w-auto">

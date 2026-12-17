@@ -26,6 +26,7 @@ import { metricsApi, metricsKeys, type MetricsFilters, type MetricsPostsFilters 
 import { updatedAgo } from './metrics-format';
 import { MetricsToolbar } from './metrics-toolbar';
 import { metricsSearch, readMetricsUrl, type MetricsState } from './metrics-url';
+import { PerformanceBreakdown } from './performance-breakdown';
 import { PostsTable } from './posts-table';
 import { TopPosts } from './top-posts';
 
@@ -77,11 +78,26 @@ export function StatisticsPage() {
   const accountsById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
   const noAccounts = accountsQuery.isSuccess && accounts.length === 0;
 
+  // Listas dos filtros de categoria e tag (CAT-05.1); sem elas, o filtro só mostra "Sem categoria".
+  const categoriesQuery = useQuery({
+    queryKey: metricsKeys.categories(locationId),
+    queryFn: ({ signal }) => metricsApi.categories(locationId, signal),
+    enabled: Boolean(locationId),
+  });
+  const tagsQuery = useQuery({
+    queryKey: metricsKeys.tags(locationId),
+    queryFn: ({ signal }) => metricsApi.tags(locationId, signal),
+    enabled: Boolean(locationId),
+  });
+
   const filters: MetricsFilters = {
     from: state.from,
     to: state.to,
     ...(state.accountIds.length > 0 && { accountIds: state.accountIds }),
     ...(state.platforms.length > 0 && { platforms: state.platforms }),
+    ...(state.categoryIds.length > 0 && { categoryIds: state.categoryIds }),
+    ...(state.tagIds.length > 0 && { tagIds: state.tagIds }),
+    ...(state.origins.length > 0 && { origins: state.origins }),
   };
   const postsFilters: MetricsPostsFilters = {
     ...filters,
@@ -170,6 +186,8 @@ export function StatisticsPage() {
             state={state}
             today={today}
             accounts={accounts}
+            categories={categoriesQuery.data?.items ?? []}
+            tags={tagsQuery.data?.items ?? []}
             updatedText={updatedText}
             onChange={update}
           />
@@ -201,6 +219,8 @@ export function StatisticsPage() {
             <span className="sr-only">Carregando série diária…</span>
           </div>
         )}
+
+        <PerformanceBreakdown locationId={locationId} filters={filters} enabled={enabled} />
 
         {top.data && <TopPosts items={top.data.items} locationId={locationId} />}
 

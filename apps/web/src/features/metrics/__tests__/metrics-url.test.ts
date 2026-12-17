@@ -28,6 +28,9 @@ describe('estatísticas: URL ⇄ estado', () => {
       to: '2026-10-31',
       accountIds: [ACCOUNT],
       platforms: ['INSTAGRAM'],
+      categoryIds: [],
+      tagIds: [],
+      origins: [],
       sort: 'engagement',
       order: 'asc',
       page: 2,
@@ -50,6 +53,24 @@ describe('estatísticas: URL ⇄ estado', () => {
     );
     const state = readMetricsUrl(new URLSearchParams('contas=x&redes=LINKEDIN&ordem=hack&pagina=-1'), TODAY);
     expect(state).toMatchObject({ accountIds: [], platforms: [], sort: 'publishedAt', page: 1 });
+  });
+
+  it('[CAT-05.1] lê e escreve categorias (com "Sem categoria"), tags e origens; ignora inválidos', () => {
+    const CATEGORY = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const TAG = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const params = new URLSearchParams(
+      `de=2026-10-01&ate=2026-10-31&categorias=${CATEGORY},NONE&tags=${TAG}&origens=QUEUE,CSV`,
+    );
+    const state = readMetricsUrl(params, TODAY);
+    expect(state).toMatchObject({
+      categoryIds: [CATEGORY, 'NONE'],
+      tagIds: [TAG],
+      origins: ['QUEUE', 'CSV'],
+    });
+    expect(metricsSearch(state).toString()).toBe(params.toString());
+    expect(readMetricsUrl(new URLSearchParams('categorias=x&tags=NONE&origens=NATIVE'), TODAY)).toMatchObject(
+      { categoryIds: [], tagIds: [], origins: [] },
+    );
   });
 });
 
