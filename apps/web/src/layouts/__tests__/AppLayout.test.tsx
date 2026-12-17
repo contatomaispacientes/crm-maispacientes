@@ -45,7 +45,7 @@ const linkNames = (scope: Awaited<ReturnType<typeof menu>>) =>
   scope.queryAllByRole('link').map((link) => link.textContent);
 
 describe('AppLayout: menu por papel', () => {
-  it('[FND-11.5][REL-01.1] OWNER vê as seções da sub-conta e da agência, com Visão geral primeiro', async () => {
+  it('[FND-11.5][REL-01.1][CAT-01.1] OWNER vê as seções da sub-conta e da agência, com Visão geral primeiro', async () => {
     signIn('OWNER');
     twoLocations();
     renderApp(`/l/${LOCATION_A}/midia`);
@@ -56,6 +56,7 @@ describe('AppLayout: menu por papel', () => {
         'Calendário',
         'Aprovações',
         'Filas',
+        'Categorias e tags',
         'Estatísticas',
         'Mídia',
         'Contas',
@@ -81,6 +82,7 @@ describe('AppLayout: menu por papel', () => {
           'Calendário',
           'Aprovações',
           'Filas',
+          'Categorias e tags',
           'Estatísticas',
           'Mídia',
           'Contas',

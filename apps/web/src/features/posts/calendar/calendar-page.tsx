@@ -82,6 +82,9 @@ export function CalendarPage() {
     ...(state.platform && { platform: state.platform }),
     ...(state.approval && { approval: state.approval }),
     ...(state.q && { q: state.q }),
+    ...(state.categoryIds.length > 0 && { categoryIds: state.categoryIds }),
+    ...(state.tagIds.length > 0 && { tagIds: state.tagIds }),
+    ...(state.origins.length > 0 && { origins: state.origins }),
   };
   const filters: PostsFilters = {
     from: period.from,

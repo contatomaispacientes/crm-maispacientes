@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { BULK_MAX_POSTS, type BulkBodyInput, type BulkResult, type PostSummary } from '@crmsociais/shared';
+import { AddTagsDialog, SetCategoryDialog } from '@/features/labels/bulk-labels-dialogs';
+import { labelsKeys } from '@/features/labels/labels-api';
 import { postsApi, postsKeys, type PostsFilters } from '../posts-api';
 import { BulkBar } from './bulk-bar';
 import {
@@ -15,7 +17,12 @@ import {
 import { ListView } from './list-view';
 import { useSelection } from './use-selection';
 
-type Dialog = { kind: 'SHIFT' } | { kind: BulkConfirmAction } | { kind: 'RESULT'; result: BulkResult };
+type Dialog =
+  | { kind: 'SHIFT' }
+  | { kind: BulkConfirmAction }
+  | { kind: 'SET_CATEGORY' }
+  | { kind: 'ADD_TAGS' }
+  | { kind: 'RESULT'; result: BulkResult };
 
 /**
  * Lista com seleção e ações em massa (CMP-10), para quem tem `POSTS_PUBLISH` (MANAGER). A seleção
@@ -69,6 +76,8 @@ export function BulkListView({
       await Promise.all([
         client.invalidateQueries({ queryKey: postsKeys.all(locationId) }),
         client.invalidateQueries({ queryKey: ['post', locationId] }),
+        // As contagens de posts por categoria e por tag mudam (CAT-03.5).
+        client.invalidateQueries({ queryKey: labelsKeys.all(locationId) }),
       ]);
     },
   });
@@ -93,6 +102,8 @@ export function BulkListView({
         onShift={() => setDialog({ kind: 'SHIFT' })}
         onCancel={() => setDialog({ kind: 'CANCEL' })}
         onDelete={() => setDialog({ kind: 'DELETE' })}
+        onSetCategory={() => setDialog({ kind: 'SET_CATEGORY' })}
+        onAddTags={() => setDialog({ kind: 'ADD_TAGS' })}
       />
       <ListView
         posts={posts}
@@ -113,6 +124,22 @@ export function BulkListView({
           count={selection.count}
           onClose={() => setDialog(null)}
           onConfirm={() => run({ action: dialog.kind, postIds: selection.ids })}
+        />
+      )}
+      {dialog?.kind === 'SET_CATEGORY' && (
+        <SetCategoryDialog
+          locationId={locationId}
+          count={selection.count}
+          onClose={() => setDialog(null)}
+          onConfirm={(categoryId) => run({ action: 'SET_CATEGORY', postIds: selection.ids, categoryId })}
+        />
+      )}
+      {dialog?.kind === 'ADD_TAGS' && (
+        <AddTagsDialog
+          locationId={locationId}
+          count={selection.count}
+          onClose={() => setDialog(null)}
+          onConfirm={(tagIds) => run({ action: 'ADD_TAGS', postIds: selection.ids, tagIds })}
         />
       )}
       {dialog?.kind === 'RESULT' && (

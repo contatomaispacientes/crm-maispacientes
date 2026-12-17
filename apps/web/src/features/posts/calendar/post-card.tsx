@@ -2,6 +2,7 @@ import type { ComponentProps, CSSProperties } from 'react';
 import { Link } from 'react-router';
 import { AlertTriangle, Clock, FileText, Film } from 'lucide-react';
 import {
+  CATEGORY_COLOR_HEX,
   PLATFORM_LABELS,
   POST_HOLD_MESSAGES,
   type CalendarItem,
@@ -12,6 +13,7 @@ import {
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { PlatformIcon } from '@/features/connections/platform-icon';
 import { ApprovalBadge } from '@/features/approvals/approval-badge';
+import { CategoryName, originLabel, TagChips } from '@/features/labels/labels-ui';
 import { QueuePostIcon } from '@/features/queues/queue-post-icon';
 import { cn } from '@/lib/utils';
 import { POST_STATUS_LABEL, STATUS_TONE_CLASS, TARGET_STATUS_LABEL } from '../post-labels';
@@ -124,6 +126,16 @@ export function PostCard({
           {...linkProps}
         >
           <span className="flex min-w-0 items-center gap-1">
+            {item.labels?.category && (
+              // Cor da categoria (CAT-04.1); o nome vai no rótulo acessível, a cor não é a única pista.
+              <span
+                role="img"
+                aria-label={`Categoria: ${item.labels.category.name}`}
+                title={item.labels.category.name}
+                className="size-2 shrink-0 rounded-full"
+                style={{ backgroundColor: CATEGORY_COLOR_HEX[item.labels.category.color] }}
+              />
+            )}
             <time dateTime={item.at} className="font-semibold tabular">
               {time}
             </time>
@@ -295,6 +307,28 @@ function PostPreview({
         {item.captionPreview || 'Sem legenda'}
       </p>
       {problems.length > 0 && <p className="font-medium text-destructive">{problems.join(' · ')}</p>}
+      {item.labels && (
+        <dl className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1 text-xs">
+          <dt className="text-muted-foreground">Categoria</dt>
+          <dd className="min-w-0">
+            <CategoryName category={item.labels.category} />
+          </dd>
+          {item.labels.tags.length > 0 && (
+            <>
+              <dt className="text-muted-foreground">Tags</dt>
+              <dd className="min-w-0">
+                <TagChips tags={item.labels.tags} max={5} />
+              </dd>
+            </>
+          )}
+          {item.origin && (
+            <>
+              <dt className="text-muted-foreground">Origem</dt>
+              <dd>{originLabel(item)}</dd>
+            </>
+          )}
+        </dl>
+      )}
       <ul aria-label="Status por conta" className="space-y-1.5 border-t pt-2">
         {item.targets.map((target) => {
           const problem = targetProblem(target);

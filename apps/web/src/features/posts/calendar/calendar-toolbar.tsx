@@ -4,13 +4,20 @@ import { ChevronDown, ChevronLeft, ChevronRight, Globe, Search, Upload, X } from
 import {
   APPROVAL_FILTER_LABELS,
   APPROVAL_FILTERS,
+  NO_CATEGORY,
   PLATFORM_LABELS,
+  POST_ORIGIN_LABELS,
+  POST_ORIGINS,
   POST_STATUSES,
+  TAG_FILTER_MAX,
   SOCIAL_PLATFORMS,
   type ApprovalFilter,
+  type CategoryItem,
+  type PostOrigin,
   type PostStatus,
   type SocialAccountDto,
   type SocialPlatform,
+  type TagItem,
 } from '@crmsociais/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,6 +26,7 @@ import { Select } from '@/components/ui/select';
 import { PlatformIcon } from '@/features/connections/platform-icon';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { locationApprovalMode } from '@/features/approvals/location-mode';
+import { CategoryDot, useCategories, useTags } from '@/features/labels/labels-ui';
 import { useCan } from '@/lib/permissions';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
@@ -65,6 +73,9 @@ export function CalendarToolbar({
   const location = useCurrentLocation();
   const can = useCan();
   const approvalEnabled = locationApprovalMode(location) !== 'NONE';
+  const locationId = location?.id ?? '';
+  const categories = useCategories(locationId);
+  const tags = useTags(locationId);
   return (
     <div className="space-y-3 border-b p-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -110,6 +121,13 @@ export function CalendarToolbar({
           value={state.accountIds}
           onChange={(accountIds) => onChange({ accountIds })}
         />
+        <CategoryFilter
+          categories={categories.data ?? []}
+          value={state.categoryIds}
+          onChange={(categoryIds) => onChange({ categoryIds })}
+        />
+        <TagFilter tags={tags.data ?? []} value={state.tagIds} onChange={(tagIds) => onChange({ tagIds })} />
+        <OriginFilter value={state.origins} onChange={(origins) => onChange({ origins })} />
         <div className="w-full sm:w-44">
           <Select
             aria-label="Rede"
@@ -341,6 +359,109 @@ function AccountsFilter({
             Dá para filtrar até {MAX_ACCOUNT_FILTER} contas de uma vez.
           </p>
         )}
+      </fieldset>
+    </FilterButton>
+  );
+}
+
+/**
+ * Filtro de categorias (CAT-04.2): "Sem categoria" e todas as categorias, arquivadas incluídas
+ * (CAT-01.2: a arquivada continua nos filtros).
+ */
+function CategoryFilter({
+  categories,
+  value,
+  onChange,
+}: {
+  categories: CategoryItem[];
+  value: string[];
+  onChange: (categoryIds: string[]) => void;
+}) {
+  return (
+    <FilterButton label="Categoria" count={value.length}>
+      <fieldset>
+        <legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">Categoria do post</legend>
+        <CheckRow checked={value.includes(NO_CATEGORY)} onChange={() => onChange(toggle(value, NO_CATEGORY))}>
+          <span className="text-muted-foreground">Sem categoria</span>
+        </CheckRow>
+        {categories.map((category) => (
+          <CheckRow
+            key={category.id}
+            checked={value.includes(category.id)}
+            onChange={() => onChange(toggle(value, category.id))}
+          >
+            <CategoryDot color={category.color} />
+            <span className="min-w-0 flex-1 truncate">{category.name}</span>
+            {category.archived && <span className="text-xs text-muted-foreground">Arquivada</span>}
+          </CheckRow>
+        ))}
+      </fieldset>
+    </FilterButton>
+  );
+}
+
+/** Filtro de tags (CAT-04.2): o post entra se tiver qualquer uma das escolhidas. */
+function TagFilter({
+  tags,
+  value,
+  onChange,
+}: {
+  tags: TagItem[];
+  value: string[];
+  onChange: (tagIds: string[]) => void;
+}) {
+  const full = value.length >= TAG_FILTER_MAX;
+  return (
+    <FilterButton label="Tags" count={value.length}>
+      <fieldset>
+        <legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">
+          Posts com qualquer uma das tags
+        </legend>
+        {tags.length === 0 && <p className="px-2 py-1.5 text-muted-foreground">Nenhuma tag criada.</p>}
+        {tags.map((tag) => {
+          const checked = value.includes(tag.id);
+          return (
+            <CheckRow
+              key={tag.id}
+              checked={checked}
+              disabled={!checked && full}
+              onChange={() => onChange(toggle(value, tag.id))}
+            >
+              <span className="min-w-0 flex-1 truncate">{tag.name}</span>
+            </CheckRow>
+          );
+        })}
+        {full && (
+          <p className="px-2 pt-1 text-xs text-muted-foreground">
+            Dá para filtrar até {TAG_FILTER_MAX} tags de uma vez.
+          </p>
+        )}
+      </fieldset>
+    </FilterButton>
+  );
+}
+
+/** Filtro de origem (CAT-03.6, CAT-04.2). */
+function OriginFilter({
+  value,
+  onChange,
+}: {
+  value: PostOrigin[];
+  onChange: (origins: PostOrigin[]) => void;
+}) {
+  return (
+    <FilterButton label="Origem" count={value.length}>
+      <fieldset>
+        <legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">Origem do post</legend>
+        {POST_ORIGINS.map((origin) => (
+          <CheckRow
+            key={origin}
+            checked={value.includes(origin)}
+            onChange={() => onChange(toggle(value, origin))}
+          >
+            {POST_ORIGIN_LABELS[origin]}
+          </CheckRow>
+        ))}
       </fieldset>
     </FilterButton>
   );

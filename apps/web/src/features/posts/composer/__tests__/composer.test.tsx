@@ -233,7 +233,8 @@ describe('composer: rotas e contas', () => {
     expect(screen.queryByRole('option', { name: /Página antiga/ })).not.toBeInTheDocument();
 
     await user.type(screen.getByPlaceholderText('Buscar conta'), 'canal');
-    expect(screen.getAllByRole('option')).toHaveLength(1);
+    // Só as opções da lista de contas (o campo "Categoria" também tem opções).
+    expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(1);
     expect(screen.getByRole('option', { name: /Canal Alfa/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Selecionar todas' }));
@@ -271,26 +272,31 @@ describe('composer: rotas e contas', () => {
 });
 
 describe('composer: legenda, ajustes por rede e validação', () => {
-  it('[CMP-04.5] o contador usa o menor limite entre as redes e, nas abas, o de cada rede', async () => {
-    const user = userEvent.setup();
-    mockApi(handlers({ detail: post({ targets: [target(ig), target(fb)], caption: 'Olá' }) }));
-    renderApp(URL_POST);
+  // Digita 20 caracteres no composer inteiro: ~4 s sozinho, passa de 5 s com a suíte em paralelo.
+  it(
+    '[CMP-04.5] o contador usa o menor limite entre as redes e, nas abas, o de cada rede',
+    { timeout: 15_000 },
+    async () => {
+      const user = userEvent.setup();
+      mockApi(handlers({ detail: post({ targets: [target(ig), target(fb)], caption: 'Olá' }) }));
+      renderApp(URL_POST);
 
-    expect(await screen.findByText('3 / 2.200 caracteres · limite do Instagram')).toBeInTheDocument();
-    expect(await legenda()).toHaveAccessibleDescription(/2\.200/);
+      expect(await screen.findByText('3 / 2.200 caracteres · limite do Instagram')).toBeInTheDocument();
+      expect(await legenda()).toHaveAccessibleDescription(/2\.200/);
 
-    await user.click(screen.getByRole('switch', { name: 'Personalizar por rede' }));
-    await user.click(redeTab(/Facebook/));
-    const fbCaption = screen.getByRole('textbox', { name: 'Legenda no Facebook' });
-    await user.type(fbCaption, 'Texto só do Facebook');
-    expect(screen.getByText('20 / 63.206 caracteres · limite do Facebook')).toBeInTheDocument();
+      await user.click(screen.getByRole('switch', { name: 'Personalizar por rede' }));
+      await user.click(redeTab(/Facebook/));
+      const fbCaption = screen.getByRole('textbox', { name: 'Legenda no Facebook' });
+      await user.type(fbCaption, 'Texto só do Facebook');
+      expect(screen.getByText('20 / 63.206 caracteres · limite do Facebook')).toBeInTheDocument();
 
-    await user.click(redeTab(/Instagram/));
-    // Sem ajuste próprio, a aba conta a legenda-base contra o limite da rede.
-    expect(screen.getByRole('textbox', { name: 'Legenda no Instagram' })).toHaveAccessibleDescription(
-      /3 \/ 2\.200/,
-    );
-  });
+      await user.click(redeTab(/Instagram/));
+      // Sem ajuste próprio, a aba conta a legenda-base contra o limite da rede.
+      expect(screen.getByRole('textbox', { name: 'Legenda no Instagram' })).toHaveAccessibleDescription(
+        /3 \/ 2\.200/,
+      );
+    },
+  );
 
   it('[CMP-04.3] "Personalizar por rede" abre legenda e opções por rede e pede confirmação ao desligar', async () => {
     const user = userEvent.setup();

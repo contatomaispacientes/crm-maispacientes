@@ -8,6 +8,7 @@ import {
 import { Table, TBody, Td, Th, THead } from '@/components/ui/table';
 import { PlatformIcon } from '@/features/connections/platform-icon';
 import { ApprovalBadge } from '@/features/approvals/approval-badge';
+import { CategoryName, EMPTY_LABELS, originLabel, TagChips } from '@/features/labels/labels-ui';
 import { QueuePostIcon } from '@/features/queues/queue-post-icon';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
@@ -29,7 +30,7 @@ export interface ListSelection {
 
 /**
  * Visão Lista (CMP-01.5): trecho da legenda, miniatura com "+N", status, horário no fuso da
- * sub-conta e contas de destino, na ordem que a API devolve (por horário). Tabela no desktop e
+ * sub-conta, contas de destino, categoria, tags (até 2 e "+N") e origem (CAT-04.1), na ordem que a API devolve (por horário). Tabela no desktop e
  * cartões em telas pequenas, com o mesmo conteúdo.
  */
 export function ListView({
@@ -59,6 +60,11 @@ export function ListView({
               </div>
               <Caption post={post} className="line-clamp-2" />
               <Targets post={post} accounts={accounts} />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <CategoryName category={(post.labels ?? EMPTY_LABELS).category} />
+                <TagChips tags={(post.labels ?? EMPTY_LABELS).tags} />
+                <span className="text-muted-foreground">Origem: {originLabel(post)}</span>
+              </div>
             </div>
           </li>
         ))}
@@ -79,6 +85,9 @@ export function ListView({
           <Th>Post</Th>
           <Th>Status</Th>
           <Th>Contas</Th>
+          <Th>Categoria</Th>
+          <Th>Tags</Th>
+          <Th>Origem</Th>
         </tr>
       </THead>
       <TBody>
@@ -104,6 +113,13 @@ export function ListView({
             <Td>
               <Targets post={post} accounts={accounts} />
             </Td>
+            <Td className="max-w-40">
+              <CategoryName category={(post.labels ?? EMPTY_LABELS).category} />
+            </Td>
+            <Td>
+              <TagChips tags={(post.labels ?? EMPTY_LABELS).tags} />
+            </Td>
+            <Td className="whitespace-nowrap">{originLabel(post)}</Td>
           </tr>
         ))}
       </TBody>
