@@ -1,0 +1,221 @@
+# 13 — Metas e alertas (modo entrega) · Spec
+
+> Status: **Aprovado** (17/12/2026, modo entrega) · Prefixo: `MTA` · Depende de: 04 (Métricas), 07 (Relatórios e visão da agência), 09 (Notificações), 10 (Métricas de TikTok e YouTube) · Marco: M8 (relatórios e agência)
+> Modo entrega: um documento só (requisitos + design + tarefas), aprovado uma vez.
+
+## 1. Contexto e escopo
+
+A agência combina com cada cliente o que espera do mês ("8 posts", "engajamento de 3%") e hoje acompanha isso de cabeça. Esta entrega grava as **metas do mês** da sub-conta, mostra o **progresso** nas Estatísticas e no PDF mensal, e avisa a equipe no sino e por e-mail quando algo pede ação: **sub-conta sem posts agendados**, **queda de engajamento** e **metas abaixo do ritmo**. Fecha a lacuna S9 (metas) e os alertas da seção 10.3 de `docs/reference/spec-gestao-marketing-crm.md`, que a spec 07 deixou para depois.
+
+**Entra:**
+- **Metas mensais por sub-conta** (todas as redes juntas), até uma por indicador: Posts publicados, Alcance, Taxa de engajamento e Novos seguidores.
+- **Progresso** do mês: valor atual, valor esperado para o dia (ritmo) e situação ("Atingida", "No ritmo", "Abaixo do ritmo", "Sem dados").
+- Cartão **"Metas do mês"** nas Estatísticas (mês atual ou um mês passado) e seção **"Metas do mês"** no PDF mensal.
+- **Alertas** novos no sino e por e-mail, num grupo novo "Alertas" das preferências:
+  - **Sem posts agendados** nos próximos N dias (padrão 5);
+  - **Queda de engajamento** do mês fechado contra o anterior (padrão 30%);
+  - **Metas abaixo do ritmo** no dia 20.
+- Configuração das metas e dos alertas na página **Configurações** da sub-conta.
+
+**Fora desta entrega:**
+- Metas por rede ou por conta conectada, metas por categoria, metas semanais ou trimestrais.
+- Histórico das metas (o mês passado usa as metas atuais).
+- Metas e alertas na visão da agência (ela continua com o selo "Sem posts agendados nos próximos 7 dias" da spec 07).
+- Alerta para o cliente (médico): os alertas vão só para a equipe.
+- Relatório semanal e alertas por WhatsApp ou Slack.
+
+## 2. Requisitos (EARS)
+
+### MTA-01 — Metas
+- MTA-01.1 — O sistema DEVE permitir definir, por sub-conta, até uma meta mensal para cada indicador: Posts publicados (inteiro, 1 a 1.000), Alcance (inteiro, 1 a 100.000.000), Taxa de engajamento (percentual, 0,1 a 100, até 2 casas) e Novos seguidores (inteiro, 1 a 1.000.000), e remover qualquer uma.
+- MTA-01.2 — Os indicadores DEVEM usar exatamente a mesma conta dos KPIs das Estatísticas para o mês no fuso da sub-conta, todas as contas e redes, sem filtros (MET e MTY-03.2): Posts publicados = KPI "Posts", Alcance = KPI "Alcance", Taxa de engajamento = KPI "Taxa de engajamento", Novos seguidores = KPI "Novos seguidores".
+- MTA-01.3 — Toda mudança de metas DEVE gravar auditoria `goals.updated` com antes e depois.
+
+### MTA-02 — Progresso
+- MTA-02.1 — Para cada meta, o sistema DEVE informar o valor atual do mês, o valor esperado para hoje (meta × dias decorridos ÷ dias do mês, contando hoje; no mês fechado, a meta inteira) e a situação:
+  - **Atingida:** atual ≥ meta;
+  - **No ritmo:** atual ≥ esperado;
+  - **Abaixo do ritmo:** nos demais casos;
+  - **Sem dados:** o indicador é nulo (ex.: nenhuma conta com alcance).
+  Na Taxa de engajamento, que não acumula, o esperado é a própria meta.
+- MTA-02.2 — As Estatísticas DEVEM mostrar o cartão "Metas do mês" logo depois dos KPIs, com uma barra de progresso, o atual, a meta e a situação de cada meta, para o mês atual ou um dos 12 meses anteriores (escolha no cartão, independente do período da barra). Sem metas, o cartão convida a definir (para quem pode) ou some (para quem não pode).
+- MTA-02.3 — O PDF mensal DEVE ter a seção "Metas do mês" com cada meta, o resultado do mês e "Atingida" ou "Não atingida", quando a sub-conta tiver metas.
+
+### MTA-03 — Alertas
+- MTA-03.1 — Todo dia às 09:00 no fuso da sub-conta, SE o alerta estiver ligado e a sub-conta ativa não tiver nenhum destino `SCHEDULED` (ou `QUEUED`/`PUBLISHING`/`RETRYING`) com horário nas próximas N × 24 h (N de 1 a 14, padrão 5; sem posts apagados nem modelos ocultos), ENTÃO o sistema DEVE notificar "Sem posts agendados", no máximo uma vez por semana local (segunda a domingo) por sub-conta. A notificação leva ao calendário.
+- MTA-03.2 — No dia 1 às 09:00 local, SE o alerta estiver ligado e a taxa de engajamento do mês que fechou tiver caído X% ou mais em relação ao mês anterior a ele (X de 10 a 90, padrão 30; queda relativa), com ao menos 5 posts publicados em cada um dos dois meses, ENTÃO o sistema DEVE notificar "Queda de engajamento" com as duas taxas, uma vez por mês. A notificação leva às Estatísticas.
+- MTA-03.3 — No dia 20 às 09:00 local, SE o alerta estiver ligado e houver metas "Abaixo do ritmo", ENTÃO o sistema DEVE notificar "Metas abaixo do ritmo" com essas metas (atual e meta), uma vez por mês. A notificação leva às Estatísticas.
+- MTA-03.4 — As notificações de alerta DEVEM ir para os destinatários das aprovações da sub-conta (MANAGERs dela, mais OWNER e ADMIN, como na spec 09), no sino e por e-mail, e o e-mail DEVE respeitar o grupo novo "Alertas" das preferências (NOT-04).
+- MTA-03.5 — O sistema DEVE permitir ligar e desligar cada alerta e ajustar N e X por sub-conta; sem ajuste, os três ficam ligados com os padrões.
+
+### MTA-04 — Acesso, isolamento e limites
+- MTA-04.1 — Ver metas, progresso e alertas exige `METRICS_VIEW`; mudar metas e alertas exige `REPORTS_MANAGE`; falta de permissão responde 403 `FORBIDDEN`.
+- MTA-04.2 — Metas e alertas de outra sub-conta DEVEM responder 404, e as rotas novas entram na suíte de isolamento.
+- MTA-04.3 — Toda rota nova DEVE ter limite nomeado, com 429 `RATE_LIMITED` e `Retry-After`.
+
+### Não funcionais
+- MTA-NF1 — O progresso do mês DEVE responder em p95 ≤ 500 ms com 5.000 destinos publicados no mês.
+- MTA-NF2 — A varredura dos alertas DEVE enfileirar 1.000 sub-contas em até 5 s, e duas varreduras na mesma hora NÃO DEVEM gerar notificação repetida.
+
+## 3. Design
+
+### 3.1 Visão geral
+- **Metas:** tabela `location_goals` (uma linha por sub-conta e indicador). O progresso é calculado na leitura pelo `MetricsService.overview` do mês, sem gravar números (a fonte é a mesma dos KPIs; MTA-01.2).
+- **Alertas:** tabela `location_alert_settings` (uma linha por sub-conta; sem linha = padrões). Uma varredura nova do scheduler, de hora em hora, enfileira um job por sub-conta ativa cuja hora local é 09:00. O worker, no contexto do tenant e com RLS, confere os três alertas e chama o `NotificationsService.notify`.
+- **Sem estado de alerta gravado:** a repetição é contida pela `dedupe_key` da notificação, montada com o período (semana ISO local, mês). Isso vira o ADR-029.
+
+### 3.2 Dados (migration `20261223000000_metas`)
+- Enum `goal_metric` (`POSTS`, `REACH`, `ENGAGEMENT_RATE`, `FOLLOWER_GROWTH`).
+- **`location_goals`** — classe Tenant:
+  - `location_id` uuid FK → locations;
+  - `metric` `goal_metric`;
+  - `target` numeric(14,4), CHECK `> 0`;
+  - `updated_by` uuid FK → users;
+  - `updated_at` timestamptz.
+  - PK (`location_id`, `metric`).
+  - Os limites de cada indicador ficam no zod.
+- **`location_alert_settings`** — classe Tenant, PK `location_id`:
+  - `no_posts_enabled` boolean, padrão `true`;
+  - `no_posts_days` smallint, padrão 5, CHECK 1 a 14;
+  - `engagement_drop_enabled` boolean, padrão `true`;
+  - `engagement_drop_pct` smallint, padrão 30, CHECK 10 a 90;
+  - `goals_behind_enabled` boolean, padrão `true`;
+  - `updated_by` uuid FK → users;
+  - `updated_at` timestamptz.
+- **RLS:** `ENABLE` + `FORCE` nas duas, com política por `app.location_id`. `crm_app` tem DML; `crm_system` fica sem acesso (`REVOKE`). A varredura só lê `locations`, que o `crm_system` já lê.
+- **Notificações:**
+  - `notification_kind` + `NO_POSTS_SCHEDULED`, `ENGAGEMENT_DROP`, `GOALS_BEHIND`;
+  - `notification_group` + `ALERTS` (`ALTER TYPE … ADD VALUE`).
+
+### 3.3 Contratos no shared
+- `goals.ts`:
+  - `GOAL_METRICS`, `GOAL_METRIC_LABELS` ("Posts publicados", "Alcance", "Taxa de engajamento", "Novos seguidores"), `GOAL_LIMITS` (mínimo, máximo e casas por indicador);
+  - `GOAL_STATUSES` (`ACHIEVED`, `ON_TRACK`, `BEHIND`, `NO_DATA`) e `GOAL_STATUS_LABELS`;
+  - `goalProgress({ metric, target, current, dayOfMonth, daysInMonth, closed })` → `{ expected, status, ratio }`, função pura usada pelo servidor (progresso, PDF, alerta) e pelos testes;
+  - `ALERT_DEFAULTS` e `ALERT_LIMITS`;
+  - `engagementDropOf(prevRate, rate)` → queda relativa ou `null`;
+  - `ENGAGEMENT_DROP_MIN_POSTS = 5`.
+- A Taxa de engajamento vai como percentual na interface e na meta (`3` = 3%). O shared converte a fração dos KPIs (`engagementRateOf`).
+- `schemas/goals.ts`:
+  - `GoalsBody` (strict): `{ goals: { metric, target }[] (0 a 4, sem repetir indicador, alvo dentro do limite), alerts: { noPostsEnabled, noPostsDays, engagementDropEnabled, engagementDropPct, goalsBehindEnabled } }`;
+  - `GoalsResponse` = o mesmo, com `updatedAt` e `updatedBy` (nome) ou nulos;
+  - `GoalsProgressQuery` (strict): `{ month?: 'YYYY-MM' }`, do mês atual até 12 meses antes;
+  - `GoalsProgressResponse`: `{ month, closed, dayOfMonth, daysInMonth, goals: { metric, target, current: number | null, expected, status }[], freshness }`.
+- **Notificações:**
+  - `NOTIFICATION_KINDS`, `KIND_GROUP` (os três vão para `ALERTS`), `NOTIFICATION_GROUP_LABELS.ALERTS` = "Alertas", com descrição;
+  - `NotificationDataSchemas`:
+    - `NO_POSTS_SCHEDULED { days }`;
+    - `ENGAGEMENT_DROP { month, previousRate, rate, dropPct }`;
+    - `GOALS_BEHIND { month, goals: { metric, current, target }[] (1 a 4) }`;
+  - `TITLES` e o detalhe em pt-BR;
+  - `KIND_TARGET` ganha `'calendar'` (`/l/:id/calendario`), usado em `NO_POSTS_SCHEDULED`;
+  - os três entram em `NOTIFICATION_EMAIL_KINDS`.
+- **Auditoria:** `goals.updated`.
+
+### 3.4 Rotas (`/api/v1/locations/:locationId`)
+| Rota | Permissão | Limite | Resposta |
+| --- | --- | --- | --- |
+| `GET goals` | `METRICS_VIEW` | `metrics_read` | `GoalsResponse` (padrões quando não há linha) |
+| `PUT goals` | `REPORTS_MANAGE` | `posts_write` | `GoalsResponse`; substitui as metas inteiras e grava os alertas numa transação |
+| `GET goals/progress?month=` | `METRICS_VIEW` | `metrics_read` | `GoalsProgressResponse`; mês fora da janela → 400 `VALIDATION_ERROR` |
+
+### 3.5 Servidor
+- **`modules/goals`:**
+  - `GoalsService` (ler e substituir; auditoria);
+  - `GoalsProgressService`: lê as metas, chama `MetricsService.overview` com o mês local (do dia 1 às 00:00 até o fim do mês, ou até agora no mês atual) e aplica `goalProgress`. É usado pela rota, pelo `ReportsService.monthData` (PDF) e pelo job de alertas.
+- **PDF:** `monthly-report.pdf.ts` ganha a seção "Metas do mês" depois do top 5 e antes de "Desempenho por categoria". Pode quebrar para a página seguinte, como a de categorias.
+- **Varredura `alerts-sweep.ts` (scheduling):**
+  - de hora em hora, com marca `alertsSweepKey(hour)` no Redis por 3 h, no modelo de `reports-sweep.ts`;
+  - lê as sub-contas `ACTIVE` em lotes de 500 com o cliente de sistema;
+  - para cada sub-conta cuja hora local é 9, enfileira `ALERTS_CHECK_JOB` com `{ agencyId, locationId, localDate }` e `jobId` `alerts-<locationId>-<localDate>`.
+- **Job no worker (`modules/alerts`, com o próprio `AuditService` se precisar):**
+  - lê `location_alert_settings` (ou os padrões);
+  - confere MTA-03.1 todo dia, MTA-03.2 no dia 1 e MTA-03.3 no dia 20;
+  - chama `notify` com `recipients.approvers(locationId)`;
+  - `dedupeKey`: `no-posts:<locationId>:<isoWeek>`, `engagement-drop:<locationId>:<month>` e `goals-behind:<locationId>:<month>`;
+  - falha de coleta (métrica nula) não gera alerta.
+- **Destinos que contam como "agendados" (MTA-03.1):** status `SCHEDULED`, `QUEUED`, `PUBLISHING` e `RETRYING`, com `run_at` (ou `next_attempt_at`) dentro da janela, post não apagado e `is_series_template = false`.
+
+### 3.6 Web
+- **Configurações** (`pages/location/settings-page.tsx`): seção "Metas e alertas" depois de "Aprovação".
+  - Uma linha por indicador, com campo e "Remover";
+  - os três alertas com chave liga/desliga e os campos N (dias) e X (%);
+  - "Salvar" só para `REPORTS_MANAGE`; os outros veem só leitura.
+- **Estatísticas:** componente `GoalsCard` depois de `KpiCards`.
+  - Escolha do mês (atual e 12 anteriores);
+  - barra de progresso com a marca do esperado e o rótulo da situação (cor e texto, nunca só cor);
+  - link "Editar metas" para quem pode.
+- **Notificações:** o item é genérico (título, detalhe e link do shared). As preferências já iteram os grupos, então "Alertas" aparece sozinho.
+
+### 3.7 Testes
+- **Shared:**
+  - `goalProgress`: ritmo, mês fechado, taxa sem acumular, `NO_DATA`, último dia do mês, fevereiro;
+  - `engagementDropOf`;
+  - limites dos schemas;
+  - dados das notificações novas.
+- **Server (Testcontainers):**
+  - PUT/GET das metas e dos alertas;
+  - auditoria;
+  - progresso igual aos KPIs do overview do mês (MTA-01.2);
+  - mês passado fechado;
+  - PDF com a seção;
+  - varredura só às 09:00 locais em fusos diferentes, sem repetir na mesma hora (MTA-NF2);
+  - os três alertas com o caso positivo, o negativo, o mínimo de 5 posts, o desligado e o dedupe da semana e do mês;
+  - e-mail respeitando o grupo `ALERTS`;
+  - isolamento A × B, 403 e 429;
+  - MTA-NF1.
+- **Web:** seção de Configurações (edição e só leitura), `GoalsCard` (estados e mês), preferências com "Alertas".
+- **E2E:** definir uma meta em Configurações e ver o cartão nas Estatísticas.
+
+## 4. Tarefas
+
+> Regras do modo entrega: cada tarefa com testes e `graphify update .`, commit `feat(metas): <resumo> [IDs]`. **Onda 1** num agente; **onda 2** com três agentes em paralelo (servidor das metas, servidor dos alertas, web); **onda 3** fecha. Os contratos de 3.3 e 3.4 são o acordo entre as tarefas paralelas.
+
+### Onda 1
+- [ ] 1. **Contratos no shared + ADR-029**
+  - Itens de 3.3 com testes e rótulo de auditoria no web.
+  - ADR-029: alertas por varredura diária no fuso, sem estado gravado, com dedupe por período.
+  - _Requisitos: MTA-01.1, MTA-02.1, MTA-03.4, MTA-03.5_
+- [ ] 2. **Schema com RLS**
+  - Migration `20261223000000_metas`: enum, duas tabelas, CHECKs, `ENABLE`/`FORCE`, políticas, grants, `REVOKE` do `crm_system`, e os valores novos de `notification_kind` e `notification_group`.
+  - `data-model.md` no mesmo commit; ajuste de `rls-coverage`.
+  - _Requisitos: MTA-01.1, MTA-03.5, MTA-04.2_
+
+### Onda 2 (em paralelo)
+- [ ] 3. **Servidor: metas e progresso**
+  - `modules/goals` (rotas, auditoria, progresso) e a seção do PDF.
+  - Isolamento, 403 e 429; MTA-NF1.
+  - _Requisitos: MTA-01.1–01.3, MTA-02.1, MTA-02.3, MTA-04.1–04.3, MTA-NF1_
+- [ ] 4. **Servidor: alertas**
+  - `alerts-sweep.ts`, o job no worker, os três alertas, notificação e e-mail com o grupo `ALERTS`; MTA-NF2.
+  - Lê as metas e o progresso direto do banco e do `MetricsService`, sem depender do código da tarefa 3. Se precisar do cálculo, usa o `goalProgress` do shared.
+  - _Requisitos: MTA-03.1–03.5, MTA-NF2_
+- [ ] 5. **Web: metas, progresso e alertas**
+  - Seção em Configurações, `GoalsCard` nas Estatísticas, grupo "Alertas" nas preferências, testes.
+  - _Requisitos: MTA-01.1, MTA-02.2, MTA-03.4, MTA-03.5, MTA-04.1_
+
+### Onda 3
+- [ ] 6. **Fechamento**
+  - Verificação completa (`verificador`), revisão de código do servidor, E2E de metas, status desta spec e do `README.md`.
+  - _Requisitos: MTA-02.2_
+
+## 5. Decisões aprovadas (17/12/2026)
+
+1. **Escopo:** metas mensais, progresso nas Estatísticas e no PDF, e três alertas (sem posts agendados, queda de engajamento, metas abaixo do ritmo). Ficam para depois: metas por rede ou por categoria, histórico das metas, metas na visão da agência, relatório semanal e alerta ao cliente.
+2. **As metas são da sub-conta inteira** (todas as redes juntas), no mês do calendário, com os mesmos números dos KPIs. Até quatro indicadores: Posts publicados, Alcance, Taxa de engajamento e Novos seguidores.
+3. **Ritmo linear:** a meta dividida pelos dias do mês diz o esperado de hoje. A Taxa de engajamento compara direto com a meta.
+4. **Mês passado usa as metas de hoje** (sem histórico): mudar a meta muda também o "Atingida" dos meses anteriores na tela.
+5. **Alertas e horários:**
+   - "Sem posts agendados" nos próximos 5 dias, checado todo dia às 09:00 e avisado no máximo uma vez por semana;
+   - "Queda de engajamento" de 30% ou mais, mês fechado contra o anterior, com ao menos 5 posts em cada mês, no dia 1;
+   - "Metas abaixo do ritmo" no dia 20.
+   Os três vêm ligados e são ajustáveis por sub-conta.
+6. **Quem recebe:** os MANAGERs da sub-conta, mais OWNER e ADMIN, como nas aprovações. O e-mail pode ser desligado pelo grupo "Alertas" nas preferências.
+7. **Quem configura:** quem gerencia relatórios (MANAGER). EDITOR e VIEWER veem o progresso.
+
+## Changelog
+
+| Data | Mudança |
+| --- | --- |
+| 17/12/2026 | Versão inicial em modo entrega. `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
+| 17/12/2026 | Aprovada pelo dono com as sete decisões da seção 5. |

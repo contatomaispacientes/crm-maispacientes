@@ -40,6 +40,7 @@ Os cenários Gherkin de `docs/reference/spec-gestao-marketing-crm.md` (seções 
 | 10 | [Métricas de TikTok e YouTube](10-metricas-tiktok-youtube/) (spec enxuta, modo entrega: coleta das duas redes, quatro redes nas estatísticas, base do engajamento) | MTY | Aprovado (spec.md única) | Aprovado | Aprovado · 6/7 | MVP (O2) |
 | 11 | [Filas evergreen](11-filas-evergreen/) (spec enxuta, modo entrega: filas com horários semanais, reciclagem, visão de 4 semanas, reaproveitar na fila) | FIL | Implementado (spec.md única) | Aprovado | Aprovado · 6/6 | M7 (O5) |
 | 12 | [Categorias, tags e origem](12-categorias-e-tags/) (spec enxuta, modo entrega: categorias com cor, tags, origem deduzida, filtros, "Desempenho por", CSV e PDF) | CAT | Implementado (spec.md única) | Aprovado | Aprovado · 7/7 | M7 (O5) |
+| 13 | [Metas e alertas](13-metas-e-alertas/) (spec enxuta, modo entrega: metas mensais, progresso nas Estatísticas e no PDF, alertas de sem posts, queda de engajamento e metas abaixo do ritmo) | MTA | Aprovado (spec.md única) | Aprovado | Aprovado · 0/6 | M8 |
 
 ## Roadmap
 
