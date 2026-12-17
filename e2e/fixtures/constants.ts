@@ -11,11 +11,16 @@ export const E2E = {
   queuesLocationId: 'e2e00000-0000-4000-8000-000000000014',
   /** Sub-conta do E2E de categorias e tags (spec 12): categorias e tags apagadas no db-setup. */
   labelsLocationId: 'e2e00000-0000-4000-8000-000000000015',
+  /** Sub-conta do E2E de metas e alertas (spec 13): metas e ajustes de alerta apagados no db-setup. */
+  goalsLocationId: 'e2e00000-0000-4000-8000-000000000016',
   managerEmail: 'e2e-manager@e2e.local',
   perfEmail: 'e2e-perf@e2e.local',
   loopEmail: 'e2e-loop@e2e.local',
   queuesEmail: 'e2e-filas@e2e.local',
   labelsEmail: 'e2e-categorias@e2e.local',
+  /** MANAGER e VIEWER da sub-conta de metas (spec 13). */
+  goalsEmail: 'e2e-metas@e2e.local',
+  goalsViewerEmail: 'e2e-metas-leitura@e2e.local',
   /** EDITOR e MANAGER da sub-conta da aprovação (spec 08). */
   editorEmail: 'e2e-editor@e2e.local',
   approverEmail: 'e2e-approver@e2e.local',
