@@ -4,13 +4,13 @@
  *   tsx ../../e2e/fixtures/db-setup.ts <arquivo-de-saída.json>
  *   tsx ../../e2e/fixtures/db-setup.ts --clean   (global-teardown: apaga os posts do E2E)
  *
- * Agência própria ("Agência E2E"), isolada da agência do seed: seis sub-contas, seis MANAGER e um
- * EDITOR (um login por arquivo de teste, para não esbarrar no limite de login nem na rotação do
- * refresh), um
+ * Agência própria ("Agência E2E"), isolada da agência do seed: sete sub-contas, sete MANAGER, um
+ * EDITOR e um VIEWER (um login por arquivo de teste, para não esbarrar no limite de login nem na
+ * rotação do refresh), um
  * OWNER com 2 etapas (segredo TOTP fixo do E2E, cifrado com a `TOKEN_ENCRYPTION_KEY` de dev), contas
  * falsas ACTIVE (as quatro redes na principal, só o Facebook nas outras; sem grant nem token: o
  * publisher é o falso, com `NODE_ENV=test`).
- * A cada execução apaga os posts, as filas, as categorias e tags, as importações, os links de aprovação e o envio mensal das
+ * A cada execução apaga os posts, as filas, as categorias e tags, as metas e os ajustes de alerta, as importações, os links de aprovação e o envio mensal das
  * sub-contas E2E, as notificações e as preferências de e-mail da Agência E2E, volta o modo de aprovação a `NONE` (os outros E2E assumem sem aprovação) e recria
  * os posts de base.
  * Nunca escreve senha nem e-mail na saída.
@@ -40,6 +40,7 @@ const LOCATIONS = [
   E2E.approvalLocationId,
   E2E.queuesLocationId,
   E2E.labelsLocationId,
+  E2E.goalsLocationId,
 ] as const;
 
 /**
@@ -48,7 +49,8 @@ const LOCATIONS = [
  * com `ON DELETE RESTRICT`, e o envio mensal do relatório (um scheduler de dev não manda e-mail do
  * E2E; o teste da spec 07 começa do envio desligado). Depois dos posts (os modelos levam os itens
  * em cascata), os itens que sobrarem e as filas (spec 11), sem a cascata da fila sobre os itens, e
- * as categorias e tags (spec 12; os links das tags já foram com os posts). Volta o modo de aprovação a `NONE`.
+ * as categorias e tags (spec 12; os links das tags já foram com os posts), e as metas e os ajustes
+ * de alerta (spec 13). Volta o modo de aprovação a `NONE`.
  */
 async function clearPosts(prisma: AppPrismaService, locationId: string) {
   await prisma.tenantTransaction(async (tx) => {
@@ -60,6 +62,8 @@ async function clearPosts(prisma: AppPrismaService, locationId: string) {
     await tx.postImport.deleteMany({ where: { locationId } });
     await tx.approvalLink.deleteMany({ where: { locationId } });
     await tx.reportSettings.deleteMany({ where: { locationId } });
+    await tx.locationGoal.deleteMany({ where: { locationId } });
+    await tx.locationAlertSettings.deleteMany({ where: { locationId } });
     await tx.location.update({ where: { id: locationId }, data: { approvalMode: 'NONE' } });
   });
 }
@@ -117,6 +121,7 @@ async function main() {
           [E2E.approvalLocationId, 'E2E Aprovação'],
           [E2E.queuesLocationId, 'E2E Filas'],
           [E2E.labelsLocationId, 'E2E Categorias'],
+          [E2E.goalsLocationId, 'E2E Metas'],
         ] as const) {
           await tx.location.upsert({
             where: { id },
@@ -133,6 +138,8 @@ async function main() {
           ['approver', E2E.approverEmail, E2E.approvalLocationId, 'MANAGER'],
           ['filas', E2E.queuesEmail, E2E.queuesLocationId, 'MANAGER'],
           ['categorias', E2E.labelsEmail, E2E.labelsLocationId, 'MANAGER'],
+          ['metas', E2E.goalsEmail, E2E.goalsLocationId, 'MANAGER'],
+          ['metas-leitura', E2E.goalsViewerEmail, E2E.goalsLocationId, 'VIEWER'],
         ] as const) {
           const found = await tx.user.findUnique({ where: { email } });
           if (found && found.agencyId !== E2E.agencyId)
@@ -352,6 +359,55 @@ async function main() {
             done: true,
           },
         });
+      }),
+    );
+
+    // Metas (spec 13): 3 posts publicados neste mês (local), cada um com alcance 100 e engajamento 5
+    // (4 curtidas + 1 comentário): KPIs do mês = 3 posts e taxa de engajamento de 5%.
+    await runInTenant({ agencyId: E2E.agencyId, locationId: E2E.goalsLocationId }, () =>
+      prisma.tenantTransaction(async (tx) => {
+        const locationId = E2E.goalsLocationId;
+        // Até 1 h atrás, sem sair do mês atual (o primeiro segundo do mês é o limite).
+        const monthFloor = at(monthStart(0), 1, 0).getTime() + 1000;
+        for (let i = 0; i < 3; i++) {
+          const caption = `E2E meta publicado ${i + 1}`;
+          const post = await tx.post.create({
+            data: {
+              locationId,
+              caption,
+              searchText: normalizeSearch(caption),
+              createdBy: data.users['metas']!,
+            },
+          });
+          const publishedAt = new Date(Math.max(Date.now() - (60 - i * 10) * 60 * 1000, monthFloor));
+          const target = await tx.postTarget.create({
+            data: {
+              postId: post.id,
+              locationId,
+              accountId: accountIds[locationId]!['FACEBOOK']!,
+              platform: 'FACEBOOK',
+              format: 'TEXT',
+              status: 'PUBLISHED',
+              runAt: publishedAt,
+              publishedAt,
+              externalId: `e2e-metas-publicado-${i + 1}`,
+            },
+          });
+          await tx.postMetric.create({
+            data: {
+              targetId: target.id,
+              locationId,
+              stage: 'T1H',
+              reach: 100,
+              views: 150,
+              likes: 4,
+              comments: 1,
+              shares: 0,
+              saves: 0,
+              collectedAt: new Date(),
+            },
+          });
+        }
       }),
     );
 
