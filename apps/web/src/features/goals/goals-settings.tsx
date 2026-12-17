@@ -250,7 +250,7 @@ function GoalsSettingsForm({
         <AlertSwitch
           id="alerta-engajamento"
           label="Queda de engajamento"
-          description="No dia 1º, avisa se a taxa de engajamento do mês que fechou caiu em relação ao mês anterior (com ao menos 5 posts em cada)."
+          description="No dia 8, avisa se a taxa de engajamento do mês que fechou caiu em relação ao mês anterior (com ao menos 5 posts em cada)."
           {...form.register('alerts.engagementDropEnabled')}
         >
           <Field
