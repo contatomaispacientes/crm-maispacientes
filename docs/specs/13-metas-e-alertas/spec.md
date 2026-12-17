@@ -1,6 +1,6 @@
 # 13 — Metas e alertas (modo entrega) · Spec
 
-> Status: **Aprovado** (17/12/2026, modo entrega) · Prefixo: `MTA` · Depende de: 04 (Métricas), 07 (Relatórios e visão da agência), 09 (Notificações), 10 (Métricas de TikTok e YouTube) · Marco: M8 (relatórios e agência)
+> Status: **Implementado** (17/12/2026; aprovado em 17/12/2026, modo entrega) · Prefixo: `MTA` · Depende de: 04 (Métricas), 07 (Relatórios e visão da agência), 09 (Notificações), 10 (Métricas de TikTok e YouTube) · Marco: M8 (relatórios e agência)
 > Modo entrega: um documento só (requisitos + design + tarefas), aprovado uma vez.
 
 ## 1. Contexto e escopo
@@ -198,7 +198,7 @@ A agência combina com cada cliente o que espera do mês ("8 posts", "engajament
   - _Requisitos: MTA-01.1, MTA-02.2, MTA-03.4, MTA-03.5, MTA-04.1_
 
 ### Onda 3
-- [ ] 6. **Fechamento**
+- [x] 6. **Fechamento**
   - Verificação completa (`verificador`), revisão de código do servidor, E2E de metas, status desta spec e do `README.md`.
   - _Requisitos: MTA-02.2_
 
@@ -230,3 +230,4 @@ A agência combina com cada cliente o que espera do mês ("8 posts", "engajament
 | 17/12/2026 | Tarefa 6 (parte do fechamento): E2E `e2e/tests/metas.spec.ts` com sub-conta própria "E2E Metas" (`...0016`), MANAGER `e2e-metas@e2e.local` e VIEWER `e2e-metas-leitura@e2e.local`; o db-setup apaga `location_goals` e `location_alert_settings` das sub-contas E2E e semeia 3 posts publicados no mês atual com métricas (3 posts, taxa de 5%). Cobre o convite "Definir metas", a gravação de metas (Posts publicados e Taxa de engajamento) e de alertas, o cartão "Metas do mês" com atual e situação ("Atingida", "Abaixo do ritmo") (MTA-02.2) e a seção só leitura do VIEWER, sem "Editar metas" no cartão (MTA-04.1). Nenhum bug revelado; suíte E2E inteira verde (33 testes). |
 | 17/12/2026 | Tarefa 6 (revisão do servidor): (1) o job `alerts-check` notifica com `NotificationsService.notifyOrThrow` (novo; o `notify` passa a chamá-lo e continua sem lançar para os outros chamadores): falha ao gravar o sino faz o job falhar e as tentativas rodarem, e a `dedupe_key` segura quem já recebeu; antes, o job terminava "concluído" e o `jobId` do dia impedia novo job, perdendo o alerta do mês. (2) MTA-03.1 a 03.3 e a seção 3.5: "às 09:00" vira "a partir das 09:00": a varredura enfileira o job do dia local de toda sub-conta com hora local ≥ 9, então uma hora sem varredura ou um fuso de meia hora não perdem o dia; o `jobId` (concluído guardado 2 dias) segura a repetição. (3) `GoalsService.update` trava a linha da sub-conta (`SELECT … FOR UPDATE`) no começo da transação: dois PUT simultâneos davam P2002 → 500; agora o segundo espera e substitui. (4) `goalProgress` compara o atual arredondado às casas da meta (`GOAL_LIMITS[metric].decimals`), como `goalValueLabel` exibe: 2,9996% contra a meta de 3% é "Atingida", não "3% de 3%" abaixo do ritmo; `ratio` usa o mesmo valor. (5) Os alertas reaproveitam `GoalsProgressService.goalsOf` e `progressOf` (o `AlertsWorkerModule` importa o `GoalsProgressModule`), com o relógio do dia local do job (23:59 dele numa nova tentativa depois da meia-noite); a cópia do cálculo saiu. (6) MTA-03.1 e a seção 3.5 descrevem o que o código conta: agendados e em nova tentativa com horário na janela (que começa agora; `QUEUED`/`PUBLISHING` já venceram). (7) Limitação conhecida, sem mudança (o dia é decisão do dono): no dia 1, a queda de engajamento compara o mês que fechou, com os posts dos últimos dias ainda em T1H/T24H (métricas imaturas, tendem a puxar a taxa para baixo), contra o mês anterior já em T7D. |
 | 17/12/2026 | Decisão do dono: a queda de engajamento passa do dia 1 para o dia 8, com as métricas do mês fechado já maduras (T+7d); a limitação registrada antes deixa de valer. |
+| 17/12/2026 | Tarefa 6 (fechamento): revisão de código do servidor com os achados corrigidos (nova tentativa dos alertas, varredura a partir das 09:00, trava no PUT de metas, taxa arredondada às casas da meta, cálculo único das metas), queda de engajamento no dia 8 (decisão do dono), E2E `metas.spec.ts`. Verificação completa: lint, format, regras de lint, build e typecheck ok; shared 1023, web 673, server unit 555, integração 1866/1867 (a falha era a contagem do AGE-03.5, que via posts de mesma legenda do novo `alerts.int-spec.ts`; corrigida e conferida com os dois arquivos), E2E 33. Spec implementada. |
