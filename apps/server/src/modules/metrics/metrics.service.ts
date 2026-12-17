@@ -1,6 +1,17 @@
 import {
+  type BreakdownDimension,
+  type CategoryColor,
   deltaPct,
   EXPORT_MAX_ROWS,
+  type LabelCategory,
+  LABEL_ERROR_MESSAGES,
+  LABEL_ERROR_STATUS,
+  type LabelTag,
+  NO_CATEGORY,
+  NO_CATEGORY_LABEL,
+  NO_TAG_LABEL,
+  POST_ORIGIN_LABELS,
+  type PostOrigin,
   type Kpi,
   KPIS,
   type KpiValue,
@@ -8,6 +19,9 @@ import {
   METRIC_STALE_HOURS,
   type MetricAlert,
   type MetricPlatform,
+  type MetricsBreakdownGroup,
+  type MetricsBreakdownQueryInput,
+  type MetricsBreakdownResponse,
   type MetricsDailyResponse,
   type MetricsExportQueryInput,
   type MetricsFilterInput,
@@ -23,6 +37,8 @@ import {
   startOfDayInTimeZone,
 } from '@crmsociais/shared';
 import { Inject, Injectable } from '@nestjs/common';
+import { postOriginSql } from '../../common/db/post-origin';
+import { DomainException } from '../../common/filters/domain-exception.filter';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import { Prisma } from '../../generated/prisma/client';
@@ -30,6 +46,7 @@ import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service
 import { socialAccountNotFound } from '../posts/posts.errors';
 import { thumbnailOf } from '../posts/post-view';
 import { exportTooLarge } from '../reports/reports.errors';
+import { POST_FORMAT_LABELS } from './metrics-csv';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -55,6 +72,12 @@ interface Scope {
   /** Contas filtradas (ids validados na sub-conta) ou `null` = todas. */
   accountIds: string[] | null;
   platforms: readonly MetricPlatform[];
+  /** Categorias (ids validados na sub-conta) e/ou "Sem categoria"; `null` = todas (CAT-05.1). */
+  categoryIds: string[] | null;
+  noCategory: boolean;
+  /** Tags (ids validados): o post entra se tiver qualquer uma; `null` = sem filtro. */
+  tagIds: string[] | null;
+  origins: readonly PostOrigin[] | null;
 }
 
 interface TotalsRow {
@@ -92,6 +115,11 @@ interface ItemRow {
   engagement_rate: number | null;
   media_kind: string | null;
   media_key: string | null;
+  origin: PostOrigin;
+  category_id: string | null;
+  category_name: string | null;
+  category_color: CategoryColor | null;
+  tags: LabelTag[];
 }
 
 interface ExportRowRaw {
@@ -110,6 +138,9 @@ interface ExportRowRaw {
   saves: number | null;
   engagement: number | null;
   engagement_rate: number | null;
+  origin: PostOrigin;
+  category_name: string | null;
+  tag_names: string[];
 }
 
 /** Uma linha do CSV ainda sem formatação; nulo = métrica ausente (célula vazia, REL-02.2). */
@@ -130,6 +161,10 @@ export interface MetricsExportRow {
   engagement: number | null;
   /** Fração (0,0435), não porcentagem. */
   engagementRate: number | null;
+  /** CAT-05.4: nome da categoria (nulo = sem categoria), tags por nome e origem. */
+  categoryName: string | null;
+  tagNames: string[];
+  origin: PostOrigin;
 }
 
 export interface MetricsExport {
@@ -292,8 +327,11 @@ export class MetricsService {
                b.published_at, b.caption, b.permalink, b.stage::text AS stage, b.collected_at,
                b.done, b.views, b.reach, b.likes, b.comments, b.shares, b.saves,
                b.engagement::float8 AS engagement, b.engagement_rate,
-               fm.kind::text AS media_kind, fm.storage_key AS media_key
+               fm.kind::text AS media_kind, fm.storage_key AS media_key,
+               b.origin, b.category_id, c.name AS category_name, c.color::text AS category_color,
+               ${tagsJson(scope)} AS tags
         FROM base b
+        ${categoryJoin(scope)}
         LEFT JOIN LATERAL (
           SELECT a.kind, a.storage_key FROM post_media pm
           JOIN assets a ON a.id = pm.asset_id AND a.location_id = pm.location_id
@@ -327,6 +365,9 @@ export class MetricsService {
         saves: row.saves,
         engagement: num(row.engagement),
         engagementRate: num(row.engagement_rate),
+        category: categoryOf(row),
+        tags: row.tags,
+        origin: row.origin,
       }));
       return { items, total: totals.posts, totals };
     });
@@ -352,9 +393,17 @@ export class MetricsService {
         SELECT b.platform::text AS platform, b.format::text AS format, b.published_at, b.caption,
                b.permalink, b.collected_at, s.name AS account_name,
                b.views, b.reach, b.likes, b.comments, b.shares, b.saves,
-               b.engagement::float8 AS engagement, b.engagement_rate
+               b.engagement::float8 AS engagement, b.engagement_rate,
+               b.origin, c.name AS category_name,
+               coalesce((
+                 SELECT array_agg(tg.name ORDER BY tg.name_key, tg.id)
+                 FROM post_tag_links l
+                 JOIN post_tags tg ON tg.id = l.tag_id AND tg.location_id = l.location_id
+                 WHERE l.post_id = b.post_id AND l.location_id = ${scope.locationId}::uuid
+               ), '{}'::text[]) AS tag_names
         FROM base b
         JOIN social_accounts s ON s.id = b.account_id AND s.location_id = ${scope.locationId}::uuid
+        ${categoryJoin(scope)}
         ORDER BY ${sort} ${order} NULLS LAST, b.published_at DESC, b.target_id`;
       const { name } = await tx.location.findFirstOrThrow({
         where: { id: locationId },
@@ -379,9 +428,40 @@ export class MetricsService {
           saves: row.saves,
           engagement: num(row.engagement),
           engagementRate: num(row.engagement_rate),
+          categoryName: row.category_name,
+          tagNames: row.tag_names,
+          origin: row.origin,
         })),
       };
     }, EXPORT_TX);
+  }
+
+  /**
+   * CAT-05.2, CAT-05.3: a mesma base dos KPIs agrupada pela dimensão. Categoria, origem e formato
+   * particionam a base (a soma dos grupos = `total`); na tag, um destino conta em cada tag do post
+   * (`overlapping`). Grupos só com posts publicados, por taxa de engajamento (desc, nulos por último).
+   */
+  breakdown(locationId: string, query: MetricsBreakdownQueryInput): Promise<MetricsBreakdownResponse> {
+    return this.prisma.tenantTransaction(async (tx) => {
+      const scope = await this.scopeOf(tx, locationId, query);
+      const window = windowOf(query.from, query.to, scope.timezone);
+      const total = await totalsOf(tx, scope, window);
+      const dimension = query.dimension;
+      const rows = await tx.$queryRaw<Array<TotalsRow & BreakdownKeyRow>>`
+        ${baseCte(scope, window)}
+        SELECT ${BREAKDOWN_SQL[dimension].select(scope)}, ${TOTALS_SQL}
+        FROM base b
+        ${BREAKDOWN_SQL[dimension].join(scope)}
+        GROUP BY 1, 2, 3`;
+      const groups: MetricsBreakdownGroup[] = rows.map((row) => ({
+        key: row.group_key,
+        label: breakdownLabel(dimension, row),
+        ...(dimension === 'CATEGORY' && row.group_color && { color: row.group_color }),
+        totals: totalsFromRow(row),
+      }));
+      groups.sort(byRateDesc);
+      return { dimension, groups, total, overlapping: dimension === 'TAG' };
+    });
   }
 
   /** Fuso da sub-conta e contas do filtro; conta de outra sub-conta → 404 (MET-08.2). */
@@ -394,11 +474,25 @@ export class MetricsService {
       const found = await tx.socialAccount.count({ where: { locationId, id: { in: filter.accountIds } } });
       if (found !== filter.accountIds.length) throw socialAccountNotFound();
     }
+    // CAT-06.2: categoria ou tag de outra sub-conta (ou apagada) no filtro → 404.
+    const categoryIds = filter.categoryIds?.filter((id) => id !== NO_CATEGORY) ?? null;
+    if (categoryIds && categoryIds.length > 0) {
+      const found = await tx.postCategory.count({ where: { locationId, id: { in: categoryIds } } });
+      if (found !== categoryIds.length) throw labelNotFound('CATEGORY_NOT_FOUND');
+    }
+    if (filter.tagIds) {
+      const found = await tx.postTag.count({ where: { locationId, id: { in: filter.tagIds } } });
+      if (found !== filter.tagIds.length) throw labelNotFound('TAG_NOT_FOUND');
+    }
     return {
       locationId,
       timezone,
       accountIds: filter.accountIds ?? null,
       platforms: filter.platforms ?? METRIC_PLATFORMS,
+      categoryIds,
+      noCategory: filter.categoryIds?.includes(NO_CATEGORY) ?? false,
+      tagIds: filter.tagIds ?? null,
+      origins: filter.origins ?? null,
     };
   }
 }
@@ -413,10 +507,12 @@ function baseCte(scope: Scope, window: Window): Prisma.Sql {
   const accounts = scope.accountIds
     ? Prisma.sql`AND t.account_id IN (${Prisma.join(scope.accountIds.map((id) => Prisma.sql`${id}::uuid`))})`
     : Prisma.empty;
+  const origin = postOriginSql(Prisma.sql`p`);
   return Prisma.sql`
     WITH base AS (
       SELECT t.id AS target_id, t.post_id, t.account_id, t.platform, t.format, t.published_at, t.permalink,
              coalesce(t.caption_override, p.caption) AS caption,
+             p.category_id, ${origin} AS origin,
              m.stage, m.collected_at, coalesce(m.done, false) AS done,
              m.views, m.reach, m.likes, m.comments, m.shares, m.saves,
              e.engagement, eb.base,
@@ -441,14 +537,131 @@ function baseCte(scope: Scope, window: Window): Prisma.Sql {
         AND t.published_at < ${window.end.toISOString()}::timestamptz
         AND p.deleted_at IS NULL
         ${accounts}
+        ${labelFilterSql(scope, origin)}
     )`;
+}
+
+/**
+ * Filtros de categoria, tag e origem (CAT-05.1) sobre `posts p`: categoria por `category_id`
+ * (com "Sem categoria" = nulo), tag por `EXISTS` nos links (qualquer uma) e origem pela expressão
+ * do ADR-028. Só ids já validados e valores de `z.enum` entram, sempre como parâmetros.
+ */
+function labelFilterSql(scope: Scope, origin: Prisma.Sql): Prisma.Sql {
+  const parts: Prisma.Sql[] = [];
+  if (scope.categoryIds !== null) {
+    const options: Prisma.Sql[] = [];
+    if (scope.categoryIds.length > 0)
+      options.push(Prisma.sql`p.category_id IN (${uuidList(scope.categoryIds)})`);
+    if (scope.noCategory) options.push(Prisma.sql`p.category_id IS NULL`);
+    parts.push(Prisma.sql`AND (${Prisma.join(options, ' OR ')})`);
+  }
+  if (scope.tagIds) {
+    parts.push(Prisma.sql`AND EXISTS (
+      SELECT 1 FROM post_tag_links l
+      WHERE l.post_id = p.id AND l.location_id = p.location_id AND l.tag_id IN (${uuidList(scope.tagIds)})
+    )`);
+  }
+  if (scope.origins) {
+    parts.push(Prisma.sql`AND ${origin} IN (${Prisma.join([...scope.origins])})`);
+  }
+  return parts.length > 0 ? Prisma.join(parts, ' ') : Prisma.empty;
+}
+
+const uuidList = (ids: readonly string[]) => Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`));
+
+/** Categoria do post (`b.category_id`) na sub-conta, como `c`. */
+const categoryJoin = (scope: Scope) =>
+  Prisma.sql`LEFT JOIN post_categories c ON c.id = b.category_id AND c.location_id = ${scope.locationId}::uuid`;
+
+/** Tags do post de `b`, por nome, como JSON `[{ id, name }]`. */
+const tagsJson = (scope: Scope) => Prisma.sql`coalesce((
+  SELECT json_agg(json_build_object('id', tg.id, 'name', tg.name) ORDER BY tg.name_key, tg.id)
+  FROM post_tag_links l
+  JOIN post_tags tg ON tg.id = l.tag_id AND tg.location_id = l.location_id
+  WHERE l.post_id = b.post_id AND l.location_id = ${scope.locationId}::uuid
+), '[]'::json)`;
+
+function categoryOf(row: ItemRow): LabelCategory | null {
+  return row.category_id && row.category_name && row.category_color
+    ? { id: row.category_id, name: row.category_name, color: row.category_color }
+    : null;
+}
+
+const labelNotFound = (code: 'CATEGORY_NOT_FOUND' | 'TAG_NOT_FOUND') =>
+  new DomainException(code, LABEL_ERROR_MESSAGES[code], LABEL_ERROR_STATUS[code]);
+
+interface BreakdownKeyRow {
+  group_key: string | null;
+  group_name: string | null;
+  group_color: CategoryColor | null;
+}
+
+/**
+ * Agrupamento de cada dimensão (lista fechada por `z.enum`, ADR-004): três colunas
+ * (`group_key`, `group_name`, `group_color`) e a junção que a dimensão precisa.
+ */
+const BREAKDOWN_SQL: Record<
+  BreakdownDimension,
+  { select: (scope: Scope) => Prisma.Sql; join: (scope: Scope) => Prisma.Sql }
+> = {
+  CATEGORY: {
+    select: () =>
+      Prisma.sql`b.category_id::text AS group_key, c.name AS group_name, c.color::text AS group_color`,
+    join: categoryJoin,
+  },
+  TAG: {
+    select: () => Prisma.sql`tg.id::text AS group_key, tg.name AS group_name, NULL::text AS group_color`,
+    join: (scope) => Prisma.sql`
+      LEFT JOIN post_tag_links l ON l.post_id = b.post_id AND l.location_id = ${scope.locationId}::uuid
+      LEFT JOIN post_tags tg ON tg.id = l.tag_id AND tg.location_id = l.location_id`,
+  },
+  ORIGIN: {
+    select: () => Prisma.sql`b.origin AS group_key, NULL::text AS group_name, NULL::text AS group_color`,
+    join: () => Prisma.empty,
+  },
+  FORMAT: {
+    select: () =>
+      Prisma.sql`b.format::text AS group_key, NULL::text AS group_name, NULL::text AS group_color`,
+    join: () => Prisma.empty,
+  },
+};
+
+function breakdownLabel(dimension: BreakdownDimension, row: BreakdownKeyRow): string {
+  switch (dimension) {
+    case 'CATEGORY':
+      return row.group_key === null ? NO_CATEGORY_LABEL : (row.group_name ?? NO_CATEGORY_LABEL);
+    case 'TAG':
+      return row.group_key === null ? NO_TAG_LABEL : (row.group_name ?? NO_TAG_LABEL);
+    case 'ORIGIN':
+      return POST_ORIGIN_LABELS[row.group_key as PostOrigin];
+    case 'FORMAT':
+      return POST_FORMAT_LABELS[row.group_key as PostFormat];
+  }
+}
+
+/** Taxa desc (nulas por último), depois mais posts e o rótulo (ordem estável). */
+function byRateDesc(a: MetricsBreakdownGroup, b: MetricsBreakdownGroup): number {
+  const ra = a.totals.engagementRate;
+  const rb = b.totals.engagementRate;
+  if (ra !== rb) {
+    if (ra === null) return 1;
+    if (rb === null) return -1;
+    return rb - ra;
+  }
+  return b.totals.posts - a.totals.posts || a.label.localeCompare(b.label, 'pt-BR');
 }
 
 /** KPIs de soma e a linha de total, da mesma base (MET-07.1). */
 async function totalsOf(tx: TenantTx, scope: Scope, window: Window): Promise<MetricTotals> {
   const [row] = await tx.$queryRaw<TotalsRow[]>`
     ${baseCte(scope, window)}
-    SELECT count(*)::int AS posts,
+    SELECT ${TOTALS_SQL}
+    FROM base b`;
+  return totalsFromRow(row!);
+}
+
+/** Agregados dos totais sobre `base b` (KPIs, linha de total e grupos do breakdown). */
+const TOTALS_SQL = Prisma.sql`count(*)::int AS posts,
            sum(b.views)::float8 AS views,
            sum(b.reach)::float8 AS reach,
            sum(b.likes)::float8 AS likes,
@@ -457,9 +670,9 @@ async function totalsOf(tx: TenantTx, scope: Scope, window: Window): Promise<Met
            sum(b.saves)::float8 AS saves,
            sum(b.engagement)::float8 AS engagement,
            coalesce(sum(b.engagement) FILTER (WHERE b.base > 0), 0)::float8 AS rate_engagement,
-           sum(b.base) FILTER (WHERE b.base > 0)::float8 AS rate_base
-    FROM base b`;
-  const r = row!;
+           sum(b.base) FILTER (WHERE b.base > 0)::float8 AS rate_base`;
+
+function totalsFromRow(r: TotalsRow): MetricTotals {
   const rateBase = num(r.rate_base);
   return {
     posts: r.posts,

@@ -69,6 +69,8 @@ export const ISOLATION_CASES: IsolationCase[] = [
   { method: 'GET', path: '/locations/:locationId/metrics/daily' },
   { method: 'GET', path: '/locations/:locationId/metrics/posts' },
   { method: 'GET', path: '/locations/:locationId/metrics/posts.csv' },
+  // Spec 12 (CAT-06.2): "Desempenho por".
+  { method: 'GET', path: '/locations/:locationId/metrics/breakdown' },
   { method: 'GET', path: '/locations/:locationId/best-times' },
   // Spec 07 (REL-05.2): relatório mensal e envio.
   { method: 'GET', path: '/locations/:locationId/reports/monthly' },

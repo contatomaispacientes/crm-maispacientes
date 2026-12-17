@@ -18,6 +18,9 @@ const row = (overrides: Partial<MetricsExportRow> = {}): MetricsExportRow => ({
   saves: null,
   engagement: 2,
   engagementRate: null,
+  categoryName: null,
+  tagNames: [],
+  origin: 'COMPOSER',
   ...overrides,
 });
 
@@ -26,7 +29,7 @@ describe('metricsCsv', () => {
     const text = metricsCsv({ locationName: 'X', timezone: 'America/Sao_Paulo', rows: [row()] });
     const line = text.split('\r\n')[1];
     expect(line).toBe(
-      '10/03/2027 23:30;Instagram;Dra. Alfa;Carrossel;Legenda;https://rede.example/p/1;1234;0;;2;;;2;;',
+      '10/03/2027 23:30;Instagram;Dra. Alfa;Carrossel;Legenda;https://rede.example/p/1;1234;0;;2;;;2;;;;;Composer',
     );
   });
 
@@ -36,7 +39,7 @@ describe('metricsCsv', () => {
       timezone: 'UTC',
       rows: [row({ engagementRate: 0.04567, collectedAt: new Date('2027-03-12T08:05:00Z') })],
     });
-    expect(text.split('\r\n')[1]!.split(';').slice(-2)).toEqual(['4,57', '12/03/2027 08:05']);
+    expect(text.split('\r\n')[1]!.split(';').slice(-5, -3)).toEqual(['4,57', '12/03/2027 08:05']);
   });
 
   it('[REL-02.1] legenda cortada em 200 caracteres (sem partir emoji)', () => {
@@ -45,6 +48,19 @@ describe('metricsCsv', () => {
     const cell = text.split('\r\n')[1]!.split(';')[4]!;
     expect([...cell]).toHaveLength(200);
     expect(cell.startsWith('😀')).toBe(true);
+  });
+});
+
+describe('categoria, tags e origem', () => {
+  it('[CAT-05.4] colunas Categoria, Tags (separadas por " | ") e Origem no fim', () => {
+    const text = metricsCsv({
+      locationName: 'X',
+      timezone: 'UTC',
+      rows: [row({ categoryName: 'Dica de saúde', tagNames: ['cardiologia', 'verão'], origin: 'QUEUE' })],
+    });
+    const [header, line] = text.split('\r\n');
+    expect(header!.split(';').slice(-3)).toEqual(['Categoria', 'Tags', 'Origem']);
+    expect(line!.split(';').slice(-3)).toEqual(['Dica de saúde', 'cardiologia | verão', 'Fila']);
   });
 });
 

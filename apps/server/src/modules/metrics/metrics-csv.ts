@@ -1,10 +1,18 @@
-import { formatDecimalBr, PLATFORM_LABELS, type PostFormat, toCsv, zonedParts } from '@crmsociais/shared';
+import {
+  formatDecimalBr,
+  PLATFORM_LABELS,
+  POST_ORIGIN_LABELS,
+  type PostFormat,
+  toCsv,
+  zonedParts,
+} from '@crmsociais/shared';
 import type { MetricsExport } from './metrics.service';
 
 /** REL-02.1: início da legenda no arquivo. */
 const CAPTION_MAX = 200;
 
-const FORMAT_LABELS: Readonly<Record<PostFormat, string>> = {
+/** Rótulos pt-BR dos formatos (CSV e grupos do "Desempenho por"). */
+export const POST_FORMAT_LABELS: Readonly<Record<PostFormat, string>> = {
   PHOTO: 'Foto',
   CAROUSEL: 'Carrossel',
   REEL: 'Reel',
@@ -13,7 +21,7 @@ const FORMAT_LABELS: Readonly<Record<PostFormat, string>> = {
   VIDEO: 'Vídeo',
 };
 
-/** Colunas na ordem de REL-02.1. */
+/** Colunas na ordem de REL-02.1, mais categoria, tags e origem no fim (CAT-05.4). */
 export const METRICS_CSV_HEADER = [
   'Data e hora',
   'Rede',
@@ -30,7 +38,13 @@ export const METRICS_CSV_HEADER = [
   'Engajamento',
   'Taxa de engajamento (%)',
   'Coleta',
+  'Categoria',
+  'Tags',
+  'Origem',
 ] as const;
+
+/** Separador das tags na célula: o mesmo `|` da importação CSV (CAT-03.4), com espaços. */
+const TAGS_SEPARATOR = ' | ';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -51,7 +65,7 @@ export function metricsCsv({ rows, timezone }: MetricsExport): string {
       localDateTime(row.publishedAt, timezone),
       PLATFORM_LABELS[row.platform],
       row.accountName,
-      FORMAT_LABELS[row.format],
+      POST_FORMAT_LABELS[row.format],
       [...row.caption].slice(0, CAPTION_MAX).join(''),
       row.permalink ?? '',
       count(row.views),
@@ -63,6 +77,9 @@ export function metricsCsv({ rows, timezone }: MetricsExport): string {
       count(row.engagement),
       row.engagementRate === null ? '' : formatDecimalBr(row.engagementRate * 100, 2),
       row.collectedAt ? localDateTime(row.collectedAt, timezone) : '',
+      row.categoryName ?? '',
+      row.tagNames.join(TAGS_SEPARATOR),
+      POST_ORIGIN_LABELS[row.origin],
     ]),
   ]);
 }

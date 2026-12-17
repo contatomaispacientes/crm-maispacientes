@@ -1,4 +1,7 @@
 import {
+  MetricsBreakdownQuery,
+  type MetricsBreakdownQueryInput,
+  type MetricsBreakdownResponse,
   MetricsExportQuery,
   type MetricsExportQueryInput,
   type MetricsDailyResponse,
@@ -59,6 +62,18 @@ export class MetricsController {
     @Query(new ZodValidationPipe(MetricsPostsQuery)) query: MetricsPostsQueryInput,
   ): Promise<MetricsPostsResponse> {
     return this.metrics.posts(locationId, query);
+  }
+
+  /** CAT-05.2, CAT-05.3: "Desempenho por" categoria, tag, origem ou formato, da mesma base dos KPIs. */
+  @Requires('METRICS_VIEW')
+  @RateLimit('metrics_read')
+  @Get('breakdown')
+  @ApiOperation({ summary: 'Desempenho por categoria, tag, origem ou formato no período' })
+  breakdown(
+    @Param('locationId', uuid) locationId: string,
+    @Query(new ZodValidationPipe(MetricsBreakdownQuery)) query: MetricsBreakdownQueryInput,
+  ): Promise<MetricsBreakdownResponse> {
+    return this.metrics.breakdown(locationId, query);
   }
 
   /**

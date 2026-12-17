@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pdfText } from '../../../test/pdf-text';
 import {
+  CATEGORIES_TITLE,
   formatDelta,
   type MonthlyReportData,
   monthLabel,
@@ -50,6 +51,7 @@ const base = (): MonthlyReportData => ({
       engagement: 12,
     },
   ],
+  categories: [],
 });
 
 describe('monthly-report.pdf', () => {
@@ -162,5 +164,50 @@ describe('monthly-report.pdf', () => {
     expect(monthLabel('2027-01')).toBe('janeiro de 2027');
     expect(formatDelta(-4)).toBe('-4,0%');
     expect(formatDelta(null)).toBe('—');
+  });
+
+  it('[CAT-05.5] sem categoria no mês, sem a tabela "Desempenho por categoria"', async () => {
+    const text = pdfText(await renderMonthlyReport(base()));
+    expect(text).not.toContain(CATEGORIES_TITLE);
+  });
+
+  it('[CAT-05.5] tabela "Desempenho por categoria" com posts, engajamento, taxa e "Sem categoria" por último', async () => {
+    const data = base();
+    data.categories = [
+      { label: 'Dica de saúde', color: '#2563eb', posts: 7, engagement: 1_200, engagementRate: 0.0512 },
+      { label: 'Institucional', color: '#dc2626', posts: 3, engagement: 34, engagementRate: null },
+      { label: 'Sem categoria', color: null, posts: 2, engagement: null, engagementRate: null },
+    ];
+    const pdf = await renderMonthlyReport(data);
+    const text = pdfText(pdf);
+    for (const expected of [
+      CATEGORIES_TITLE,
+      'Categoria',
+      'Taxa de engajamento',
+      'Dica de saúde',
+      '1.200',
+      '5,1%',
+    ]) {
+      expect(text, expected).toContain(expected);
+    }
+    expect(text.indexOf('Sem categoria')).toBeGreaterThan(text.indexOf('Institucional'));
+    // Três linhas cabem no fim da primeira página.
+    expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)?.length).toBe(1);
+  });
+
+  it('[CAT-05.5] 10 categorias e "Sem categoria" passam para a segunda página, com o rodapé no fim', async () => {
+    const data = base();
+    data.categories = Array.from({ length: 11 }, (_, i) => ({
+      label: i === 10 ? 'Sem categoria' : `Categoria ${i + 1}`,
+      color: i === 10 ? null : '#16a34a',
+      posts: 11 - i,
+      engagement: 100 - i,
+      engagementRate: 0.1 - i / 100,
+    }));
+    const pdf = await renderMonthlyReport(data);
+    const text = pdfText(pdf);
+    expect(text).toContain('Categoria 10');
+    expect(text).toContain(`Gerado em 01/04/2027 às 08:05 (America/Sao_Paulo) · ${SOURCES_TEXT}`);
+    expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)?.length).toBe(2);
   });
 });

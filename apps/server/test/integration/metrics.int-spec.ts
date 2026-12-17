@@ -683,6 +683,9 @@ describe('[MET-NF1] volume', () => {
         })),
       ),
     });
+    // Estatísticas como em produção (autovacuum): sem elas, depois do TRUNCATE dos testes
+    // anteriores o planejador pode estimar 1 linha e varrer `posts` inteira para cada destino.
+    await db.$executeRaw`ANALYZE posts, post_targets, post_metrics, account_metrics_daily`;
     const api = await as();
     const query = { from: '2027-01-01', to: '2027-04-03' };
     const timed = async (call: () => Promise<{ status: number }>) => {
