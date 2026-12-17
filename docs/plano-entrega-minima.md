@@ -30,7 +30,7 @@
 
 Eu escrevo e publico as três no próprio domínio; você revisa o texto.
 
-### 3. App da Meta em modo de desenvolvimento (você, com o meu roteiro, meio dia)
+### 3. App da Meta em modo de desenvolvimento (você, com o roteiro `docs/integrations/roteiro-app-meta.md`, meio dia)
 - [ ] App do tipo Business no portfólio da agência.
 - [ ] Login do Facebook para Empresas com as duas configurações do ADR-019.
 - [ ] `redirect_uri` de produção cadastrados.
