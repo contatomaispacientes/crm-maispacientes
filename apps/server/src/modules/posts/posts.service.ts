@@ -65,6 +65,7 @@ import {
 } from './posts.errors';
 import { createSeries } from './series-store';
 import { applyApprovalStep, approvalModeOf } from '../approvals/approval-store';
+import { assertCategoryUsable, assertTagsExist, labelFilterWhere } from '../labels/label-store';
 
 /** Regra 1.6: o destino ainda não saiu para publicação. */
 const EDITABLE: ReadonlySet<PostTargetStatus> = new Set(['DRAFT', 'SCHEDULED', 'ON_HOLD', 'FAILED']);
@@ -199,6 +200,11 @@ export class PostsService {
     const { postId, scheduled, seriesId } = await this.prisma.tenantTransaction(async (tx) => {
       const targets = await this.resolveTargets(tx, locationId, input.targets);
       await this.assertAssetsReady(tx, locationId, input.mediaAssetIds);
+      // CAT-03.1: o post novo nasce marcado (categoria ativa e tags da sub-conta).
+      const categoryId = input.categoryId ?? null;
+      const tagIds = input.tagIds ?? [];
+      if (categoryId) await assertCategoryUsable(tx, locationId, categoryId);
+      await assertTagsExist(tx, locationId, tagIds);
 
       const post = await tx.post.create({
         data: {
@@ -208,8 +214,14 @@ export class PostsService {
           plannedAt: input.plannedAt ? new Date(input.plannedAt) : null,
           searchText: searchTextOf(input.caption, targets),
           createdBy: userId,
+          categoryId,
         },
       });
+      if (tagIds.length > 0) {
+        await tx.postTagLink.createMany({
+          data: tagIds.map((tagId) => ({ postId: post.id, locationId, tagId })),
+        });
+      }
       await this.writeMedia(tx, locationId, post.id, input.mediaAssetIds);
       const rows: LockedRow[] = [];
       for (const target of targets) {
@@ -225,7 +237,12 @@ export class PostsService {
           action: 'post.created',
           entity: 'post',
           entityId: post.id,
-          data: { targets: targets.map(auditTarget), mediaCount: input.mediaAssetIds.length },
+          data: {
+            targets: targets.map(auditTarget),
+            mediaCount: input.mediaAssetIds.length,
+            ...(categoryId && { categoryId }),
+            ...(tagIds.length > 0 && { tagIds }),
+          },
         },
         tx,
       );
@@ -797,7 +814,7 @@ export class PostsService {
 
   /** Filtros da lista e dos ids (AGE-11.1, CMP-03.1, CMP-03.2). */
   private async listWhere(locationId: string, query: ListPostsQueryInput): Promise<Prisma.PostWhereInput> {
-    const { from, to, status, accountIds, platform, q, approval } = query;
+    const { from, to, status, accountIds, platform, q, approval, categoryIds, tagIds, origins } = query;
     let range: Prisma.DateTimeNullableFilter | undefined;
     if (from || to) {
       const location = await this.prisma.db.location.findFirstOrThrow({
@@ -814,8 +831,12 @@ export class PostsService {
       deletedAt: null,
       // LOP-02: o post-modelo da série nunca aparece.
       isSeriesTemplate: false,
-      // Como no calendário: o horário agendado ou, sem ele, o dia pretendido (CMP-08.1).
-      ...(range && { OR: [{ scheduledAt: range }, { scheduledAt: null, plannedAt: range }] }),
+      AND: [
+        // Como no calendário: o horário agendado ou, sem ele, o dia pretendido (CMP-08.1).
+        ...(range ? [{ OR: [{ scheduledAt: range }, { scheduledAt: null, plannedAt: range }] }] : []),
+        // CAT-04.2: categoria (ou "Sem categoria"), qualquer uma das tags, origem.
+        ...labelFilterWhere({ categoryIds, tagIds, origins }),
+      ],
       ...(status && { status: { in: status } }),
       // APR-02.5: "Aguardando aprovação" junta a etapa interna e a do cliente.
       ...(approval && { approvalStatus: { in: [...APPROVAL_FILTER_STATUSES[approval]] } }),

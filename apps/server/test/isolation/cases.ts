@@ -179,4 +179,24 @@ export const ISOLATION_CASES: IsolationCase[] = [
     body: { version: 1, caption: 'Invasão' },
   },
   { method: 'DELETE', path: '/locations/:locationId/queues/:queueId/items/:itemId' },
+  {
+    method: 'PUT',
+    path: '/locations/:locationId/queues/:queueId/items/:itemId/labels',
+    body: { categoryId: null, tagIds: [] },
+  },
+  // Spec 12 (CAT-06.2): categorias, tags e marcação dos posts.
+  { method: 'GET', path: '/locations/:locationId/categories' },
+  { method: 'POST', path: '/locations/:locationId/categories', body: { name: 'Invasão', color: 'RED' } },
+  { method: 'PATCH', path: '/locations/:locationId/categories/:categoryId', body: { name: 'Invadida' } },
+  { method: 'DELETE', path: '/locations/:locationId/categories/:categoryId' },
+  { method: 'GET', path: '/locations/:locationId/tags' },
+  { method: 'POST', path: '/locations/:locationId/tags', body: { name: 'invasao' } },
+  { method: 'POST', path: '/locations/:locationId/tags/resolve', body: { names: ['invasao'] } },
+  { method: 'PATCH', path: '/locations/:locationId/tags/:tagId', body: { name: 'invadida' } },
+  { method: 'DELETE', path: '/locations/:locationId/tags/:tagId' },
+  {
+    method: 'PUT',
+    path: '/locations/:locationId/posts/:postId/labels',
+    body: { categoryId: null, tagIds: [] },
+  },
 ];

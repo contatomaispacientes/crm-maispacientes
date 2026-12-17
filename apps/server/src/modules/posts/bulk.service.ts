@@ -6,13 +6,16 @@ import {
   type BulkBodyInput,
   type BulkFailureCode,
   type BulkResult,
+  can,
 } from '@crmsociais/shared';
-import { Injectable, NotImplementedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { DomainException } from '../../common/filters/domain-exception.filter';
+import { tenantContext } from '../../common/tenant/tenant-context';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { assertCategoryUsable, assertTagsExist, changePostLabels } from '../labels/label-store';
 import { captionPreview } from './post-view';
-import { bulkTooLarge } from './posts.errors';
+import { bulkTooLarge, forbidden } from './posts.errors';
 import { PostsService } from './posts.service';
 
 const FAILURE_CODES: ReadonlySet<string> = new Set(BULK_FAILURE_CODES);
@@ -38,10 +41,20 @@ export class BulkService {
   ) {}
 
   async apply(locationId: string, body: BulkBodyInput): Promise<BulkResult> {
-    // SET_CATEGORY e ADD_TAGS (spec 12) entram na tarefa 3; até lá, nunca caem no DELETE abaixo.
-    if (body.action === 'SET_CATEGORY' || body.action === 'ADD_TAGS') throw new NotImplementedException();
+    // A rota exige POSTS_EDIT (marcar, CAT-06.1); adiar, cancelar e apagar seguem com POSTS_PUBLISH.
+    const labeling = body.action === 'SET_CATEGORY' || body.action === 'ADD_TAGS';
+    if (!labeling && !canPublish()) throw forbidden();
     const postIds = [...new Set(body.postIds)];
     if (postIds.length > BULK_MAX_POSTS) throw bulkTooLarge(BULK_MAX_POSTS);
+    // CAT-03.5: a categoria (ativa) e as tags são da sub-conta, senão a ação inteira responde 404/422.
+    if (labeling) {
+      await this.prisma.tenantTransaction(async (tx) => {
+        if (body.action === 'SET_CATEGORY' && body.categoryId) {
+          await assertCategoryUsable(tx, locationId, body.categoryId);
+        }
+        if (body.action === 'ADD_TAGS') await assertTagsExist(tx, locationId, body.tagIds);
+      });
+    }
 
     const bulkId = randomUUID();
     const timeZone =
@@ -66,8 +79,15 @@ export class BulkService {
           );
         } else if (body.action === 'CANCEL') {
           await this.posts.applyCancel(locationId, postId, bulkId);
-        } else {
+        } else if (body.action === 'DELETE') {
           await this.posts.remove(locationId, postId, bulkId);
+        } else {
+          // CAT-03.2: marcação não é recusada pelo estado do post.
+          const change =
+            body.action === 'SET_CATEGORY' ? { categoryId: body.categoryId } : { addTagIds: body.tagIds };
+          await this.prisma.tenantTransaction((tx) =>
+            changePostLabels(tx, this.audit, locationId, postId, change, { bulkId }),
+          );
         }
       } catch (error) {
         const code = failureCode(error);
@@ -103,6 +123,8 @@ export class BulkService {
         bulkId,
         action: body.action,
         ...(body.action === 'SHIFT' && { shift: { amount: body.amount, unit: body.unit } }),
+        ...(body.action === 'SET_CATEGORY' && { categoryId: body.categoryId }),
+        ...(body.action === 'ADD_TAGS' && { tagIds: body.tagIds }),
         total: result.total,
         succeeded: result.succeeded,
         failed: failedByCode,
@@ -110,4 +132,10 @@ export class BulkService {
     });
     return result;
   }
+}
+
+/** POSTS_PUBLISH no papel efetivo da sub-conta (a rota só exigiu POSTS_EDIT). */
+function canPublish(): boolean {
+  const { agencyRole, locationRole } = tenantContext.get();
+  return !!agencyRole && can({ agencyRole, locationRole }, 'POSTS_PUBLISH');
 }

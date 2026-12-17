@@ -13,6 +13,8 @@ import {
   type ImportRowInput,
   IMPORTS_LIST_LIMIT,
   type ImportUndoResponse,
+  LABEL_NAME_MAX,
+  labelKey,
   normalizeAccountName,
   parseImportDateTime,
   parseImportFormat,
@@ -20,6 +22,9 @@ import {
   type PostTargetStatus,
   type SocialPlatform,
   splitImportAccounts,
+  splitImportTags,
+  TAGS_PER_POST_MAX,
+  TAGS_PER_POST_MESSAGE,
   validateComment,
   validateTarget,
 } from '@crmsociais/shared';
@@ -31,6 +36,7 @@ import { AuditService } from '../audit/audit.service';
 import { DispatchService } from '../posts/dispatch.service';
 import { forbidden } from '../posts/posts.errors';
 import { PostsService } from '../posts/posts.service';
+import { resolveTagNames } from '../labels/label-store';
 import { importAlreadyUndone, importInvalidRows, importNotFound } from './imports.errors';
 
 /** Destinos que ainda não saíram: o post inteiro pode ser apagado ao desfazer (LOP-04.6, seção 3.4). */
@@ -81,6 +87,10 @@ interface ImportAccount {
 interface CheckedRow extends ImportPreviewRow {
   /** Formato de cada conta encontrada (o da célula ou o padrão da rede). */
   targets: { accountId: string; format: PostFormat }[];
+  /** Categoria ativa casada pelo nome (CAT-03.4); `null` sem categoria. */
+  categoryId: string | null;
+  /** Tags da célula, sem `#` e sem repetir; criadas no commit se faltarem. */
+  tagNames: string[];
 }
 
 /**
@@ -114,6 +124,9 @@ export class ImportsService {
     const checked = await this.check(locationId, input.rows);
     const invalid = checked.filter((row) => !row.ok);
     if (invalid.length > 0) throw importInvalidRows(invalid.map(toPreview));
+
+    // CAT-03.4: as tags que faltam nascem antes dos posts (no commit, não na prévia), dentro do teto.
+    const tagIdOf = await this.resolveTags(locationId, checked);
 
     const record = await this.prisma.db.postImport.create({
       data: {
@@ -154,6 +167,8 @@ export class ImportsService {
             firstCommentOverride: null,
             options: {},
           })),
+          categoryId: row.categoryId,
+          tagIds: [...new Set(row.tagNames.map((name) => tagIdOf.get(labelKey(name))!))],
         };
         const postId = (await this.posts.create(locationId, userId, body)).id;
         if (await this.link(locationId, record.id, postId)) {
@@ -324,6 +339,19 @@ export class ImportsService {
     });
   }
 
+  /** As tags de todas as linhas, criando as que faltam numa transação só; chave → id. */
+  private async resolveTags(locationId: string, rows: CheckedRow[]): Promise<Map<string, string>> {
+    const names = rows.flatMap((row) => row.tagNames);
+    if (names.length === 0) return new Map();
+    return this.prisma.tenantTransaction(async (tx) => {
+      const { tags, created } = await resolveTagNames(tx, locationId, names);
+      for (const tag of created) {
+        await this.audit.record({ action: 'tag.created', entity: 'tag', entityId: tag.id }, tx);
+      }
+      return new Map(tags.map((tag) => [labelKey(tag.name), tag.id]));
+    });
+  }
+
   private async isUndone(locationId: string, importId: string): Promise<boolean> {
     const record = await this.prisma.db.postImport.findFirst({
       where: { id: importId, locationId },
@@ -350,16 +378,22 @@ export class ImportsService {
 
   /** Validação de cada linha (LOP-04.2), com as contas e o fuso da sub-conta. */
   private async check(locationId: string, rows: ImportRowInput[]): Promise<CheckedRow[]> {
-    const [location, accounts] = await Promise.all([
+    const [location, accounts, categories] = await Promise.all([
       this.prisma.db.location.findFirstOrThrow({ where: { id: locationId }, select: { timezone: true } }),
       this.prisma.db.socialAccount.findMany({
         where: { locationId, status: { not: 'DISCONNECTED' } },
         select: { id: true, platform: true, name: true, username: true },
       }),
+      // CAT-03.4: só as categorias ativas casam.
+      this.prisma.db.postCategory.findMany({
+        where: { locationId, archivedAt: null },
+        select: { id: true, nameKey: true },
+      }),
     ]);
     const lookup = accountLookup(accounts);
+    const categoryOf = new Map(categories.map((c) => [c.nameKey, c.id]));
     const now = Date.now();
-    return rows.map((row) => checkRow(row, location.timezone, lookup, now));
+    return rows.map((row) => checkRow(row, location.timezone, lookup, categoryOf, now));
   }
 }
 
@@ -383,6 +417,7 @@ function checkRow(
   row: ImportRowInput,
   timeZone: string,
   lookup: (value: string) => ImportAccount[],
+  categoryOf: ReadonlyMap<string, string>,
   now: number,
 ): CheckedRow {
   const errors: ImportRowError[] = [];
@@ -442,6 +477,24 @@ function checkRow(
     }
   }
 
+  // Categoria e tags (CAT-03.4): a categoria precisa existir e estar ativa; as tags são criadas.
+  let categoryId: string | null = null;
+  const category = row.category.trim();
+  if (category !== '') {
+    categoryId = categoryOf.get(labelKey(category)) ?? null;
+    if (!categoryId) fail('category', `Categoria "${category}" não encontrada entre as ativas`);
+  }
+  const tagNames = splitImportTags(row.tags);
+  if (tagNames.length > TAGS_PER_POST_MAX) fail('tags', TAGS_PER_POST_MESSAGE);
+  for (const name of tagNames) {
+    if (name.length > LABEL_NAME_MAX) {
+      fail(
+        'tags',
+        `A tag "${[...name].slice(0, LABEL_NAME_MAX).join('')}…" passa de ${LABEL_NAME_MAX} caracteres`,
+      );
+    }
+  }
+
   return {
     line: row.line,
     ok: errors.length === 0,
@@ -450,10 +503,17 @@ function checkRow(
     accountIds: [...found.keys()],
     format: parsed ?? null,
     targets,
+    categoryId,
+    tagNames,
   };
 }
 
-const toPreview = ({ targets: _targets, ...row }: CheckedRow): ImportPreviewRow => row;
+const toPreview = ({
+  targets: _targets,
+  categoryId: _category,
+  tagNames: _tags,
+  ...row
+}: CheckedRow): ImportPreviewRow => row;
 
 /** POSTS_PUBLISH no papel efetivo da sub-conta (a rota só exigiu POSTS_EDIT). */
 function canPublish(): boolean {

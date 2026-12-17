@@ -18,6 +18,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { captionPreview, thumbnailOf } from './post-view';
 import { escapeLike } from '../../common/db/escape-like';
+import { LABELS_SELECT, labelFilterSql, labelsOf, originOf } from '../labels/label-store';
 
 const WINDOW_MS = POST_CONFLICT_WINDOW_MIN * 60_000;
 /** Regra 2.5: destinos que ainda vão sair ou já saíram; rascunho, cancelado e falho não conflitam. */
@@ -42,7 +43,7 @@ export class CalendarService {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  /** CMP-01.1–01.3, CMP-02.1–02.5, CMP-03.1, CMP-03.2, CMP-NF1. */
+  /** CMP-01.1–01.3, CMP-02.1–02.5, CMP-03.1, CMP-03.2, CMP-NF1, CAT-04.2. */
   query(locationId: string, query: CalendarQueryInput): Promise<CalendarResponse> {
     return this.prisma.tenantTransaction(async (tx) => {
       const { timezone } = await tx.location.findFirstOrThrow({
@@ -128,7 +129,10 @@ export class CalendarService {
         plannedAt: true,
         seriesId: true,
         queueId: true,
+        importId: true,
         approvalStatus: true,
+        // Cor da categoria no cartão e tags (CAT-04.1).
+        ...LABELS_SELECT,
         media: {
           orderBy: { position: 'asc' },
           take: 1,
@@ -167,6 +171,8 @@ export class CalendarService {
         seriesId: post.seriesId,
         queueId: post.queueId,
         approvalStatus: post.approvalStatus,
+        labels: labelsOf(post),
+        origin: originOf(post),
         // Regra 2.6 (Regra 2.1 da spec 02): há o que mover e nada saiu para publicação.
         reschedulable:
           post.targets.some((t) => RESCHEDULABLE.has(t.status)) &&
@@ -207,6 +213,8 @@ function filtersSql(locationId: string, { start, end }: Range, query: CalendarQu
     );
   }
   if (query.q) parts.push(Prisma.sql`p.search_text LIKE ${`%${escapeLike(normalizeSearch(query.q))}%`}`);
+  // CAT-04.2: categoria (ou "Sem categoria"), qualquer uma das tags e origem.
+  parts.push(...labelFilterSql(query));
   return Prisma.join(parts, ' AND ');
 }
 

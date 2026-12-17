@@ -3,6 +3,8 @@ import {
   isoWeekdayOfDate,
   localDate,
   type PostDetail,
+  type PostLabels,
+  type PostLabelsInput,
   type PostStatus,
   QUEUE_HORIZON_DAYS,
   QUEUE_ITEMS_MAX,
@@ -33,6 +35,7 @@ import { captionPreview, POST_DETAIL_INCLUDE, thumbnailOf, toPostDetail } from '
 import { postNotFound, validationError } from '../posts/posts.errors';
 import { PostsService } from '../posts/posts.service';
 import { createFromContent, readContent } from '../posts/series-store';
+import { labelsAuditData, readPostLabels, writePostLabels } from '../labels/label-store';
 import { QueueFillService } from './queue-fill.service';
 import { itemUses, lockQueue, toSlotInputs, toSlotNumbers } from './queue-store';
 import {
@@ -202,6 +205,7 @@ export class QueuesService {
       ...toPostDetail(template, this.env.MEDIA_PUBLIC_URL),
       queueId: item.queue.id,
       queue: item.queue,
+      origin: 'QUEUE',
     };
   }
 
@@ -451,6 +455,58 @@ export class QueuesService {
     });
     await this.after(locationId, queueId, replanned, false);
     return this.getItem(locationId, queueId, itemId);
+  }
+
+  /**
+   * CAT-03.3: categoria e tags do item valem para o modelo e para os posts do item que ainda vão
+   * sair (rascunho, agendado ou retido). Não muda a versão do modelo nem o plano: os posts não
+   * contam como mexidos (FIL-04.3) e nada é replanejado.
+   */
+  async setItemLabels(
+    locationId: string,
+    queueId: string,
+    itemId: string,
+    input: PostLabelsInput,
+  ): Promise<PostLabels> {
+    let labels: PostLabels | undefined;
+    await this.write(locationId, queueId, async (tx) => {
+      const item = await findItem(tx, locationId, queueId, itemId);
+      await tx.$queryRaw`SELECT id FROM posts
+        WHERE id = ${item.templatePostId}::uuid AND location_id = ${locationId}::uuid FOR NO KEY UPDATE`;
+      const change = { categoryId: input.categoryId, tagIds: input.tagIds };
+      const result = await writePostLabels(tx, locationId, item.templatePostId, change);
+      // A trava segue a ordem por id, como as outras escritas em vários posts (sem deadlock).
+      const upcoming = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM posts
+        WHERE queue_item_id = ${itemId}::uuid AND location_id = ${locationId}::uuid
+          AND deleted_at IS NULL AND NOT is_series_template
+          AND status::text IN (${Prisma.join(UPCOMING)})
+        ORDER BY id
+        FOR NO KEY UPDATE`;
+      let posts = 0;
+      for (const { id } of upcoming) {
+        if (await writePostLabels(tx, locationId, id, change, { categoryChecked: true })) posts += 1;
+      }
+      if (result || posts > 0) {
+        await this.audit.record(
+          {
+            action: 'post.labels_changed',
+            entity: 'post',
+            entityId: item.templatePostId,
+            data: {
+              queueId,
+              queueItemId: itemId,
+              posts,
+              ...(result && labelsAuditData(result.before, result.after)),
+            },
+          },
+          tx,
+        );
+      }
+      labels = await readPostLabels(tx, locationId, item.templatePostId);
+      return false;
+    });
+    return labels!;
   }
 
   /** FIL-02.4: o modelo é apagado (lógico) e o item sai; os posts dele ficam sem item. */

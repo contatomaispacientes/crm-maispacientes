@@ -64,6 +64,9 @@ const snapshot = async (locationId: string) => ({
   approvalLinks: await db.approvalLink.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   queues: await db.contentQueue.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   queueItems: await db.contentQueueItem.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
+  categories: await db.postCategory.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
+  tags: await db.postTag.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
+  tagLinks: await db.postTagLink.findMany({ where: { locationId }, orderBy: { tagId: 'asc' } }),
   oauthFlows: await redis.keys('oauth:flow:*'),
 });
 
@@ -168,6 +171,8 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
           queueId: randomUUID(),
           itemId: randomUUID(),
           linkId: randomUUID(),
+          categoryId: randomUUID(),
+          tagId: randomUUID(),
           postId: posts[locationId]!,
           targetId: targets[locationId]!,
         });
@@ -192,6 +197,8 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
         queueId: randomUUID(),
         itemId: randomUUID(),
         linkId: randomUUID(),
+        categoryId: randomUUID(),
+        tagId: randomUUID(),
         postId: posts[ids.locationB1]!,
         targetId: targets[ids.locationB1]!,
       });

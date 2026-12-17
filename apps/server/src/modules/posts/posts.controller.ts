@@ -103,11 +103,15 @@ export class PostsController {
     return this.posts.ids(locationId, query);
   }
 
-  @Requires('POSTS_PUBLISH')
+  // POSTS_EDIT basta para marcar (CAT-06.1); o service exige POSTS_PUBLISH para adiar, cancelar e apagar.
+  @Requires('POSTS_EDIT')
   @RateLimit('posts_bulk')
   @Post('bulk')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Adiar, cancelar ou apagar vários posts, cada um de forma independente' })
+  @ApiOperation({
+    summary:
+      'Adiar, cancelar, apagar, definir categoria ou adicionar tags em vários posts, cada um de forma independente',
+  })
   bulk(
     @Param('locationId', uuid) locationId: string,
     @Body(new ZodValidationPipe(BulkBody)) body: BulkBodyInput,
