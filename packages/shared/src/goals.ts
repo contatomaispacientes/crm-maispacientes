@@ -149,8 +149,12 @@ export const ALERT_LIMITS = Object.freeze({
 
 /** Hora local a partir da qual a varredura confere os alertas do dia (MTA-03.1 a 03.3). */
 export const ALERTS_LOCAL_HOUR = 9;
-/** Dia local do alerta de queda de engajamento (MTA-03.2) e do de metas abaixo do ritmo (MTA-03.3). */
-export const ENGAGEMENT_DROP_DAY = 1;
+/**
+ * Dia local do alerta de queda de engajamento (MTA-03.2): o dia 8, para que os posts do fim do mês
+ * que fechou já estejam em T+7d (métricas maduras). Compara o mês anterior ao atual com o antes dele.
+ */
+export const ENGAGEMENT_DROP_DAY = 8;
+/** Dia local do alerta de metas abaixo do ritmo (MTA-03.3). */
 export const GOALS_BEHIND_DAY = 20;
 /** Mínimo de posts publicados em cada um dos dois meses para comparar a taxa (MTA-03.2). */
 export const ENGAGEMENT_DROP_MIN_POSTS = 5;

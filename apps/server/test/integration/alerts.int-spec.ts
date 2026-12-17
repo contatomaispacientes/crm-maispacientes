@@ -257,21 +257,21 @@ describe('varredura dos alertas', () => {
   });
 
   it('[MTA-03.1][MTA-03.2][MTA-03.3][MTA-NF2] hora das 09:00 sem varredura: a das 14:00 enfileira, e o dia não se repete', async () => {
-    await sweep(sp('2026-11-10', 8, 10));
+    await sweep(sp('2026-11-08', 8, 10));
     expect(await jobsFor([ids.locationA1])).toHaveLength(0);
     // Deploy ou troca de líder: nenhuma varredura das 09:00 às 13:59.
-    await sweep(sp('2026-11-10', 14, 10));
-    expect((await jobsFor([ids.locationA1])).map((j) => j.data.localDate)).toEqual(['2026-11-10']);
-    await sweep(sp('2026-11-10', 15, 10));
-    await sweep(sp('2026-11-10', 23, 50));
+    await sweep(sp('2026-11-08', 14, 10));
+    expect((await jobsFor([ids.locationA1])).map((j) => j.data.localDate)).toEqual(['2026-11-08']);
+    await sweep(sp('2026-11-08', 15, 10));
+    await sweep(sp('2026-11-08', 23, 50));
     expect(await jobsFor([ids.locationA1])).toHaveLength(1);
     // Dia seguinte: nada antes das 09:00; depois, o job do dia novo.
-    await sweep(sp('2026-11-11', 0, 10));
+    await sweep(sp('2026-11-09', 0, 10));
     expect(await jobsFor([ids.locationA1])).toHaveLength(1);
-    await sweep(sp('2026-11-11', 9, 10));
+    await sweep(sp('2026-11-09', 9, 10));
     expect((await jobsFor([ids.locationA1])).map((j) => j.data.localDate).sort()).toEqual([
-      '2026-11-10',
-      '2026-11-11',
+      '2026-11-08',
+      '2026-11-09',
     ]);
   });
 
@@ -420,41 +420,43 @@ describe('Sem posts agendados', () => {
 });
 
 describe('Queda de engajamento', () => {
-  // Dia 1 de novembro: compara outubro (mês que fechou) com setembro.
-  const day1 = '2026-11-01';
+  // Dia 8 de novembro: compara outubro (mês que fechou, já em T+7d) com setembro.
+  const day8 = '2026-11-08';
 
   beforeEach(async () => {
     // Algo agendado: o alerta de sem posts não entra nestes testes.
-    await seedPending({ status: 'SCHEDULED', runAt: new Date(sp(day1, 9).getTime() + DAY) });
+    await seedPending({ status: 'SCHEDULED', runAt: new Date(sp(day8, 9).getTime() + DAY) });
   });
 
   it('[MTA-03.2] queda de 40% (5% → 3%) com 5 posts em cada mês: notifica com as duas taxas', async () => {
     await month('2026-09', 5, 49);
     await month('2026-10', 5, 29);
-    expect(await check(day1)).toEqual({ notified: ['ENGAGEMENT_DROP'] });
+    expect(await check(day8)).toEqual({ notified: ['ENGAGEMENT_DROP'] });
     const rows = await notificationsOf('ENGAGEMENT_DROP');
     expect(rows.map((r) => r.userId).sort()).toEqual([owner, manager].sort());
     expect(rows[0]!.data).toEqual({ month: '2026-10', previousRate: 5, rate: 3, dropPct: 40 });
     expect(rows[0]!.dedupeKey).toMatch(new RegExp(`^engagement-drop:${ids.locationA1}:2026-10:`));
     // Mesmo mês de novo (job repetido): nada novo.
-    await check(day1);
+    await check(day8);
     expect(await notificationsOf('ENGAGEMENT_DROP')).toHaveLength(2);
   });
 
   it('[MTA-03.2] queda menor que X e outro dia do mês: sem alerta; X ajustado', async () => {
     await month('2026-09', 5, 49);
     await month('2026-10', 5, 39);
-    expect(await check(day1)).toEqual({ notified: [] });
-    // X ajustado para 20: a queda de 20% passa a contar.
-    await settings({ engagementDropPct: 20 });
-    expect(await check('2026-11-02')).toEqual({ notified: [] });
-    expect(await check(day1)).toEqual({ notified: ['ENGAGEMENT_DROP'] });
+    expect(await check(day8)).toEqual({ notified: [] });
+    // X ajustado para 20: a queda de 20% passa a contar, só no dia 8 (o dia 1 não confere mais).
+    // Sem o alerta de sem posts: o agendado do beforeEach fica fora da janela vista do dia 1.
+    await settings({ engagementDropPct: 20, noPostsEnabled: false });
+    expect(await check('2026-11-01')).toEqual({ notified: [] });
+    expect(await check('2026-11-07')).toEqual({ notified: [] });
+    expect(await check(day8)).toEqual({ notified: ['ENGAGEMENT_DROP'] });
   });
 
   it('[MTA-03.2] menos de 5 posts em um dos meses: sem alerta', async () => {
     await month('2026-09', 5, 49);
     await month('2026-10', 4, 9);
-    expect(await check(day1)).toEqual({ notified: [] });
+    expect(await check(day8)).toEqual({ notified: [] });
     expect(await notificationsOf('ENGAGEMENT_DROP')).toHaveLength(0);
   });
 
@@ -462,7 +464,7 @@ describe('Queda de engajamento', () => {
     await month('2026-09', 5, 49);
     await month('2026-10', 5, 9);
     await settings({ engagementDropEnabled: false });
-    expect(await check(day1)).toEqual({ notified: [] });
+    expect(await check(day8)).toEqual({ notified: [] });
   });
 });
 

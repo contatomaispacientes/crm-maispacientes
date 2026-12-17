@@ -133,7 +133,7 @@ export class AlertsService {
   }
 
   /**
-   * MTA-03.2: taxa do mês que fechou contra a do mês anterior a ele, com ao menos 5 posts em cada,
+   * MTA-03.2 (dia 8): taxa do mês que fechou (o anterior ao mês do job, não "ontem") contra a do mês anterior a ele, com ao menos 5 posts em cada,
    * pela mesma conta dos KPIs (overview de cada mês inteiro).
    */
   private async engagementDrop(
