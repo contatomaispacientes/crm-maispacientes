@@ -13,10 +13,11 @@ import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import Redis from 'ioredis';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { runInTenant } from '../../src/common/tenant/tenant-context';
 import type { PrismaClient } from '../../src/generated/prisma/client';
 import { REDIS, whenRedisReady } from '../../src/infra/redis/redis.module';
+import { AuditService } from '../../src/modules/audit/audit.service';
 import { QueueFillService } from '../../src/modules/queues/queue-fill.service';
 import { SeriesService } from '../../src/modules/posts/series.service';
 import { seedTenants, superClient, type TenantFixture } from '../db';
@@ -53,6 +54,7 @@ async function as(role: Role = 'MANAGER', locationId = ids.locationA1) {
     resolveTags: (names: string[]) => call('post', '/tags/resolve').send({ names }),
     renameTag: (id: string, body: object) => call('patch', `/tags/${id}`).send(body),
     deleteTag: (id: string) => call('delete', `/tags/${id}`),
+    updateQueue: (id: string, body: object) => call('patch', `/queues/${id}`).send(body),
     labels: (postId: string, body: object) => call('put', `/posts/${postId}/labels`).send(body),
     createPost: (body: object) => call('post', '/posts').send(body),
     post: (id: string) => call('get', `/posts/${id}`),
@@ -563,6 +565,47 @@ describe('marcar posts (CAT-03)', () => {
     expect((await labelsOfPost(template.templatePostId)).categoryId).toBe(other.id);
   });
 
+  it('[CAT-03.1][CAT-03.3] fila: post marcado sozinho conta como mexido e fica no replanejamento', async () => {
+    const tag = await seedTag('sempre');
+    const source = await seedDraft();
+    const api = await as();
+    const weekday = (days: number) => isoWeekdayOfDate(addDays(localDate(new Date(), TZ), days));
+    const queue = await api.createQueue({
+      name: 'Dicas',
+      slots: [2, 3, 4].map((d) => ({ weekday: weekday(d), time: '09:00' })),
+      recycle: true,
+      minRepeatDays: 7,
+    });
+    expect(queue.status, JSON.stringify(queue.body)).toBe(201);
+    const item = await api.addItem(queue.body.id, { fromPostId: source, removeSource: true });
+    expect(item.status, JSON.stringify(item.body)).toBe(201);
+    await runInTenant({ agencyId: ids.agencyA, locationId: ids.locationA1 }, () =>
+      app.get(QueueFillService).fill(ids.locationA1, queue.body.id),
+    );
+    const posts = await db.post.findMany({
+      where: { queueId: queue.body.id, deletedAt: null, isSeriesTemplate: false },
+      orderBy: { queueSlotAt: 'asc' },
+      select: { id: true },
+    });
+    expect(posts.length).toBeGreaterThan(1);
+    const [marked, untouched] = [posts[0]!.id, posts[1]!.id];
+    const res = await api.labels(marked, { categoryId: null, tagIds: [tag.id] });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+
+    // Mudar os horários replaneja: os intocados saem; o marcado fica, com a tag.
+    const update = await api.updateQueue(queue.body.id, {
+      slots: [2, 3, 4, 5].map((d) => ({ weekday: weekday(d), time: '09:00' })),
+    });
+    expect(update.status, JSON.stringify(update.body)).toBe(200);
+    const kept = await db.post.findUniqueOrThrow({
+      where: { id: marked },
+      select: { deletedAt: true, tagLinks: { select: { tagId: true } } },
+    });
+    expect(kept.deletedAt).toBeNull();
+    expect(kept.tagLinks.map((l) => l.tagId)).toEqual([tag.id]);
+    expect((await db.post.findUniqueOrThrow({ where: { id: untouched } })).deletedAt).not.toBeNull();
+  });
+
   it('[CAT-03.4] CSV: categoria precisa existir e estar ativa; tags são criadas no commit (não na prévia)', async () => {
     const account = await db.socialAccount.findUniqueOrThrow({ where: { id: accountId } });
     const date = addDays(localDate(new Date(), TZ), 5).split('-').reverse().join('/');
@@ -661,6 +704,73 @@ describe('marcar posts (CAT-03)', () => {
     expect(audit.data).toMatchObject({ total: 2, succeeded: 1, failed: { POST_TAG_LIMIT: 1 } });
   });
 
+  it('[CAT-03.5] ação em massa: categoria arquivada no meio do laço vira falha por post, com auditoria', async () => {
+    const category = await seedCategory('Massa');
+    const postIds = [await seedDraft(), await seedDraft(), await seedDraft()].sort();
+    const audit = app.get(AuditService);
+    const record = audit.record.bind(audit);
+    let archived = false;
+    const spy = vi.spyOn(audit, 'record').mockImplementation(async (...args) => {
+      const result = await record(...args);
+      // Outra pessoa arquiva a categoria logo depois do primeiro post marcado.
+      if (args[0].action === 'post.labels_changed' && !archived) {
+        archived = true;
+        await db.postCategory.update({ where: { id: category.id }, data: { archivedAt: new Date() } });
+      }
+      return result;
+    });
+    try {
+      const res = await (
+        await as('EDITOR')
+      ).bulk({ action: 'SET_CATEGORY', postIds, categoryId: category.id });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body).toMatchObject({ total: 3, succeeded: 1 });
+      expect(res.body.failed).toHaveLength(2);
+      for (const failure of res.body.failed) {
+        expect(failure).toMatchObject({
+          code: 'POST_VALIDATION_FAILED',
+          message: expect.stringContaining('arquivada'),
+        });
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await db.post.count({ where: { id: { in: postIds }, categoryId: category.id } })).toBe(1);
+    const log = await db.auditLog.findFirstOrThrow({
+      where: {
+        action: 'post.bulk_action',
+        locationId: ids.locationA1,
+        data: { path: ['action'], equals: 'SET_CATEGORY' },
+      },
+    });
+    expect(log.data).toMatchObject({ total: 3, succeeded: 1, failed: { POST_VALIDATION_FAILED: 2 } });
+  });
+
+  it('[CAT-03.1][CAT-06.2] apagar categoria ou tag enquanto alguém marca → 404, nunca 500', async () => {
+    const api = await as();
+    for (const kind of ['category', 'tag'] as const) {
+      const postId = await seedDraft();
+      const category = await seedCategory(`Corrida ${kind}`);
+      const tag = await seedTag(`corrida-${kind}`);
+      let marking: Promise<request.Response> | undefined;
+      // O apagar fica aberto (linha travada) enquanto o pedido de marcação chega.
+      await db.$transaction(async (tx) => {
+        if (kind === 'category') await tx.postCategory.delete({ where: { id: category.id } });
+        else await tx.postTag.delete({ where: { id: tag.id } });
+        marking = (
+          kind === 'category'
+            ? api.labels(postId, { categoryId: category.id, tagIds: [] })
+            : api.labels(postId, { categoryId: null, tagIds: [tag.id] })
+        ).then((res) => res);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      });
+      const res = await marking!;
+      expect(res.status, JSON.stringify(res.body)).toBe(404);
+      expect(res.body.error.code).toBe(kind === 'category' ? 'CATEGORY_NOT_FOUND' : 'TAG_NOT_FOUND');
+      expect(await labelsOfPost(postId)).toEqual({ categoryId: null, tagLinks: [] });
+    }
+  });
+
   it('[CAT-03.6] origem: Fila, Recorrente, CSV e Composer, nessa precedência', async () => {
     const composer = await seedDraft();
     const csv = await seedDraft();
@@ -714,9 +824,6 @@ describe('filtros (CAT-04.2)', () => {
       },
     });
     await db.post.update({ where: { id: imported! }, data: { importId: imp.id } });
-    // Categoria e tag de outra sub-conta não casam com nada.
-    const foreignCategory = await seedCategory('Dica', ids.locationA2);
-
     const api = await as('VIEWER');
     const range = `from=${day}&to=${day}`;
     const calendarIds = async (filter: string) => {
@@ -740,7 +847,6 @@ describe('filtros (CAT-04.2)', () => {
       expect(await fetch(`tagIds=${tag.id},${otherTag.id}`)).toEqual([withTag]);
       expect(await fetch(`origins=CSV`)).toEqual([imported]);
       expect(await fetch(`origins=COMPOSER&categoryIds=NONE`)).toEqual(sorted(withTag, plain));
-      expect(await fetch(`categoryIds=${foreignCategory.id}`)).toEqual([]);
     }
     const ids2 = await api.ids(`?categoryIds=${category.id}`);
     expect(ids2.body).toEqual({ ids: [withCategory], total: 1 });
@@ -798,6 +904,33 @@ describe('isolamento e limites (CAT-06)', () => {
     expect(await labelsOfPost(postId)).toEqual({ categoryId: null, tagLinks: [] });
     const list = await api.categories();
     expect(list.body.items).toEqual([]);
+  });
+
+  it('[CAT-06.2][CAT-04.2] filtro com categoria ou tag de outra sub-conta (ou apagada) → 404 no calendário, na lista e nos ids', async () => {
+    const day = addDays(localDate(new Date(), TZ), 3);
+    const foreignCategory = await seedCategory('Dica', ids.locationA2);
+    const foreignTag = await seedTag('cardio', ids.locationA2);
+    const gone = await seedCategory('Apagada');
+    await db.postCategory.delete({ where: { id: gone.id } });
+    const own = await seedCategory('Própria');
+    const api = await as('VIEWER');
+    for (const [filter, code] of [
+      [`categoryIds=${foreignCategory.id}`, 'CATEGORY_NOT_FOUND'],
+      [`categoryIds=NONE,${gone.id}`, 'CATEGORY_NOT_FOUND'],
+      [`categoryIds=${own.id},${foreignCategory.id}`, 'CATEGORY_NOT_FOUND'],
+      [`tagIds=${foreignTag.id}`, 'TAG_NOT_FOUND'],
+    ] as const) {
+      for (const res of [
+        await api.calendar(`from=${day}&to=${day}&${filter}`),
+        await api.list(`?${filter}`),
+        await api.ids(`?${filter}`),
+      ]) {
+        expect(res.status, `${filter} ${JSON.stringify(res.body)}`).toBe(404);
+        expect(res.body.error.code).toBe(code);
+      }
+    }
+    // Só "Sem categoria" e ids da própria sub-conta seguem respondendo.
+    expect((await api.calendar(`from=${day}&to=${day}&categoryIds=NONE,${own.id}`)).status).toBe(200);
   });
 
   it('[CAT-06.3] leitura: o 121º pedido no minuto → 429 RATE_LIMITED com Retry-After', async () => {

@@ -18,7 +18,13 @@ import { Prisma } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { captionPreview, thumbnailOf } from './post-view';
 import { escapeLike } from '../../common/db/escape-like';
-import { LABELS_SELECT, labelFilterSql, labelsOf, originOf } from '../labels/label-store';
+import {
+  assertLabelFilterExists,
+  LABELS_SELECT,
+  labelFilterSql,
+  labelsOf,
+  originOf,
+} from '../labels/label-store';
 
 const WINDOW_MS = POST_CONFLICT_WINDOW_MIN * 60_000;
 /** Regra 2.5: destinos que ainda vão sair ou já saíram; rascunho, cancelado e falho não conflitam. */
@@ -50,6 +56,8 @@ export class CalendarService {
         where: { id: locationId },
         select: { timezone: true },
       });
+      // CAT-06.2: categoria ou tag de outra sub-conta (ou apagada) no filtro → 404.
+      await assertLabelFilterExists(tx, locationId, query);
       const range: Range = {
         start: startOfDayInTimeZone(query.from, timezone),
         end: startOfDayInTimeZone(query.to, timezone, 1),

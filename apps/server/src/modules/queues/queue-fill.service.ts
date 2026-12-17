@@ -319,17 +319,49 @@ export class QueueFillService {
     if (targets.length === 0 || !targets.every((t) => CANCELABLE_TARGETS.includes(t.status))) return true;
     const post = await tx.post.findFirstOrThrow({
       where: { id: postId, locationId },
-      select: { version: true, updatedBy: true, queueSlotAt: true, scheduledAt: true, plannedAt: true },
+      select: {
+        version: true,
+        updatedBy: true,
+        queueSlotAt: true,
+        scheduledAt: true,
+        plannedAt: true,
+        queueItemId: true,
+        categoryId: true,
+        tagLinks: { select: { tagId: true } },
+      },
     });
     // Editado, ou agendado, movido ou cancelado por uma pessoa (o agendamento não muda a versão).
     if (post.version !== 1 || post.updatedBy !== null) return true;
     // Arrastado no calendário: o agendamento não muda a versão, só o horário.
     const at = post.scheduledAt ?? post.plannedAt;
     if (at?.getTime() !== post.queueSlotAt?.getTime()) return true;
+    // Marcado sozinho (CAT-03.1): `PUT …/labels` não muda versão nem `updated_by`, então a marcação
+    // diferente da do modelo do item conta como mexida. A do item (`setItemLabels`) vale para o
+    // modelo e para estes posts juntos, e não conta.
+    if (post.queueItemId && (await this.labelsDifferFromItem(tx, locationId, post))) return true;
     const decided = await tx.postApprovalEvent.count({
       where: { postId, locationId, OR: [{ userId: { not: null } }, { linkId: { not: null } }] },
     });
     return decided > 0;
+  }
+
+  /** Categoria ou tags do post diferentes das do modelo do item (sem o item, não há com o que comparar). */
+  private async labelsDifferFromItem(
+    tx: TenantTx,
+    locationId: string,
+    post: { queueItemId: string | null; categoryId: string | null; tagLinks: { tagId: string }[] },
+  ): Promise<boolean> {
+    const item = await tx.contentQueueItem.findFirst({
+      where: { id: post.queueItemId!, locationId },
+      select: {
+        template: { select: { categoryId: true, tagLinks: { select: { tagId: true } } } },
+      },
+    });
+    if (!item) return false;
+    const { template } = item;
+    if (template.categoryId !== post.categoryId) return true;
+    const tags = new Set(template.tagLinks.map((link) => link.tagId));
+    return tags.size !== post.tagLinks.length || post.tagLinks.some((link) => !tags.has(link.tagId));
   }
 
   /**
