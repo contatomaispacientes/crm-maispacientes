@@ -604,6 +604,36 @@ Teto de 10 tags por post conferido no service (na transação, com o post travad
 
 Roles: `crm_app` com DML nas três tabelas novas e na coluna nova; `crm_system` sem acesso (`REVOKE ALL` do privilégio padrão nas três; `posts.category_id` fica fora dos grants por coluna).
 
+## Tabelas da spec 13 (Metas e alertas) — spec aprovada
+
+Enum novo: `goal_metric` (`POSTS`, `REACH`, `ENGAGEMENT_RATE`, `FOLLOWER_GROWTH`). `notification_kind` ganha `NO_POSTS_SCHEDULED`, `ENGAGEMENT_DROP` e `GOALS_BEHIND`; `notification_group` ganha `ALERTS` (`ALTER TYPE … ADD VALUE`).
+
+Classe Tenant (`ENABLE` + `FORCE`, política por `app.location_id`). Alertas sem estado gravado: a repetição é contida pela `dedupe_key` da notificação, com o período (ADR-029).
+
+### location_goals — classe Tenant · PK (`location_id`, `metric`)
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| location_id | uuid FK → locations | |
+| metric | `goal_metric` | Uma meta por indicador |
+| target | numeric(14,4) | CHECK `> 0`; mínimo, máximo e casas de cada indicador no zod (`GOAL_LIMITS`); Taxa de engajamento em percentual (`3` = 3%) |
+| updated_by | uuid FK → users | |
+| updated_at | timestamptz | |
+
+### location_alert_settings — classe Tenant · PK `location_id`
+Sem linha = padrões (`ALERT_DEFAULTS`: os três ligados, N = 5, X = 30).
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| location_id | uuid FK → locations | |
+| no_posts_enabled | boolean | Padrão `true` |
+| no_posts_days | smallint | Padrão 5; CHECK 1 a 14 |
+| engagement_drop_enabled | boolean | Padrão `true` |
+| engagement_drop_pct | smallint | Padrão 30; CHECK 10 a 90 |
+| goals_behind_enabled | boolean | Padrão `true` |
+| updated_by | uuid FK → users | |
+| updated_at | timestamptz | |
+
+Roles: `crm_app` com DML nas duas; `crm_system` sem acesso (`REVOKE ALL` do privilégio padrão). A varredura dos alertas só lê `locations` (`id`, `agency_id`, `timezone`, `status`), que o `crm_system` já lia.
+
 ## Changelog
 
 | Data | Mudança |
@@ -625,3 +655,4 @@ Roles: `crm_app` com DML nas três tabelas novas e na coluna nova; `crm_system` 
 | 15/12/2026 | Spec 10, tarefa 1 (migration `20261220000000_metricas_tiktok_youtube`): o índice parcial do sweep `post_targets_metrics_published_at_idx` passa a cobrir Instagram, Facebook, TikTok e YouTube (`DROP INDEX` + `CREATE INDEX` com o mesmo nome, sem perda de dado); sem tabela, RLS nem grant novo. |
 | 16/12/2026 | Spec 11, tarefa 2 (migration `20261221000000_filas`): `content_queues` e `content_queue_items` (classe Tenant), função imutável `queue_slots_valid`, colunas `queue_id`, `queue_item_id` e `queue_slot_at` em `posts` com FKs compostas `ON DELETE SET NULL` por coluna; único (`location_id`, `lower(name)`), único parcial (`queue_id`, `queue_slot_at`) que inclui os apagados, índices (`location_id`, `created_at`), (`queue_id`, `position`) e (`queue_item_id`, `queue_slot_at`); além da seção 3.2: `slots` como `int[]` com CHECK de uma dimensão e sem nulos, CHECK do nome (1 a 60), `ON DELETE` das FKs para `users` e `locations` como nas outras tabelas (`RESTRICT`); `crm_system` lê só (`id`, `location_id`, `paused_at`, `filled_at`) de `content_queues`. |
 | 17/12/2026 | Spec 12, tarefa 2 (migration `20261222000000_categorias`): `post_categories`, `post_tags`, `post_tag_links` (classe Tenant), enum `category_color`, `posts.category_id` com FK composta `ON DELETE SET NULL (category_id)` e índice (`location_id`, `category_id`); únicos (`id`, `location_id`) e (`location_id`, `name_key`); além da seção 3.2: CHECK de `name_key` não vazia, `ON DELETE` das FKs para `users` e `locations` como nas outras tabelas (`RESTRICT`); `crm_system` sem acesso às três. |
+| 17/12/2026 | Spec 13, tarefa 2 (migration `20261223000000_metas`): `location_goals` e `location_alert_settings` (classe Tenant), enum `goal_metric`, `notification_kind` + `NO_POSTS_SCHEDULED`, `ENGAGEMENT_DROP`, `GOALS_BEHIND` e `notification_group` + `ALERTS` (`ADD VALUE` na transação da migration, sem usar os valores nela); CHECKs de alvo positivo, N de 1 a 14 e X de 10 a 90; FKs para `locations` e `users` com `ON DELETE RESTRICT`, como nas outras tabelas (a spec não fixava); `crm_system` sem acesso às duas. |
