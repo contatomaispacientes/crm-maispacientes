@@ -165,7 +165,7 @@ Teto de 10 tags por post conferido no service (dentro da transação, com o post
 - [x] 1. **Contratos no shared + ADR-028**
   - Itens de 3.3 com testes, rótulos de auditoria no web, ADR-028 (origem deduzida das colunas; categoria e tags como marcação fora da versão do post).
   - _Requisitos: CAT-01.1, CAT-02.1, CAT-02.3, CAT-03.6, CAT-06.3_
-- [ ] 2. **Schema com RLS**
+- [x] 2. **Schema com RLS**
   - Migration `20261222000000_categorias` (enum, três tabelas, coluna e índice em `posts`, FKs compostas, CHECKs, únicos, `ENABLE`/`FORCE`, políticas, grants), `data-model.md` no mesmo commit; ajuste de `rls-coverage`.
   - _Requisitos: CAT-01.3, CAT-02.2, CAT-06.2_
 
@@ -205,3 +205,4 @@ Teto de 10 tags por post conferido no service (dentro da transação, com o post
 | 16/12/2026 | Versão inicial em modo entrega. `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
 | 16/12/2026 | Aprovada pelo dono com as sete decisões da seção 5. |
 | 17/12/2026 | Tarefa 1 (contratos no shared, ADR-028). Detalhes que a spec não fixava: `labels` e `origin` em `PostSummary`/`PostDetail`/`CalendarItem` e `category`/`tags`/`origin` em `MetricsPostItem` entram **opcionais** até as tarefas 3 e 4 preencherem (como `done?` da spec 10), para o servidor seguir compilando; os filtros `categoryIds`/`tagIds`/`origins` também entram em `ListPostsQuery` (a Lista e a seleção "todos os que atendem aos filtros" usam essa query); `TagName` tira o `#` inicial em vez de recusar; `DELETE tags/:tagId` responde `{ postsCleared }` como o de categorias; auditoria ganha também `category.unarchived`; ação em massa ganha o motivo por post `POST_TAG_LIMIT` ("Adicionar tags" passaria de 10); `IMPORT_COLUMNS` ganha `category` e `tags` (o erro da linha usa o campo `category`) e o "Baixar modelo" já traz as duas colunas; helpers `postOriginOf`, `splitImportTags`, `stripTagHash`, `CATEGORY_COLOR_HEX`, `LABEL_ERROR_STATUS` e `BREAKDOWN_*`. As rotas novas usam limites nomeados que já existem (`metrics_read`, `posts_write`, `posts_bulk`), sem nome novo. Até a tarefa 3, `bulk` responde 501 a `SET_CATEGORY`/`ADD_TAGS` (nunca cai no `DELETE`). |
+| 17/12/2026 | Tarefa 2 (migration `20261222000000_categorias`, `data-model.md`): além da seção 3.2, CHECK de `name_key` não vazia nas duas tabelas e `ON DELETE RESTRICT` nas FKs para `users` e `locations` (como nas outras tabelas); `crm_system` com `REVOKE ALL` nas três tabelas. Teste novo `test/security/rls-categorias.int-spec.ts` (RLS, FKs compostas, cascatas, CHECKs, únicos e o `crm_system`) e linha nova no `rls-coverage`. |

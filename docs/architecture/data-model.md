@@ -561,6 +561,49 @@ O uso de um item = posts não apagados com o `queue_item_id` dele (planejados ou
 
 Roles: `crm_app` com DML nas duas tabelas novas e nas colunas novas; `crm_system` lê só `content_queues` (`id`, `location_id`, `paused_at`, `filled_at`) (`REVOKE` do privilégio padrão); nada de `content_queue_items` nem das colunas novas de `posts`.
 
+## Tabelas da spec 12 (Categorias e tags) — spec aprovada
+
+Enum novo: `category_color` (`SLATE`, `RED`, `ORANGE`, `AMBER`, `GREEN`, `TEAL`, `BLUE`, `PURPLE`).
+
+Classe Tenant (`ENABLE` + `FORCE`, política por `app.location_id`), com FKs compostas com `location_id` (ADR-018). A origem do post não é gravada: sai de `queue_id`, `series_id` e `import_id` (ADR-028). Categoria e tags são marcação fora de `posts.version`.
+
+### post_categories — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | Único (`id`, `location_id`), alvo da FK de `posts.category_id` |
+| location_id | uuid FK → locations | |
+| name | text | 1 a 40 caracteres (CHECK) |
+| name_key | text | `labelKey(name)` do shared (minúsculas, sem acentos, espaços colapsados), gravada pelo service; não vazia (CHECK); único (`location_id`, `name_key`) |
+| color | `category_color` | |
+| archived_at | timestamptz nulo | |
+| created_by | uuid FK → users | |
+| created_at, updated_at | timestamptz | |
+
+### post_tags — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | Único (`id`, `location_id`), alvo da FK de `post_tag_links` |
+| location_id | uuid FK → locations | |
+| name | text | 1 a 40 caracteres e sem `#` inicial (CHECK) |
+| name_key | text | Como acima; não vazia (CHECK); único (`location_id`, `name_key`) |
+| created_at, updated_at | timestamptz | |
+
+### post_tag_links — classe Tenant · PK (`post_id`, `tag_id`)
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| post_id | uuid | FK composta (`post_id`, `location_id`) → posts, `ON DELETE CASCADE` |
+| tag_id | uuid | FK composta (`tag_id`, `location_id`) → post_tags, `ON DELETE CASCADE`; índice (`tag_id`) |
+| location_id | uuid FK → locations | |
+
+Teto de 10 tags por post conferido no service (na transação, com o post travado).
+
+### posts — coluna nova
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| category_id | uuid nulo | FK composta (`category_id`, `location_id`) → post_categories, `ON DELETE SET NULL (category_id)` (no Prisma aparece como `NoAction`); índice (`location_id`, `category_id`) |
+
+Roles: `crm_app` com DML nas três tabelas novas e na coluna nova; `crm_system` sem acesso (`REVOKE ALL` do privilégio padrão nas três; `posts.category_id` fica fora dos grants por coluna).
+
 ## Changelog
 
 | Data | Mudança |
@@ -581,3 +624,4 @@ Roles: `crm_app` com DML nas duas tabelas novas e nas colunas novas; `crm_system
 | 15/12/2026 | Spec 09, tarefa 2 (migration `20261219000000_notificacoes`): `notifications` e `notification_preferences` (classe Agência), enums `notification_kind` e `notification_group`; FK composta (`location_id`, `agency_id`) → locations e `user_id` → users, ambas `ON DELETE CASCADE`; único (`user_id`, `dedupe_key`); índices (`user_id`, `created_at desc`), parcial (`user_id`) das não lidas e (`created_at`); CHECK de `email_disabled` não nulo e sem repetição pela função imutável `notification_groups_distinct`; `crm_system` sem acesso às duas. |
 | 15/12/2026 | Spec 10, tarefa 1 (migration `20261220000000_metricas_tiktok_youtube`): o índice parcial do sweep `post_targets_metrics_published_at_idx` passa a cobrir Instagram, Facebook, TikTok e YouTube (`DROP INDEX` + `CREATE INDEX` com o mesmo nome, sem perda de dado); sem tabela, RLS nem grant novo. |
 | 16/12/2026 | Spec 11, tarefa 2 (migration `20261221000000_filas`): `content_queues` e `content_queue_items` (classe Tenant), função imutável `queue_slots_valid`, colunas `queue_id`, `queue_item_id` e `queue_slot_at` em `posts` com FKs compostas `ON DELETE SET NULL` por coluna; único (`location_id`, `lower(name)`), único parcial (`queue_id`, `queue_slot_at`) que inclui os apagados, índices (`location_id`, `created_at`), (`queue_id`, `position`) e (`queue_item_id`, `queue_slot_at`); além da seção 3.2: `slots` como `int[]` com CHECK de uma dimensão e sem nulos, CHECK do nome (1 a 60), `ON DELETE` das FKs para `users` e `locations` como nas outras tabelas (`RESTRICT`); `crm_system` lê só (`id`, `location_id`, `paused_at`, `filled_at`) de `content_queues`. |
+| 17/12/2026 | Spec 12, tarefa 2 (migration `20261222000000_categorias`): `post_categories`, `post_tags`, `post_tag_links` (classe Tenant), enum `category_color`, `posts.category_id` com FK composta `ON DELETE SET NULL (category_id)` e índice (`location_id`, `category_id`); únicos (`id`, `location_id`) e (`location_id`, `name_key`); além da seção 3.2: CHECK de `name_key` não vazia, `ON DELETE` das FKs para `users` e `locations` como nas outras tabelas (`RESTRICT`); `crm_system` sem acesso às três. |

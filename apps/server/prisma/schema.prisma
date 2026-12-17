@@ -77,6 +77,10 @@ model Location {
   contentQueues     ContentQueue[]
   contentQueueItems ContentQueueItem[]
 
+  postCategories PostCategory[]
+  postTags       PostTag[]
+  postTagLinks   PostTagLink[]
+
   // Alvo da FK composta de location_users: garante que o vínculo é da mesma agência.
   @@unique([id, agencyId])
   @@index([agencyId, status])
@@ -144,6 +148,7 @@ model User {
 
   contentQueuesCreated     ContentQueue[]
   contentQueueItemsCreated ContentQueueItem[]
+  postCategoriesCreated    PostCategory[]
 
   @@index([agencyId])
   @@map("users")
@@ -565,6 +570,8 @@ model Post {
   queueId          String?        @map("queue_id") @db.Uuid
   queueItemId      String?        @map("queue_item_id") @db.Uuid
   queueSlotAt      DateTime?      @map("queue_slot_at") @db.Timestamptz
+  /// Categoria (spec 12): marcação fora da versão do post (ADR-028).
+  categoryId       String?        @map("category_id") @db.Uuid
   createdBy        String         @map("created_by") @db.Uuid
   updatedBy        String?        @map("updated_by") @db.Uuid
   deletedAt        DateTime?      @map("deleted_at") @db.Timestamptz
@@ -587,11 +594,16 @@ model Post {
   queue          ContentQueue?       @relation(fields: [queueId, locationId], references: [id, locationId], onDelete: NoAction)
   queueItem      ContentQueueItem?   @relation("QueueItemPosts", fields: [queueItemId, locationId], references: [id, locationId], onDelete: NoAction)
   queueItemOf    ContentQueueItem?   @relation("QueueItemTemplate")
+  // No banco é ON DELETE SET NULL (category_id): só a categoria é anulada (CAT-01.3). Não deixe
+  // um `migrate diff` trocar a ação desta FK.
+  category       PostCategory?       @relation(fields: [categoryId, locationId], references: [id, locationId], onDelete: NoAction)
+  tagLinks       PostTagLink[]
 
   @@unique([id, locationId])
   @@index([locationId, status])
   @@index([importId])
   @@index([queueItemId, queueSlotAt])
+  @@index([locationId, categoryId])
   @@map("posts")
 }
 
@@ -1115,4 +1127,77 @@ model ContentQueueItem {
   @@unique([templatePostId, locationId])
   @@index([queueId, position])
   @@map("content_queue_items")
+}
+
+// ───────── Spec 12: categorias e tags ─────────
+
+/// Paleta fixa das categorias (CAT-01.1).
+enum CategoryColor {
+  SLATE
+  RED
+  ORANGE
+  AMBER
+  GREEN
+  TEAL
+  BLUE
+  PURPLE
+
+  @@map("category_color")
+}
+
+/// Classe Tenant. Categoria de post da sub-conta (CAT-01).
+model PostCategory {
+  id         String        @id @default(uuid()) @db.Uuid
+  locationId String        @map("location_id") @db.Uuid
+  /// 1 a 40 caracteres (CHECK).
+  name       String
+  /// labelKey(name) do shared, gravada pelo service: único na sub-conta sem maiúsculas nem acentos.
+  nameKey    String        @map("name_key")
+  color      CategoryColor
+  archivedAt DateTime?     @map("archived_at") @db.Timestamptz
+  createdBy  String        @map("created_by") @db.Uuid
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  location Location @relation(fields: [locationId], references: [id])
+  creator  User     @relation(fields: [createdBy], references: [id])
+  posts    Post[]
+
+  @@unique([id, locationId])
+  @@unique([locationId, nameKey])
+  @@map("post_categories")
+}
+
+/// Classe Tenant. Tag de post da sub-conta (CAT-02).
+model PostTag {
+  id         String   @id @default(uuid()) @db.Uuid
+  locationId String   @map("location_id") @db.Uuid
+  /// 1 a 40 caracteres, sem `#` inicial (CHECK).
+  name       String
+  /// labelKey(name) do shared, gravada pelo service.
+  nameKey    String   @map("name_key")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  location Location      @relation(fields: [locationId], references: [id])
+  links    PostTagLink[]
+
+  @@unique([id, locationId])
+  @@unique([locationId, nameKey])
+  @@map("post_tags")
+}
+
+/// Classe Tenant. Tag de um post; até 10 por post, conferido no service.
+model PostTagLink {
+  postId     String @map("post_id") @db.Uuid
+  tagId      String @map("tag_id") @db.Uuid
+  locationId String @map("location_id") @db.Uuid
+
+  post     Post     @relation(fields: [postId, locationId], references: [id, locationId], onDelete: Cascade)
+  tag      PostTag  @relation(fields: [tagId, locationId], references: [id, locationId], onDelete: Cascade)
+  location Location @relation(fields: [locationId], references: [id])
+
+  @@id([postId, tagId])
+  @@index([tagId])
+  @@map("post_tag_links")
 }
