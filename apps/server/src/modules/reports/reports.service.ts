@@ -1,5 +1,10 @@
 import { readFile } from 'node:fs/promises';
-import { deltaPct, type MetricsOverviewResponse } from '@crmsociais/shared';
+import {
+  CATEGORY_COLOR_HEX,
+  deltaPct,
+  type MetricsBreakdownResponse,
+  type MetricsOverviewResponse,
+} from '@crmsociais/shared';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
@@ -8,6 +13,7 @@ import { MetricsService } from '../metrics/metrics.service';
 import { validationError } from '../posts/posts.errors';
 import {
   type MonthlyReportData,
+  type ReportCategoryRow,
   REPORT_KPIS,
   type ReportKpi,
   type ReportKpiValue,
@@ -80,6 +86,7 @@ export class ReportsService {
       page: 1,
       pageSize: 5,
     });
+    const byCategory = await this.metrics.breakdown(locationId, { ...range, dimension: 'CATEGORY' });
 
     return {
       agencyName: location.agency.name,
@@ -98,6 +105,7 @@ export class ReportsService {
         reach: item.reach,
         engagement: item.engagement,
       })),
+      categories: categoryRows(byCategory),
     };
   }
 
@@ -127,4 +135,24 @@ function compareKpis(
       return [kpi, { value, deltaPct: deltaPct(value, previous.kpis[kpi].value) }];
     }),
   ) as Record<ReportKpi, ReportKpiValue>;
+}
+
+/** Categorias do PDF no mês que tem alguma (CAT-05.5). */
+export const REPORT_CATEGORIES_MAX = 10;
+
+/**
+ * CAT-05.5: até 10 categorias na ordem da taxa (a do breakdown) e "Sem categoria" por último;
+ * vazio quando nenhum post publicado do mês tem categoria.
+ */
+function categoryRows(breakdown: MetricsBreakdownResponse): ReportCategoryRow[] {
+  const named = breakdown.groups.filter((group) => group.key !== null);
+  if (named.length === 0) return [];
+  const none = breakdown.groups.find((group) => group.key === null);
+  return [...named.slice(0, REPORT_CATEGORIES_MAX), ...(none ? [none] : [])].map((group) => ({
+    label: group.label,
+    color: group.color ? CATEGORY_COLOR_HEX[group.color] : null,
+    posts: group.totals.posts,
+    engagement: group.totals.engagement,
+    engagementRate: group.totals.engagementRate,
+  }));
 }

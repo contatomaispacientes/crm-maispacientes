@@ -28,6 +28,17 @@ export interface ReportTopPost {
   engagement: number | null;
 }
 
+/** Linha da tabela "Desempenho por categoria" (CAT-05.5). */
+export interface ReportCategoryRow {
+  /** Nome da categoria ou "Sem categoria". */
+  label: string;
+  /** Cor da paleta (hex); nulo em "Sem categoria". */
+  color: string | null;
+  posts: number;
+  engagement: number | null;
+  engagementRate: number | null;
+}
+
 /** Tudo o que o PDF mostra, já calculado (o render não consulta nada). */
 export interface MonthlyReportData {
   agencyName: string;
@@ -45,11 +56,17 @@ export interface MonthlyReportData {
   dailyViews: Array<{ date: string; views: number | null }>;
   /** Até 5, do maior engajamento para o menor. */
   topPosts: ReportTopPost[];
+  /**
+   * CAT-05.5: até 10 categorias por taxa e "Sem categoria" por último; vazio quando nenhum post
+   * publicado do mês tem categoria (a tabela não aparece).
+   */
+  categories: ReportCategoryRow[];
 }
 
 export const NO_POSTS_TEXT = 'Nenhum post publicado neste mês';
 export const DAILY_TITLE = 'Alcance e visualizações diárias da conta';
 export const NO_DAILY_TEXT = 'Sem dados diários da conta neste mês';
+export const CATEGORIES_TITLE = 'Desempenho por categoria';
 export const SOURCES_TEXT = 'dados de Instagram, Facebook, TikTok e YouTube';
 const NO_VALUE = '—';
 
@@ -146,7 +163,8 @@ export function renderMonthlyReport(data: MonthlyReportData): Promise<Buffer> {
   let y = header(doc, data, left, width);
   y = kpiGrid(doc, data, left, y + 20, width);
   y = chart(doc, data, left, y + 24, width);
-  topPosts(doc, data, left, y + 24, width);
+  y = topPosts(doc, data, left, y + 24, width);
+  categories(doc, data, left, y + 24, width);
   footer(doc, data, left, width);
   doc.end();
   return done;
@@ -354,6 +372,82 @@ function topPosts(
     );
   }
   return y;
+}
+
+/** Espaço livre até o rodapé (que fica acima da margem de baixo). */
+const bottomLimit = (doc: PDFKit.PDFDocument) => doc.page.height - PAGE_MARGIN - 32;
+
+/**
+ * "Desempenho por categoria" (CAT-05.5): categoria, posts, engajamento e taxa. Só quando há
+ * categoria no mês; se não couber no fim da primeira página, vai para uma segunda.
+ */
+function categories(
+  doc: PDFKit.PDFDocument,
+  data: MonthlyReportData,
+  left: number,
+  top: number,
+  width: number,
+) {
+  if (data.categories.length === 0) return;
+  const rowHeight = 18;
+  const needed = 22 + rowHeight * (data.categories.length + 1);
+  let y = top;
+  if (y + needed > bottomLimit(doc)) {
+    doc.addPage();
+    y = PAGE_MARGIN;
+  }
+  doc.fillColor(COLORS.text).font('Helvetica-Bold').fontSize(12);
+  line(doc, CATEGORIES_TITLE, left, y, { width });
+  y += 22;
+  const columns: Array<{ title: string; width: number; align: Align }> = [
+    { title: 'Categoria', width: width - 70 - 90 - 110, align: 'left' },
+    { title: 'Posts', width: 70, align: 'right' },
+    { title: 'Engajamento', width: 90, align: 'right' },
+    { title: 'Taxa de engajamento', width: 110, align: 'right' },
+  ];
+  const row = (cells: string[], font: string, color: string, swatch: string | null = null) => {
+    let x = left;
+    doc.font(font).fontSize(9).fillColor(color);
+    cells.forEach((cell, index) => {
+      const column = columns[index]!;
+      let indent = 0;
+      if (index === 0 && swatch) {
+        doc
+          .rect(x + 2, y + 1, 7, 7)
+          .fillColor(swatch)
+          .fill();
+        doc.fillColor(color);
+        indent = 12;
+      }
+      line(doc, cell, x + 2 + indent, y, { width: column.width - 4 - indent, align: column.align });
+      x += column.width;
+    });
+    y += rowHeight;
+    doc
+      .moveTo(left, y - 5)
+      .lineTo(left + width, y - 5)
+      .lineWidth(0.5)
+      .strokeColor(COLORS.line)
+      .stroke();
+  };
+  row(
+    columns.map((c) => c.title),
+    'Helvetica-Bold',
+    COLORS.muted,
+  );
+  for (const category of data.categories) {
+    row(
+      [
+        category.label,
+        formatCount(category.posts),
+        formatCount(category.engagement),
+        formatRate(category.engagementRate),
+      ],
+      'Helvetica',
+      COLORS.text,
+      category.color,
+    );
+  }
 }
 
 function footer(doc: PDFKit.PDFDocument, data: MonthlyReportData, left: number, width: number) {

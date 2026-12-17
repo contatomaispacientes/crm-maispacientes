@@ -193,6 +193,9 @@ async function seedMany(n: number) {
       saves: i % 3,
     })),
   });
+  // Estatísticas como em produção (autovacuum): sem elas, depois do TRUNCATE do teste anterior o
+  // planejador pode estimar 1 linha e varrer `posts` inteira para cada destino.
+  await db.$executeRaw`ANALYZE posts, post_targets, post_metrics`;
 }
 
 beforeAll(async () => {
@@ -246,7 +249,7 @@ describe('[REL-02] arquivo', () => {
     const text = body.toString('utf8');
     expect(text.split('\r\n')[0]).toBe(
       '﻿Data e hora;Rede;Conta;Formato;Legenda;Link;Visualizações;Alcance;Curtidas;Comentários;' +
-        'Compartilhamentos;Salvamentos;Engajamento;Taxa de engajamento (%);Coleta',
+        'Compartilhamentos;Salvamentos;Engajamento;Taxa de engajamento (%);Coleta;Categoria;Tags;Origem',
     );
 
     const [first, second] = readCsv(body);
