@@ -69,7 +69,7 @@ export function GoalsCard({ locationId, today }: { locationId: string; today: st
         </div>
         {!empty && (
           <div className="flex flex-wrap items-end gap-2">
-            <div className="w-48 space-y-1">
+            <div className="w-56 space-y-1">
               <label htmlFor={monthId} className="block text-xs font-medium">
                 Mês das metas
               </label>
