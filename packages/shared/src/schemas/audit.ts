@@ -73,6 +73,16 @@ export const AUDIT_ACTIONS = [
   'queue.item_updated',
   'queue.item_removed',
   'queue.reordered',
+  // Spec 12 (seção 3.3).
+  'category.created',
+  'category.updated',
+  'category.archived',
+  'category.unarchived',
+  'category.deleted',
+  'tag.created',
+  'tag.renamed',
+  'tag.deleted',
+  'post.labels_changed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

@@ -66,6 +66,10 @@ export const ImportRow = z.strictObject({
   caption: rawText(65_000),
   firstComment: rawText(8_000).default(''),
   format: rawText(40).default(''),
+  /** Nome de uma categoria ativa (CAT-03.4); vazio = sem categoria. */
+  category: rawText(200).default(''),
+  /** Tags separadas por `|`, criadas no commit se não existirem (CAT-03.4). */
+  tags: rawText(2_000).default(''),
 });
 export type ImportRowInput = z.infer<typeof ImportRow>;
 

@@ -83,6 +83,15 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'queue.item_updated': 'Item da fila alterado',
   'queue.item_removed': 'Item removido da fila',
   'queue.reordered': 'Itens da fila reordenados',
+  'category.created': 'Categoria criada',
+  'category.updated': 'Categoria alterada',
+  'category.archived': 'Categoria arquivada',
+  'category.unarchived': 'Categoria desarquivada',
+  'category.deleted': 'Categoria apagada',
+  'tag.created': 'Tag criada',
+  'tag.renamed': 'Tag renomeada',
+  'tag.deleted': 'Tag apagada',
+  'post.labels_changed': 'Categoria ou tags do post alteradas',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 

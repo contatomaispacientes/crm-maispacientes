@@ -86,7 +86,17 @@ export function parseCsv(text: string): string[][] {
 }
 
 /** Colunas da importação, com os nomes do contrato (`ImportRow`). */
-export const IMPORT_COLUMNS = ['date', 'time', 'accounts', 'caption', 'firstComment', 'format'] as const;
+export const IMPORT_COLUMNS = [
+  'date',
+  'time',
+  'accounts',
+  'caption',
+  'firstComment',
+  'format',
+  // Spec 12 (CAT-03.4).
+  'category',
+  'tags',
+] as const;
 export type ImportColumn = (typeof IMPORT_COLUMNS)[number];
 export const IMPORT_REQUIRED_COLUMNS: readonly ImportColumn[] = ['date', 'time', 'accounts', 'caption'];
 
@@ -98,6 +108,8 @@ export const IMPORT_COLUMN_LABELS: Readonly<Record<ImportColumn, string>> = Obje
   caption: 'legenda',
   firstComment: 'primeiro_comentario',
   format: 'formato',
+  category: 'categoria',
+  tags: 'tags',
 });
 
 const HEADER_SYNONYMS: Readonly<Record<string, ImportColumn>> = Object.freeze({
@@ -117,6 +129,10 @@ const HEADER_SYNONYMS: Readonly<Record<string, ImportColumn>> = Object.freeze({
   comentario: 'firstComment',
   format: 'format',
   formato: 'format',
+  categoria: 'category',
+  category: 'category',
+  tags: 'tags',
+  etiquetas: 'tags',
 });
 
 /** Minúsculas, sem acentos, espaços e hífens viram `_` ("Primeiro comentário" → `primeiro_comentario`). */
@@ -151,6 +167,9 @@ export interface ImportRowData {
   caption: string;
   firstComment: string;
   format: string;
+  /** Spec 12 (CAT-03.4): vazio quando a coluna não existe. */
+  category: string;
+  tags: string;
 }
 
 export type ReadImportCsvResult = { ok: true; rows: ImportRowData[] } | { ok: false; message: string };
@@ -193,6 +212,8 @@ export function readImportCsv(text: string): ReadImportCsvResult {
       caption: record[columns.caption!] ?? '',
       firstComment: cell(record, 'firstComment'),
       format: cell(record, 'format'),
+      category: cell(record, 'category'),
+      tags: cell(record, 'tags'),
     })),
   };
 }
@@ -255,5 +276,5 @@ export function parseImportDateTime(date: string, time: string): WallTime | null
 
 /** Conteúdo do "Baixar modelo" (LOP-04.7), com uma linha de exemplo. */
 export const IMPORT_TEMPLATE_CSV =
-  'data;hora;contas;legenda;primeiro_comentario;formato\r\n' +
-  '20/01/2027;09:00;@minhaclinica|Minha Clínica;"Legenda do post, pode ter ; e quebras de linha";Primeiro comentário opcional;foto\r\n';
+  'data;hora;contas;legenda;primeiro_comentario;formato;categoria;tags\r\n' +
+  '20/01/2027;09:00;@minhaclinica|Minha Clínica;"Legenda do post, pode ter ; e quebras de linha";Primeiro comentário opcional;foto;;cardiologia|prevencao\r\n';

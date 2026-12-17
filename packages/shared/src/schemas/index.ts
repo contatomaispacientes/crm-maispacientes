@@ -12,3 +12,4 @@ export * from './reports.js';
 export * from './approvals.js';
 export * from './notifications.js';
 export * from './queues.js';
+export * from './labels.js';
