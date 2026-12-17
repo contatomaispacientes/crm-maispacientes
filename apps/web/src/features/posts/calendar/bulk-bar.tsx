@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Ban, CheckSquare, Clock, Loader, Square, Trash2, X } from 'lucide-react';
+import { Ban, CheckSquare, Clock, Loader, Square, Tag, Tags, Trash2, X } from 'lucide-react';
 import { BULK_MAX_POSTS } from '@crmsociais/shared';
 import { Button } from '@/components/ui/button';
 import { bulkTooLargeMessage, postsCount } from './bulk-dialog';
@@ -21,6 +21,8 @@ export function BulkBar({
   onShift,
   onCancel,
   onDelete,
+  onSetCategory,
+  onAddTags,
 }: {
   /** Posts selecionados (em qualquer página). */
   count: number;
@@ -36,6 +38,9 @@ export function BulkBar({
   onShift: () => void;
   onCancel: () => void;
   onDelete: () => void;
+  /** "Definir categoria" e "Adicionar tags" (CAT-03.5). */
+  onSetCategory: () => void;
+  onAddTags: () => void;
 }) {
   const id = useId();
   const allTooMany = total > BULK_MAX_POSTS;
@@ -87,6 +92,14 @@ export function BulkBar({
           <Button variant="outline" size="sm" disabled={actionsDisabled} onClick={onCancel}>
             <Ban aria-hidden />
             Cancelar
+          </Button>
+          <Button variant="outline" size="sm" disabled={actionsDisabled} onClick={onSetCategory}>
+            <Tags aria-hidden />
+            Definir categoria
+          </Button>
+          <Button variant="outline" size="sm" disabled={actionsDisabled} onClick={onAddTags}>
+            <Tag aria-hidden />
+            Adicionar tags
           </Button>
           <Button variant="outline" size="sm" disabled={actionsDisabled} onClick={onDelete}>
             <Trash2 aria-hidden />

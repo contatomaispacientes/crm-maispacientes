@@ -14,6 +14,7 @@ import {
 import { SelectAccountsPage } from '@/features/connections/select-accounts-page';
 import { DataDeletionPage, PrivacyPage, TermsPage } from '@/features/legal/legal-pages';
 import { ImportPage } from '@/features/imports/import-page';
+import { LabelsPage } from '@/features/labels/labels-page';
 import { LocationRoute } from '@/features/location/location-context';
 import { QueuePage } from '@/features/queues/queue-page';
 import { QueuesPage } from '@/features/queues/queues-page';
@@ -122,6 +123,15 @@ export const routes: RouteObject[] = [
                 element: (
                   <RequirePermission permission="POSTS_VIEW">
                     <QueuePage />
+                  </RequirePermission>
+                ),
+              },
+              // Spec 12 (CAT-06.1): ver exige POSTS_VIEW; as escritas somem conforme a permissão.
+              {
+                path: 'categorias',
+                element: (
+                  <RequirePermission permission="POSTS_VIEW">
+                    <LabelsPage />
                   </RequirePermission>
                 ),
               },

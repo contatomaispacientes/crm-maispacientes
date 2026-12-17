@@ -1,6 +1,11 @@
 import {
   addDays,
   APPROVAL_FILTERS,
+  CATEGORIES_PER_LOCATION_MAX,
+  NO_CATEGORY,
+  POST_ORIGINS,
+  PostOriginEnum,
+  TAG_FILTER_MAX,
   monthGrid,
   POST_STATUSES,
   PostStatusEnum,
@@ -10,6 +15,7 @@ import {
   weekStart,
   z,
   type ApprovalFilter,
+  type PostOrigin,
   type PostStatus,
   type SocialPlatform,
 } from '@crmsociais/shared';
@@ -41,6 +47,10 @@ export interface CalendarState {
   approval: ApprovalFilter | null;
   /** Busca na legenda; só existe com 3 caracteres ou mais (CMP-03.2). */
   q: string | null;
+  /** Categorias (ids ou `NONE` = "Sem categoria"), tags e origens (CAT-04.2). */
+  categoryIds: string[];
+  tagIds: string[];
+  origins: PostOrigin[];
   page: number;
 }
 
@@ -64,6 +74,18 @@ const UrlSchema = z.object({
   rede: SocialPlatformEnum.nullable().catch(null),
   aprovacao: z.enum(APPROVAL_FILTERS).nullable().catch(null),
   q: SearchTerm.nullable().catch(null),
+  categorias: z
+    .preprocess(
+      splitCsv,
+      z.array(z.union([UuidSchema, z.literal(NO_CATEGORY)])).max(CATEGORIES_PER_LOCATION_MAX + 1),
+    )
+    .transform(unique)
+    .catch([]),
+  tags: z.preprocess(splitCsv, z.array(UuidSchema).max(TAG_FILTER_MAX)).transform(unique).catch([]),
+  origens: z
+    .preprocess(splitCsv, z.array(PostOriginEnum).max(POST_ORIGINS.length))
+    .transform(unique)
+    .catch([]),
   pagina: z.coerce.number().int().min(1).max(100_000).catch(1),
 });
 
@@ -76,10 +98,19 @@ export function readCalendarUrl(
   { today, fallbackView = DEFAULT_VIEW }: { today: string; fallbackView?: CalendarView },
 ): CalendarState {
   const raw = Object.fromEntries(
-    ['visao', 'data', 'status', 'contas', 'rede', 'aprovacao', 'q', 'pagina'].map((key) => [
-      key,
-      params.get(key) ?? undefined,
-    ]),
+    [
+      'visao',
+      'data',
+      'status',
+      'contas',
+      'rede',
+      'aprovacao',
+      'q',
+      'categorias',
+      'tags',
+      'origens',
+      'pagina',
+    ].map((key) => [key, params.get(key) ?? undefined]),
   );
   const parsed = UrlSchema.parse(raw);
   return {
@@ -90,6 +121,9 @@ export function readCalendarUrl(
     platform: parsed.rede,
     approval: parsed.aprovacao,
     q: parsed.q,
+    categoryIds: parsed.categorias,
+    tagIds: parsed.tags,
+    origins: parsed.origens,
     page: parsed.pagina,
   };
 }
@@ -102,6 +136,9 @@ export function calendarSearch(state: CalendarState): URLSearchParams {
   if (state.platform) params.set('rede', state.platform);
   if (state.approval) params.set('aprovacao', state.approval);
   if (state.q) params.set('q', state.q);
+  if (state.categoryIds.length > 0) params.set('categorias', state.categoryIds.join(','));
+  if (state.tagIds.length > 0) params.set('tags', state.tagIds.join(','));
+  if (state.origins.length > 0) params.set('origens', state.origins.join(','));
   if (state.page > 1) params.set('pagina', String(state.page));
   return params;
 }
@@ -111,7 +148,10 @@ export const hasFilters = (state: CalendarState) =>
   state.accountIds.length > 0 ||
   state.platform !== null ||
   state.approval !== null ||
-  state.q !== null;
+  state.q !== null ||
+  state.categoryIds.length > 0 ||
+  state.tagIds.length > 0 ||
+  state.origins.length > 0;
 
 /** "Limpar filtros": volta aos padrões e mantém visão e data (CMP-03.5). */
 export const clearFilters = (state: CalendarState): CalendarState => ({
@@ -121,6 +161,9 @@ export const clearFilters = (state: CalendarState): CalendarState => ({
   platform: null,
   approval: null,
   q: null,
+  categoryIds: [],
+  tagIds: [],
+  origins: [],
   page: 1,
 });
 

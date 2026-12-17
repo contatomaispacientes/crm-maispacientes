@@ -364,3 +364,54 @@ describe('Botão na barra do calendário', () => {
     expect(screen.queryByRole('link', { name: 'Importar CSV' })).not.toBeInTheDocument();
   });
 });
+
+describe('importação: categoria e tags (spec 12)', () => {
+  it('[CAT-03.4] a revisão mostra as colunas Categoria e Tags, com o erro da categoria na linha', async () => {
+    const user = userEvent.setup();
+    const csv =
+      'data;hora;contas;legenda;primeiro_comentario;formato;categoria;tags\r\n' +
+      '20/01/2027;09:00;@clinica;Dica de verão;;foto;Dica de saúde;#verão|cardiologia|Verão\r\n' +
+      '21/01/2027;10:30;@clinica;Consulta de rotina;;;Inexistente;\r\n';
+    mockApi({
+      [`GET ${base}`]: () => json(location(LOCATION_A, 'Clínica Alfa')),
+      [`GET ${base}/social-accounts`]: () => json([]),
+      [`GET ${base}/integration-status`]: () => json(noAttention),
+      [`GET ${base}/imports`]: () => json({ items: [] } satisfies ImportListResponse),
+      [`POST ${base}/imports/preview`]: () =>
+        json({
+          rows: [
+            {
+              line: 2,
+              ok: true,
+              errors: [],
+              at: '2027-01-20T12:00:00.000Z',
+              accountIds: [ACCOUNT_IG],
+              format: 'PHOTO',
+            },
+            {
+              line: 3,
+              ok: false,
+              errors: [{ field: 'category', message: 'Categoria “Inexistente” não encontrada' }],
+              at: '2027-01-21T13:30:00.000Z',
+              accountIds: [ACCOUNT_IG],
+              format: null,
+            },
+          ],
+        } satisfies ImportPreviewResponse),
+    });
+    await chooseFile(user, csvFile(csv));
+
+    const table = within(await review()).getByRole('table');
+    const headers = within(table)
+      .getAllByRole('columnheader')
+      .map((th) => th.textContent);
+    expect(headers).toEqual(expect.arrayContaining(['Categoria', 'Tags']));
+    const [first, second] = within(table).getAllByRole('row').slice(1);
+    expect(within(first!).getByText('Dica de saúde')).toBeInTheDocument();
+    // Sem "#" e sem repetir pela chave (maiúsculas e acentos não diferenciam).
+    expect(within(first!).getByText('verão, cardiologia')).toBeInTheDocument();
+    expect(within(second!).getByText('Inexistente')).toHaveClass('text-destructive');
+    expect(within(second!).getByText('Sem tags')).toBeInTheDocument();
+    expect(within(second!).getByText(/Categoria “Inexistente” não encontrada/)).toBeInTheDocument();
+  });
+});

@@ -14,6 +14,8 @@ import { formatCalendarDate, formatDateTimeIn, periodTitle, timezoneLabel } from
 const TODAY = '2026-12-14';
 const ACCOUNT_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ACCOUNT_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const CATEGORY_1 = 'c0000000-0000-4000-8000-000000000001';
+const TAG_1 = 'd0000000-0000-4000-8000-000000000001';
 
 const read = (search: string, fallbackView?: CalendarState['view']) =>
   readCalendarUrl(new URLSearchParams(search), { today: TODAY, fallbackView });
@@ -26,11 +28,14 @@ const full: CalendarState = {
   platform: 'INSTAGRAM',
   approval: 'PENDING',
   q: 'dica de saúde',
+  categoryIds: [CATEGORY_1, 'NONE'],
+  tagIds: [TAG_1],
+  origins: ['QUEUE', 'CSV'],
   page: 2,
 };
 
 describe('calendar-url', () => {
-  it('[CMP-03.3] estado → URL → estado devolve o mesmo estado', () => {
+  it('[CMP-03.3][CAT-04.2] estado → URL → estado devolve o mesmo estado', () => {
     const search = calendarSearch(full);
     expect(Object.fromEntries(search)).toEqual({
       visao: 'semana',
@@ -40,6 +45,9 @@ describe('calendar-url', () => {
       rede: 'INSTAGRAM',
       aprovacao: 'PENDING',
       q: 'dica de saúde',
+      categorias: `${CATEGORY_1},NONE`,
+      tags: TAG_1,
+      origens: 'QUEUE,CSV',
       pagina: '2',
     });
     expect(read(search.toString())).toEqual(full);
@@ -61,8 +69,17 @@ describe('calendar-url', () => {
       platform: null,
       approval: null,
       q: null,
+      categoryIds: [],
+      tagIds: [],
+      origins: [],
       page: 1,
     });
+  });
+
+  it('[CAT-04.2] categoria, tag ou origem inválida na URL cai no padrão do campo', () => {
+    const state = read(`categorias=nao-e-uuid&tags=${TAG_1}&origens=NATIVA`);
+    expect(state).toMatchObject({ categoryIds: [], tagIds: [TAG_1], origins: [] });
+    expect(read('categorias=NONE').categoryIds).toEqual(['NONE']);
   });
 
   it('[APR-02.5] filtro de aprovação vai e volta pela URL', () => {
@@ -109,6 +126,9 @@ describe('calendar-url', () => {
       platform: null,
       approval: null,
       q: null,
+      categoryIds: [],
+      tagIds: [],
+      origins: [],
       page: 1,
     });
   });

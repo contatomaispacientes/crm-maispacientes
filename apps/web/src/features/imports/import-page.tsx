@@ -7,6 +7,7 @@ import {
   DEFAULT_TIMEZONE,
   IMPORT_COLUMN_LABELS,
   localDate,
+  splitImportTags,
   type ImportColumn,
   type ImportMode,
   type ImportPreviewRow,
@@ -245,6 +246,8 @@ function ReviewTable({ rows, preview }: { rows: ImportRowData[]; preview: Import
           <Th>Contas</Th>
           <Th>Legenda</Th>
           <Th>Formato</Th>
+          <Th>Categoria</Th>
+          <Th>Tags</Th>
           <Th>Situação</Th>
         </tr>
       </THead>
@@ -267,6 +270,16 @@ function ReviewTable({ rows, preview }: { rows: ImportRowData[]; preview: Import
               </Td>
               <Td className={cn(bad('format'))}>
                 {result.format ? FORMAT_LABEL[result.format] : row?.format || 'Padrão da rede'}
+              </Td>
+              <Td className={cn('max-w-40 truncate', bad('category'))} title={row?.category || undefined}>
+                {row?.category || <span className="text-muted-foreground">Sem categoria</span>}
+              </Td>
+              <Td className={cn('max-w-48', bad('tags'))}>
+                {row && splitImportTags(row.tags).length > 0 ? (
+                  splitImportTags(row.tags).join(', ')
+                ) : (
+                  <span className="text-muted-foreground">Sem tags</span>
+                )}
               </Td>
               <Td>
                 {result.ok ? (

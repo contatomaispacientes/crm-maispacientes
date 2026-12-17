@@ -1,4 +1,5 @@
 import {
+  LABEL_ERROR_MESSAGES,
   POST_FAILURE_MESSAGES,
   POST_HOLD_MESSAGES,
   QUEUE_ERROR_MESSAGES,
@@ -41,6 +42,8 @@ const MESSAGES: Record<string, string> = {
   APPROVAL_LINK_NOT_FOUND: 'Não encontramos este link de aprovação.',
   // Spec 11 (seção 3.5): "Adicionar à fila", "Reaproveitar na fila" e o composer do item.
   ...QUEUE_ERROR_MESSAGES,
+  // Spec 12 (seção 3.3): categorias e tags.
+  ...LABEL_ERROR_MESSAGES,
 };
 
 /** Texto de um erro das rotas de posts. Sem entrada própria, vale a regra da agência. */

@@ -9,6 +9,7 @@ import {
   PLATFORM_LABELS,
   type AssetDto,
   type PostDetail,
+  type PostLabels,
   type PostTargetStatus,
   type PostValidationTargetIssues,
   type SocialAccountDto,
@@ -23,6 +24,9 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/
 import { Input } from '@/components/ui/input';
 import { ApprovalBar } from '@/features/approvals/approval-bar';
 import { connectionsApi, connectionsKeys } from '@/features/connections/connections-api';
+import { labelsApi, labelsKeys } from '@/features/labels/labels-api';
+import { EMPTY_LABELS, labelErrorMessage } from '@/features/labels/labels-ui';
+import { PostLabelsField } from '@/features/labels/post-labels-field';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { AddToQueueAction, QUEUE_PARAM, queueSearch } from '@/features/queues/add-to-queue-action';
 import { queuePath } from '@/features/queues/queue-picker-dialog';
@@ -258,6 +262,7 @@ export function Composer({
   const [serverIssues, setServerIssues] = useState<PostValidationTargetIssues[]>([]);
   const [conflict, setConflict] = useState(false);
   const [choosingScope, setChoosingScope] = useState(false);
+  const [labels, setLabels] = useState<PostLabels>(post?.labels ?? EMPTY_LABELS);
 
   const archived = location?.status === 'ARCHIVED';
   const locked = Boolean(post?.targets.some((target) => LOCKED.includes(target.status)));
@@ -333,7 +338,12 @@ export function Composer({
         }
         return saved;
       }
-      return postsApi.create(locationId, toCreateBody(current, accounts, timeZone));
+      // O post novo nasce marcado (CAT-03.1).
+      return postsApi.create(locationId, {
+        ...toCreateBody(current, accounts, timeZone),
+        ...(labels.category && { categoryId: labels.category.id }),
+        ...(labels.tags.length > 0 && { tagIds: labels.tags.map((tag) => tag.id) }),
+      });
     },
     onSuccess: async (saved, scope) => {
       const current = getValues();
@@ -376,6 +386,50 @@ export function Composer({
       setServerIssues(postValidationIssues(error));
     },
   });
+
+  /**
+   * Categoria e tags do post salvo (CAT-03.1, CAT-03.2): salvam na hora pela rota de labels, sem o
+   * "Salvar" e sem mexer na versão. Mudanças seguidas vão em ordem (mesmo `scope`); em erro, volta.
+   */
+  const saveLabels = useMutation({
+    scope: { id: `labels:${post?.id ?? 'novo'}` },
+    mutationFn: (next: PostLabels) => {
+      const body = { categoryId: next.category?.id ?? null, tagIds: next.tags.map((tag) => tag.id) };
+      if (queueItem)
+        return labelsApi.setQueueItemLabels(locationId, queueItem.queueId, queueItem.itemId, body);
+      return labelsApi.setPostLabels(locationId, post?.id ?? '', body);
+    },
+    onMutate: (next) => {
+      const previous = labels;
+      setLabels(next);
+      return { previous };
+    },
+    onError: (error, _next, context) => {
+      if (context) setLabels(context.previous);
+      toast.error(`A categoria e as tags não foram salvas. ${labelErrorMessage(error)}`);
+    },
+    onSuccess: async (_result, next) => {
+      const withLabels = (old: PostDetail | undefined) => (old ? { ...old, labels: next } : old);
+      if (queueItem) {
+        queryClient.setQueryData(
+          queuesKeys.item(locationId, queueItem.queueId, queueItem.itemId),
+          withLabels,
+        );
+        void queryClient.invalidateQueries({ queryKey: queuesKeys.detail(locationId, queueItem.queueId) });
+      } else if (post) {
+        queryClient.setQueryData(postsKeys.detail(locationId, post.id), withLabels);
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: postsKeys.all(locationId) }),
+        queryClient.invalidateQueries({ queryKey: labelsKeys.all(locationId) }),
+      ]);
+    },
+  });
+  const labelsStatus = saveLabels.isPending
+    ? 'Salvando a categoria e as tags…'
+    : saveLabels.isSuccess
+      ? 'Categoria e tags salvas.'
+      : null;
 
   const saveNow = async (scope: SaveScope = 'one') => {
     try {
@@ -537,6 +591,16 @@ export function Composer({
       />
 
       <NetworkSettings platforms={platforms} issues={issues} readOnly={readOnly} />
+
+      <PostLabelsField
+        locationId={locationId}
+        value={labels}
+        onChange={(next) => (post ? saveLabels.mutate(next) : setLabels(next))}
+        // Marcação interna: vale mesmo com o post já enviado ou publicado (CAT-03.2).
+        readOnly={!canEdit}
+        savesImmediately={Boolean(post)}
+        status={labelsStatus}
+      />
 
       {!queueItem && <PlannedDay timeZone={timeZone} post={post ?? null} readOnly={readOnly} />}
 

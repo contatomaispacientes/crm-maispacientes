@@ -40,10 +40,20 @@ const csv = (value: unknown): string | undefined => {
   return items.length > 0 ? items.join(',') : undefined;
 };
 
-/** `status` e `accountIds` vão como listas separadas por vírgula, que o `ListPostsQuery` aceita. */
+/**
+ * `status`, `accountIds` e os filtros de categoria, tag e origem (CAT-04.2) vão como listas
+ * separadas por vírgula, que o `ListPostsQuery` e o `CalendarQuery` aceitam.
+ */
 export function postsQuery(filters: PostsFilters | CalendarFilters): Query {
-  const { status, accountIds, ...rest } = filters;
-  return { ...(rest as Query), status: csv(status), accountIds: csv(accountIds) };
+  const { status, accountIds, categoryIds, tagIds, origins, ...rest } = filters;
+  return {
+    ...(rest as Query),
+    status: csv(status),
+    accountIds: csv(accountIds),
+    categoryIds: csv(categoryIds),
+    tagIds: csv(tagIds),
+    origins: csv(origins),
+  };
 }
 
 /** Consulta do calendário (CMP-01, CMP-03): intervalo de até 42 dias e os mesmos filtros da lista. */
