@@ -607,6 +607,8 @@ describe('[NOT-01] rotas de /me', () => {
 
   it('[NOT-NF1] 10.000 notificações: contagem de não lidas com p95 ≤ 100 ms', async () => {
     await seedNotifications(manager, ids.locationA1, 10_000, { read: (i) => i % 3 === 0 });
+    // Estatísticas frescas, como o autovacuum faz em produção: sem elas o plano oscila no CI.
+    await db.$executeRaw`ANALYZE notifications`;
     const api = as(tokenOf(manager, ids.agencyA, 'MEMBER'));
     const expected = 10_000 - Math.ceil(10_000 / 3);
     // Aquecimento (conexões, planos).
@@ -621,6 +623,7 @@ describe('[NOT-01] rotas de /me', () => {
     }
     durations.sort((a, b) => a - b);
     const p95 = durations[Math.ceil(durations.length * 0.95) - 1]!;
+    console.info(`[NOT-NF1] não lidas com 10.000 notificações: p95 ${p95.toFixed(1)} ms`);
     expect(p95, `p95 ${p95.toFixed(1)} ms`).toBeLessThanOrEqual(100);
   }, 120_000);
 });
