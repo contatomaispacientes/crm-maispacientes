@@ -14,6 +14,8 @@ export const seriesSweepKey = (hour: number) => `scheduler:series-sweep:${hour}`
 export const queuesSweepKey = (hour: number) => `scheduler:queues-sweep:${hour}`;
 /** Varredura do envio mensal dos relatórios uma vez por hora (spec 07, 3.6); `hour` como acima. */
 export const reportsSweepKey = (hour: number) => `scheduler:reports-sweep:${hour}`;
+/** Varredura dos alertas uma vez por hora (spec 13, 3.5); `hour` como acima. */
+export const alertsSweepKey = (hour: number) => `scheduler:alerts-sweep:${hour}`;
 /** Limpeza diária das notificações com mais de 90 dias (spec 09, 3.4). */
 export const notificationsCleanupKey = (day: string) => `scheduler:notifications-cleanup:${day}`;
 

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AlertsWorkerModule } from '../modules/alerts/alerts-worker.module';
 import { SocialAuthWorkerModule } from '../modules/connections/social-auth-worker.module';
 import { WorkerHeartbeatModule } from '../modules/health/worker-heartbeat.module';
 import { MediaWorkerModule } from '../modules/media/media-worker.module';
@@ -10,7 +11,7 @@ import { ReportsWorkerModule } from '../modules/reports/reports-worker.module';
 import { UsersWorkerModule } from '../modules/users/users-worker.module';
 import { CoreModule } from './core.module';
 
-/** Processo `worker` (ADR-005): consumidores BullMQ (e-mail, mídia, conexões, publicação e métricas) e heartbeat. */
+/** Processo `worker` (ADR-005): consumidores BullMQ (e-mail, mídia, conexões, publicação, métricas, relatórios e alertas) e heartbeat. */
 @Module({
   imports: [
     CoreModule,
@@ -20,6 +21,7 @@ import { CoreModule } from './core.module';
     PostsWorkerModule,
     QueuesWorkerModule,
     ReportsWorkerModule,
+    AlertsWorkerModule,
     MetricsWorkerModule,
     NotificationsWorkerModule,
     WorkerHeartbeatModule,

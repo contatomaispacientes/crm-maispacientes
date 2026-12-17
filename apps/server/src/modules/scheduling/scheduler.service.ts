@@ -9,6 +9,7 @@ import {
 import type Redis from 'ioredis';
 import { touchLiveness } from '../../common/observability/liveness';
 import { REDIS, whenRedisReady } from '../../infra/redis/redis.module';
+import { AlertsSweepService } from './alerts-sweep';
 import { AssetCleanupService } from './asset-cleanup.service';
 import { ConnectionsSweepsService } from './connections-sweeps';
 import { DISPATCH_INTERVAL_MS, Dispatcher } from './dispatcher';
@@ -72,6 +73,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly queues: QueuesSweepService,
     private readonly reports: ReportsSweepService,
     private readonly notifications: NotificationsCleanupSweepService,
+    private readonly alerts: AlertsSweepService,
   ) {}
 
   get isLeader(): boolean {
@@ -98,6 +100,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     await this.queues.idle();
     await this.reports.idle();
     await this.notifications.idle();
+    await this.alerts.idle();
     if (!this.leader) return;
     this.leader = false;
     await withTimeout(this.redis.eval(RELEASE, 1, LOCK_KEY, this.instanceId)).catch((error: Error) => {
@@ -176,6 +179,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
       void this.queues.runIfDue();
       void this.reports.runIfDue();
       void this.notifications.runIfDue();
+      void this.alerts.runIfDue();
     }
   }
 }
