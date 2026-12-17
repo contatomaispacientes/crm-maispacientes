@@ -9,6 +9,7 @@ import {
   TAGS_PER_LOCATION_MAX,
   TAGS_PER_POST_MAX,
 } from '@crmsociais/shared';
+import { postOriginSql } from '../../common/db/post-origin';
 import { Prisma } from '../../generated/prisma/client';
 import type { TenantTx } from '../../prisma/app-prisma.service';
 import type { AuditService } from '../audit/audit.service';
@@ -30,15 +31,6 @@ import {
 // ---------------------------------------------------------------------------------------------
 // Origem (CAT-03.6)
 // ---------------------------------------------------------------------------------------------
-
-/**
- * A origem deduzida das colunas de um post com o apelido `p` (ADR-028), sempre por `Prisma.sql`.
- * A mesma regra de `postOriginOf` do shared: Fila → Recorrente → CSV → Composer.
- */
-export const postOriginSql = Prisma.sql`(CASE WHEN p.queue_id IS NOT NULL THEN 'QUEUE'
-  WHEN p.series_id IS NOT NULL THEN 'RECURRING'
-  WHEN p.import_id IS NOT NULL THEN 'CSV'
-  ELSE 'COMPOSER' END)`;
 
 /** Origem de um post lido pelo Prisma. */
 export const originOf = (post: {
@@ -71,8 +63,33 @@ export function labelsOf(post: LabelsRow): PostLabels {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Filtros de categoria, tag e origem como condições SQL sobre `p` (calendário). Id de categoria ou
- * tag de outra sub-conta não casa com nenhum post (o RLS esconde os links dela).
+ * CAT-06.2: id de categoria ou tag de outra sub-conta (ou apagada) num filtro → 404
+ * `CATEGORY_NOT_FOUND`/`TAG_NOT_FOUND`, como no corpo. Calendário, lista, ids e métricas.
+ */
+export async function assertLabelFilterExists(
+  /** A transação ou o `db` do app (uma operação por vez, também sob RLS). */
+  db: {
+    postCategory: { count(args: { where: Prisma.PostCategoryWhereInput }): PromiseLike<number> };
+    postTag: { count(args: { where: Prisma.PostTagWhereInput }): PromiseLike<number> };
+  },
+  locationId: string,
+  filter: Pick<LabelFilterInput, 'categoryIds' | 'tagIds'>,
+): Promise<void> {
+  const categoryIds = [...new Set(filter.categoryIds?.filter((id) => id !== NO_CATEGORY) ?? [])];
+  if (categoryIds.length > 0) {
+    const found = await db.postCategory.count({ where: { locationId, id: { in: categoryIds } } });
+    if (found !== categoryIds.length) throw categoryNotFound();
+  }
+  const tagIds = [...new Set(filter.tagIds ?? [])];
+  if (tagIds.length > 0) {
+    const found = await db.postTag.count({ where: { locationId, id: { in: tagIds } } });
+    if (found !== tagIds.length) throw tagNotFound();
+  }
+}
+
+/**
+ * Filtros de categoria, tag e origem como condições SQL sobre `p` (calendário). Os ids já foram
+ * conferidos por `assertLabelFilterExists`.
  */
 export function labelFilterSql(filter: LabelFilterInput): Prisma.Sql[] {
   const parts: Prisma.Sql[] = [];
@@ -91,7 +108,7 @@ export function labelFilterSql(filter: LabelFilterInput): Prisma.Sql[] {
   }
   if (filter.origins) {
     // Valores do enum do schema, sempre como parâmetros.
-    parts.push(Prisma.sql`${postOriginSql} IN (${Prisma.join(filter.origins)})`);
+    parts.push(Prisma.sql`${postOriginSql(Prisma.sql`p`)} IN (${Prisma.join(filter.origins)})`);
   }
   return parts;
 }
@@ -133,19 +150,27 @@ export async function assertCategoryUsable(
   categoryId: string,
   current: string | null = null,
 ): Promise<void> {
-  const category = await tx.postCategory.findFirst({
-    where: { id: categoryId, locationId },
-    select: { archivedAt: true },
-  });
+  // `FOR KEY SHARE`: quem apaga a categoria espera a escrita da marcação nesta transação (ou, se
+  // apagou antes, ela some daqui), e a FK nunca vira 500.
+  const [category] = await tx.$queryRaw<{ archived_at: Date | null }[]>`
+    SELECT archived_at FROM post_categories
+    WHERE id = ${categoryId}::uuid AND location_id = ${locationId}::uuid
+    FOR KEY SHARE`;
   if (!category) throw categoryNotFound();
-  if (category.archivedAt && categoryId !== current) throw categoryArchived();
+  if (category.archived_at && categoryId !== current) throw categoryArchived();
 }
 
-/** Todas as tags são da sub-conta (senão 404, CAT-06.2). */
+/** Todas as tags são da sub-conta (senão 404, CAT-06.2), travadas como a categoria acima. */
 export async function assertTagsExist(tx: TenantTx, locationId: string, tagIds: readonly string[]) {
-  if (tagIds.length === 0) return;
-  const found = await tx.postTag.count({ where: { id: { in: [...new Set(tagIds)] }, locationId } });
-  if (found !== new Set(tagIds).size) throw tagNotFound();
+  const unique = [...new Set(tagIds)];
+  if (unique.length === 0) return;
+  const found = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM post_tags
+    WHERE location_id = ${locationId}::uuid
+      AND id IN (${Prisma.join(unique.map((id) => Prisma.sql`${id}::uuid`))})
+    ORDER BY id
+    FOR KEY SHARE`;
+  if (found.length !== unique.length) throw tagNotFound();
 }
 
 /**
@@ -173,26 +198,29 @@ export function nameKeyOf(name: string, path = 'name'): string {
 /**
  * As tags com esses nomes, criando as que faltam (CAT-02.1), na ordem pedida e sem repetir pela
  * chave. Recusa com `TAG_LIMIT_REACHED` se as novas passarem do teto da sub-conta. Devolve também
- * as criadas, para a auditoria.
+ * as criadas, para a auditoria, e as tags pela `name_key` gravada (a importação casa cada linha
+ * por ela, sem recalcular a chave do nome).
  */
 export async function resolveTagNames(
   tx: TenantTx,
   locationId: string,
   names: readonly string[],
-): Promise<{ tags: LabelTag[]; created: LabelTag[] }> {
+): Promise<{ tags: LabelTag[]; created: LabelTag[]; byKey: ReadonlyMap<string, LabelTag> }> {
   const wanted = new Map<string, string>();
   for (const name of names) {
     const key = nameKeyOf(name, 'names');
     if (!wanted.has(key)) wanted.set(key, name.trim());
   }
-  if (wanted.size === 0) return { tags: [], created: [] };
+  if (wanted.size === 0) return { tags: [], created: [], byKey: new Map() };
   await lockLocationLabels(tx, locationId);
   const keys = [...wanted.keys()];
   const existing = await tx.postTag.findMany({
     where: { locationId, nameKey: { in: keys } },
     select: { id: true, name: true, nameKey: true },
   });
-  const byKey = new Map(existing.map((tag) => [tag.nameKey, { id: tag.id, name: tag.name }]));
+  const byKey = new Map<string, LabelTag>(
+    existing.map((tag) => [tag.nameKey, { id: tag.id, name: tag.name }]),
+  );
   const missing = keys.filter((key) => !byKey.has(key));
   const created: LabelTag[] = [];
   if (missing.length > 0) {
@@ -201,13 +229,14 @@ export async function resolveTagNames(
     for (const key of missing) {
       const tag = await tx.postTag.create({
         data: { locationId, name: wanted.get(key)!, nameKey: key },
-        select: { id: true, name: true },
+        select: { id: true, name: true, nameKey: true },
       });
-      byKey.set(key, tag);
-      created.push(tag);
+      const { nameKey, ...fresh } = tag;
+      byKey.set(nameKey, fresh);
+      created.push(fresh);
     }
   }
-  return { tags: keys.map((key) => byKey.get(key)!), created };
+  return { tags: keys.map((key) => byKey.get(key)!), created, byKey };
 }
 
 // ---------------------------------------------------------------------------------------------

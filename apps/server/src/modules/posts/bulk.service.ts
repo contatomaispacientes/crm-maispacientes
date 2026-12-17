@@ -7,6 +7,8 @@ import {
   type BulkFailureCode,
   type BulkResult,
   can,
+  LABEL_ERROR_MESSAGES,
+  type LabelErrorCode,
 } from '@crmsociais/shared';
 import { Injectable } from '@nestjs/common';
 import { DomainException } from '../../common/filters/domain-exception.filter';
@@ -20,11 +22,36 @@ import { PostsService } from './posts.service';
 
 const FAILURE_CODES: ReadonlySet<string> = new Set(BULK_FAILURE_CODES);
 
+/**
+ * Categoria ou tags apagadas (ou a categoria arquivada) por outra pessoa no meio de "Definir
+ * categoria"/"Adicionar tags": os posts já marcados ficam, e os seguintes saem como falha por post.
+ * Sem código próprio no shared, a linha usa `POST_VALIDATION_FAILED` com a mensagem do erro.
+ */
+const LABEL_FAILURES: ReadonlySet<string> = new Set<LabelErrorCode>([
+  'CATEGORY_NOT_FOUND',
+  'CATEGORY_ARCHIVED',
+  'TAG_NOT_FOUND',
+]);
+
+interface Failure {
+  code: BulkFailureCode;
+  message: string;
+}
+
 /** Erro de domínio que vira linha de `failed`; o resto interrompe a ação (Regra 3.2). */
-function failureCode(error: unknown): BulkFailureCode | null {
-  return error instanceof DomainException && FAILURE_CODES.has(error.code)
-    ? (error.code as BulkFailureCode)
-    : null;
+function failureOf(error: unknown): Failure | null {
+  if (!(error instanceof DomainException)) return null;
+  if (FAILURE_CODES.has(error.code)) {
+    const code = error.code as BulkFailureCode;
+    return { code, message: BULK_FAILURE_MESSAGES[code] };
+  }
+  if (LABEL_FAILURES.has(error.code)) {
+    return {
+      code: 'POST_VALIDATION_FAILED',
+      message: LABEL_ERROR_MESSAGES[error.code as LabelErrorCode],
+    };
+  }
+  return null;
 }
 
 /**
@@ -67,7 +94,7 @@ export class BulkService {
           ).timezone
         : '';
 
-    const failures: Array<{ postId: string; code: BulkFailureCode }> = [];
+    const failures: Array<{ postId: string } & Failure> = [];
     for (const postId of postIds) {
       try {
         if (body.action === 'SHIFT') {
@@ -90,9 +117,9 @@ export class BulkService {
           );
         }
       } catch (error) {
-        const code = failureCode(error);
-        if (!code) throw error;
-        failures.push({ postId, code });
+        const failure = failureOf(error);
+        if (!failure) throw error;
+        failures.push({ postId, ...failure });
       }
     }
 
@@ -106,11 +133,11 @@ export class BulkService {
             })
           ).map((p) => [p.id, captionPreview(p.caption)]),
     );
-    const failed = failures.map(({ postId, code }) => ({
+    const failed = failures.map(({ postId, code, message }) => ({
       postId,
       captionPreview: captions.get(postId) ?? '',
       code,
-      message: BULK_FAILURE_MESSAGES[code],
+      message,
     }));
     const result: BulkResult = { total: postIds.length, succeeded: postIds.length - failed.length, failed };
 

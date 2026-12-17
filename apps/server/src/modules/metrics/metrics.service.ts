@@ -4,8 +4,6 @@ import {
   deltaPct,
   EXPORT_MAX_ROWS,
   type LabelCategory,
-  LABEL_ERROR_MESSAGES,
-  LABEL_ERROR_STATUS,
   type LabelTag,
   NO_CATEGORY,
   NO_CATEGORY_LABEL,
@@ -38,11 +36,11 @@ import {
 } from '@crmsociais/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { postOriginSql } from '../../common/db/post-origin';
-import { DomainException } from '../../common/filters/domain-exception.filter';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import { Prisma } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
+import { assertLabelFilterExists } from '../labels/label-store';
 import { socialAccountNotFound } from '../posts/posts.errors';
 import { thumbnailOf } from '../posts/post-view';
 import { exportTooLarge } from '../reports/reports.errors';
@@ -475,15 +473,8 @@ export class MetricsService {
       if (found !== filter.accountIds.length) throw socialAccountNotFound();
     }
     // CAT-06.2: categoria ou tag de outra sub-conta (ou apagada) no filtro → 404.
+    await assertLabelFilterExists(tx, locationId, filter);
     const categoryIds = filter.categoryIds?.filter((id) => id !== NO_CATEGORY) ?? null;
-    if (categoryIds && categoryIds.length > 0) {
-      const found = await tx.postCategory.count({ where: { locationId, id: { in: categoryIds } } });
-      if (found !== categoryIds.length) throw labelNotFound('CATEGORY_NOT_FOUND');
-    }
-    if (filter.tagIds) {
-      const found = await tx.postTag.count({ where: { locationId, id: { in: filter.tagIds } } });
-      if (found !== filter.tagIds.length) throw labelNotFound('TAG_NOT_FOUND');
-    }
     return {
       locationId,
       timezone,
@@ -586,9 +577,6 @@ function categoryOf(row: ItemRow): LabelCategory | null {
     ? { id: row.category_id, name: row.category_name, color: row.category_color }
     : null;
 }
-
-const labelNotFound = (code: 'CATEGORY_NOT_FOUND' | 'TAG_NOT_FOUND') =>
-  new DomainException(code, LABEL_ERROR_MESSAGES[code], LABEL_ERROR_STATUS[code]);
 
 interface BreakdownKeyRow {
   group_key: string | null;

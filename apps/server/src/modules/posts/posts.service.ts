@@ -65,7 +65,12 @@ import {
 } from './posts.errors';
 import { createSeries } from './series-store';
 import { applyApprovalStep, approvalModeOf } from '../approvals/approval-store';
-import { assertCategoryUsable, assertTagsExist, labelFilterWhere } from '../labels/label-store';
+import {
+  assertCategoryUsable,
+  assertLabelFilterExists,
+  assertTagsExist,
+  labelFilterWhere,
+} from '../labels/label-store';
 
 /** Regra 1.6: o destino ainda não saiu para publicação. */
 const EDITABLE: ReadonlySet<PostTargetStatus> = new Set(['DRAFT', 'SCHEDULED', 'ON_HOLD', 'FAILED']);
@@ -815,6 +820,8 @@ export class PostsService {
   /** Filtros da lista e dos ids (AGE-11.1, CMP-03.1, CMP-03.2). */
   private async listWhere(locationId: string, query: ListPostsQueryInput): Promise<Prisma.PostWhereInput> {
     const { from, to, status, accountIds, platform, q, approval, categoryIds, tagIds, origins } = query;
+    // CAT-06.2: categoria ou tag de outra sub-conta (ou apagada) no filtro → 404.
+    await assertLabelFilterExists(this.prisma.db, locationId, { categoryIds, tagIds });
     let range: Prisma.DateTimeNullableFilter | undefined;
     if (from || to) {
       const location = await this.prisma.db.location.findFirstOrThrow({

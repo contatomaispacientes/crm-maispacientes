@@ -316,6 +316,10 @@ const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
     path: () => `/locations/${ids.locationA1}/metrics/posts.csv`,
     fields: ['from', 'to', 'accountIds', 'platforms', 'sort', 'order'],
   },
+  'GET /locations/:locationId/metrics/breakdown': {
+    path: () => `/locations/${ids.locationA1}/metrics/breakdown`,
+    fields: ['from', 'to', 'accountIds', 'platforms', 'categoryIds', 'tagIds', 'origins', 'dimension'],
+  },
   'GET /locations/:locationId/best-times': {
     path: () => `/locations/${ids.locationA1}/best-times`,
     fields: ['accountIds'],
@@ -590,6 +594,7 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['get', '/metrics/daily'],
   ['get', '/metrics/posts'],
   ['get', '/metrics/posts.csv'],
+  ['get', '/metrics/breakdown'],
   ['post', '/imports/preview'],
   ['post', '/imports'],
   ['get', '/imports'],

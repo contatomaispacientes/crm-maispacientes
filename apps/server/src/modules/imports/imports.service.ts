@@ -344,11 +344,12 @@ export class ImportsService {
     const names = rows.flatMap((row) => row.tagNames);
     if (names.length === 0) return new Map();
     return this.prisma.tenantTransaction(async (tx) => {
-      const { tags, created } = await resolveTagNames(tx, locationId, names);
+      const { created, byKey } = await resolveTagNames(tx, locationId, names);
       for (const tag of created) {
         await this.audit.record({ action: 'tag.created', entity: 'tag', entityId: tag.id }, tx);
       }
-      return new Map(tags.map((tag) => [labelKey(tag.name), tag.id]));
+      // Pela `name_key` gravada: a mesma chave de `labelKey(name)` com que cada linha é casada.
+      return new Map([...byKey].map(([key, tag]) => [key, tag.id]));
     });
   }
 
