@@ -328,6 +328,11 @@ const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
     path: () => `/locations/${ids.locationA1}/reports/monthly`,
     fields: ['month'],
   },
+  // Spec 13 (MTA-04.2): o mês é `AAAA-MM`.
+  'GET /locations/:locationId/goals/progress': {
+    path: () => `/locations/${ids.locationA1}/goals/progress`,
+    fields: ['month'],
+  },
 };
 
 describe('[FND-08.1] filtros, ordenação e paginação', () => {
@@ -603,6 +608,9 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['post', '/reports/monthly/send'],
   ['get', '/report-settings'],
   ['put', '/report-settings'],
+  ['get', '/goals'],
+  ['put', '/goals'],
+  ['get', '/goals/progress'],
   ['put', '/approval-mode'],
   ['get', '/queues'],
   ['post', '/queues'],
@@ -1007,6 +1015,25 @@ const BODIES: Record<string, BodyCase> = {
     // lista vazia aponta `recipients` (REL-04.1). O tipo do campo já é conferido pelo schema.
     strict: ['recipients'],
     listFields: ['recipients'],
+  },
+  // Spec 13: lista de metas (indicador em enum, alvo numérico) e ajustes dos alertas.
+  'PUT /locations/:locationId/goals': {
+    method: 'put',
+    path: () => `/locations/${ids.locationA1}/goals`,
+    valid: () => ({
+      goals: [{ metric: 'POSTS', target: 8 }],
+      alerts: {
+        noPostsEnabled: true,
+        noPostsDays: 5,
+        engagementDropEnabled: true,
+        engagementDropPct: 30,
+        goalsBehindEnabled: true,
+      },
+    }),
+    // `alerts` é um objeto aninhado: a recusa aponta o campo dentro dele (`alerts.noPostsDays`), só
+    // booleanos e inteiros com faixa, que o schema estrito já confere.
+    strict: ['goals'],
+    listFields: ['goals'],
   },
   'POST /locations/:locationId/reports/monthly/send': {
     method: 'post',

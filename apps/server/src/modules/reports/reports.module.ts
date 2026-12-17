@@ -1,5 +1,6 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { GoalsProgressModule } from '../goals/goals-progress.module';
 import { MetricsService } from '../metrics/metrics.service';
 import { ReportSettingsService } from './report-settings.service';
 import { REPORTS_QUEUE } from './reports-queue';
@@ -11,7 +12,7 @@ import { ReportsService } from './reports.service';
  * fila `reports` (o envio é do worker). Os números vêm do mesmo `MetricsService` das Estatísticas.
  */
 @Module({
-  imports: [BullModule.registerQueue({ name: REPORTS_QUEUE })],
+  imports: [GoalsProgressModule, BullModule.registerQueue({ name: REPORTS_QUEUE })],
   controllers: [ReportsController, ReportSettingsController],
   providers: [ReportsService, ReportSettingsService, MetricsService],
 })

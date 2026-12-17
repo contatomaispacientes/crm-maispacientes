@@ -81,6 +81,23 @@ export const ISOLATION_CASES: IsolationCase[] = [
     path: '/locations/:locationId/report-settings',
     body: { enabled: true, recipients: ['invasao@clinica.example'] },
   },
+  // Spec 13 (MTA-04.2): metas, alertas e progresso.
+  { method: 'GET', path: '/locations/:locationId/goals' },
+  {
+    method: 'PUT',
+    path: '/locations/:locationId/goals',
+    body: {
+      goals: [{ metric: 'POSTS', target: 8 }],
+      alerts: {
+        noPostsEnabled: true,
+        noPostsDays: 5,
+        engagementDropEnabled: true,
+        engagementDropPct: 30,
+        goalsBehindEnabled: true,
+      },
+    },
+  },
+  { method: 'GET', path: '/locations/:locationId/goals/progress' },
   {
     method: 'POST',
     path: '/locations/:locationId/posts/bulk',
