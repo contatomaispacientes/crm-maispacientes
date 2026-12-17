@@ -254,15 +254,47 @@ const QUERY_FIELDS: Record<string, { path: () => string; fields: string[] }> = {
   },
   'GET /locations/:locationId/posts': {
     path: () => `/locations/${ids.locationA1}/posts`,
-    fields: ['from', 'to', 'status', 'accountIds', 'platform', 'approval', 'page', 'pageSize'],
+    fields: [
+      'from',
+      'to',
+      'status',
+      'accountIds',
+      'platform',
+      'approval',
+      'categoryIds',
+      'tagIds',
+      'origins',
+      'page',
+      'pageSize',
+    ],
   },
   'GET /locations/:locationId/posts/ids': {
     path: () => `/locations/${ids.locationA1}/posts/ids`,
-    fields: ['from', 'to', 'status', 'accountIds', 'platform', 'approval'],
+    fields: [
+      'from',
+      'to',
+      'status',
+      'accountIds',
+      'platform',
+      'approval',
+      'categoryIds',
+      'tagIds',
+      'origins',
+    ],
   },
   'GET /locations/:locationId/posts/calendar': {
     path: () => `/locations/${ids.locationA1}/posts/calendar`,
-    fields: ['from', 'to', 'status', 'accountIds', 'platform', 'approval'],
+    fields: [
+      'from',
+      'to',
+      'status',
+      'accountIds',
+      'platform',
+      'approval',
+      'categoryIds',
+      'tagIds',
+      'origins',
+    ],
   },
   'GET /locations/:locationId/posts/conflicts': {
     path: () => `/locations/${ids.locationA1}/posts/conflicts`,
@@ -491,6 +523,38 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
       body,
     },
   ]),
+  // Spec 12: categorias, tags e marcação.
+  ...(
+    [
+      ['PATCH', 'categories', { name: 'Categoria' }],
+      ['DELETE', 'categories', undefined],
+      ['PATCH', 'tags', { name: 'tag' }],
+      ['DELETE', 'tags', undefined],
+    ] as const
+  ).map(([method, kind, body]) => ({
+    route: `${method} /locations/:locationId/${kind}/:${kind === 'categories' ? 'categoryId' : 'tagId'}`,
+    method: method.toLowerCase() as Method,
+    path: (bad: string) => `/locations/${ids.locationA1}/${kind}/${bad}`,
+    body,
+  })),
+  {
+    route: 'PUT /locations/:locationId/posts/:postId/labels',
+    method: 'put',
+    path: (bad) => `/locations/${ids.locationA1}/posts/${bad}/labels`,
+    body: { categoryId: null, tagIds: [] },
+  },
+  {
+    route: 'PUT /locations/:locationId/queues/:queueId/items/:itemId/labels',
+    method: 'put',
+    path: (bad) => `/locations/${ids.locationA1}/queues/${bad}/items/${randomUUID()}/labels`,
+    body: { categoryId: null, tagIds: [] },
+  },
+  {
+    route: 'PUT /locations/:locationId/queues/:queueId/items/:itemId/labels',
+    method: 'put',
+    path: (bad) => `/locations/${ids.locationA1}/queues/${randomUUID()}/items/${bad}/labels`,
+    body: { categoryId: null, tagIds: [] },
+  },
   { route: 'PATCH /users/:id', method: 'patch', path: (bad) => `/users/${bad}`, body: { name: 'Nome' } },
   ...['resend-invite', 'deactivate', 'activate', 'reset-totp'].map((action) => ({
     route: `POST /users/:id/${action}`,
@@ -537,6 +601,11 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['put', '/approval-mode'],
   ['get', '/queues'],
   ['post', '/queues'],
+  ['get', '/categories'],
+  ['post', '/categories'],
+  ['get', '/tags'],
+  ['post', '/tags'],
+  ['post', '/tags/resolve'],
 ];
 
 /**
@@ -805,6 +874,55 @@ const BODIES: Record<string, BodyCase> = {
     strict: ['version', 'mediaAssetIds', 'targets'],
     literal: { caption: [[404, 'QUEUE_NOT_FOUND']] },
     listFields: ['mediaAssetIds', 'targets'],
+  },
+  // Spec 12: nomes acima de 40 caracteres e com byte nulo são recusados pelo schema (nada é criado).
+  'POST /locations/:locationId/categories': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/categories`,
+    valid: () => ({ name: 'Categoria', color: 'RED' }),
+    strict: ['name', 'color'],
+  },
+  'PATCH /locations/:locationId/categories/:categoryId': {
+    method: 'patch',
+    path: () => `/locations/${ids.locationA1}/categories/${randomUUID()}`,
+    valid: () => ({ color: 'RED' }),
+    strict: ['color'],
+    literal: { name: [[404, 'CATEGORY_NOT_FOUND']] },
+  },
+  'POST /locations/:locationId/tags': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/tags`,
+    valid: () => ({ name: 'tag' }),
+    strict: ['name'],
+  },
+  'POST /locations/:locationId/tags/resolve': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/tags/resolve`,
+    valid: () => ({ names: ['tag'] }),
+    strict: ['names'],
+    listFields: ['names'],
+  },
+  'PATCH /locations/:locationId/tags/:tagId': {
+    method: 'patch',
+    path: () => `/locations/${ids.locationA1}/tags/${randomUUID()}`,
+    valid: () => ({ name: 'tag' }),
+    strict: [],
+    literal: { name: [[404, 'TAG_NOT_FOUND']] },
+  },
+  // `categoryId` fica de fora: `null` (um dos tipos errados da suíte) é válido, "Sem categoria".
+  'PUT /locations/:locationId/posts/:postId/labels': {
+    method: 'put',
+    path: () => `/locations/${ids.locationA1}/posts/${randomUUID()}/labels`,
+    valid: () => ({ categoryId: null, tagIds: [] }),
+    strict: ['tagIds'],
+    listFields: ['tagIds'],
+  },
+  'PUT /locations/:locationId/queues/:queueId/items/:itemId/labels': {
+    method: 'put',
+    path: () => `/locations/${ids.locationA1}/queues/${randomUUID()}/items/${randomUUID()}/labels`,
+    valid: () => ({ categoryId: null, tagIds: [] }),
+    strict: ['tagIds'],
+    listFields: ['tagIds'],
   },
   'PUT /locations/:locationId/series/:seriesId': {
     method: 'put',

@@ -18,6 +18,9 @@ export interface PostContent {
   caption: string;
   firstComment: string | null;
   searchText: string;
+  /** Categoria e tags (CAT-03.3): marcação, copiada junto com o conteúdo. */
+  categoryId: string | null;
+  tagIds: string[];
   media: { assetId: string; position: number }[];
   targets: {
     accountId: string;
@@ -31,12 +34,14 @@ export interface PostContent {
 
 /** Conteúdo de um post: os destinos cancelados ficam de fora (não fazem parte do que se repete). */
 export async function readContent(tx: TenantTx, locationId: string, postId: string): Promise<PostContent> {
-  const post = await tx.post.findFirstOrThrow({
+  const { tagLinks, ...post } = await tx.post.findFirstOrThrow({
     where: { id: postId, locationId },
     select: {
       caption: true,
       firstComment: true,
       searchText: true,
+      categoryId: true,
+      tagLinks: { select: { tagId: true } },
       media: { orderBy: { position: 'asc' }, select: { assetId: true, position: true } },
       targets: {
         where: { status: { not: 'CANCELED' } },
@@ -52,11 +57,16 @@ export async function readContent(tx: TenantTx, locationId: string, postId: stri
       },
     },
   });
-  return post;
+  return { ...post, tagIds: tagLinks.map((link) => link.tagId) };
 }
 
-/** Mídia e destinos (todos `DRAFT`, sem horário) do conteúdo no post. */
+/** Mídia, tags e destinos (todos `DRAFT`, sem horário) do conteúdo no post. */
 async function writeParts(tx: TenantTx, locationId: string, postId: string, content: PostContent) {
+  if (content.tagIds.length > 0) {
+    await tx.postTagLink.createMany({
+      data: content.tagIds.map((tagId) => ({ postId, locationId, tagId })),
+    });
+  }
   if (content.media.length > 0) {
     await tx.postMedia.createMany({
       data: content.media.map((m) => ({ postId, locationId, assetId: m.assetId, position: m.position })),
@@ -101,6 +111,7 @@ export async function createFromContent(
       caption: content.caption,
       firstComment: content.firstComment,
       searchText: content.searchText,
+      categoryId: content.categoryId,
       createdBy: data.createdBy,
       isSeriesTemplate: data.isSeriesTemplate ?? false,
       seriesId: data.seriesId ?? null,
@@ -118,7 +129,7 @@ export async function createFromContent(
   return post.id;
 }
 
-/** Troca todo o conteúdo do post-modelo pelo de outro post (LOP-03.2). */
+/** Troca todo o conteúdo do post-modelo pelo de outro post (LOP-03.2), marcação inclusive (CAT-03.3). */
 export async function replaceTemplateContent(
   tx: TenantTx,
   locationId: string,
@@ -128,12 +139,15 @@ export async function replaceTemplateContent(
 ): Promise<void> {
   await tx.postMedia.deleteMany({ where: { postId: templatePostId, locationId } });
   await tx.postTarget.deleteMany({ where: { postId: templatePostId, locationId } });
+  await tx.postTagLink.deleteMany({ where: { postId: templatePostId, locationId } });
   await tx.post.update({
     where: { id: templatePostId },
     data: {
       caption: content.caption,
       firstComment: content.firstComment,
       searchText: content.searchText,
+      // "Esta e as próximas" leva também a categoria e as tags (CAT-03.3).
+      categoryId: content.categoryId,
       version: { increment: 1 },
       ...(userId && { updatedBy: userId }),
     },

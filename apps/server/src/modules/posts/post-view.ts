@@ -1,5 +1,6 @@
 import type { PostDetail, PostSummary, PostThumbnail } from '@crmsociais/shared';
 import type { Prisma } from '../../generated/prisma/client';
+import { LABELS_SELECT, labelsOf, originOf } from '../labels/label-store';
 
 const TARGET_ORDER = [
   { createdAt: 'asc' },
@@ -19,6 +20,8 @@ export const POST_DETAIL_INCLUDE = {
   queue: { select: { id: true, name: true } },
   // Modo de aprovação da sub-conta, para a faixa do composer (APR-02.4).
   location: { select: { approvalMode: true } },
+  // Categoria e tags (CAT-03.1).
+  ...LABELS_SELECT,
   media: {
     orderBy: { position: 'asc' },
     select: { assetId: true, asset: { select: { kind: true, storageKey: true } } },
@@ -40,6 +43,8 @@ export const POST_SUMMARY_INCLUDE = {
     orderBy: TARGET_ORDER,
     select: { id: true, accountId: true, platform: true, status: true },
   },
+  // Categoria e tags (CAT-04.1).
+  ...LABELS_SELECT,
 } satisfies Prisma.PostInclude;
 
 type PostWithDetail = Prisma.PostGetPayload<{ include: typeof POST_DETAIL_INCLUDE }>;
@@ -84,6 +89,8 @@ export function toPostDetail(post: PostWithDetail, mediaPublicUrl: string): Post
     },
     approvalStatus: post.approvalStatus,
     approvalMode: post.location.approvalMode,
+    labels: labelsOf(post),
+    origin: originOf(post),
     targets: post.targets.map((target) => ({
       id: target.id,
       accountId: target.accountId,
@@ -123,5 +130,7 @@ export function toPostSummary(post: PostWithSummary, mediaPublicUrl: string): Po
     seriesId: post.seriesId,
     queueId: post.queueId,
     approvalStatus: post.approvalStatus,
+    labels: labelsOf(post),
+    origin: originOf(post),
   };
 }

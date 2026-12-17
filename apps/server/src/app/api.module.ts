@@ -13,6 +13,7 @@ import { BestTimesModule } from '../modules/best-times/best-times.module';
 import { ConnectionsModule } from '../modules/connections/connections.module';
 import { HealthModule } from '../modules/health/health.module';
 import { ImportsModule } from '../modules/imports/imports.module';
+import { LabelsModule } from '../modules/labels/labels.module';
 import { MediaModule } from '../modules/media/media.module';
 import { MetricsModule } from '../modules/metrics/metrics.module';
 import { MyNotificationsModule } from '../modules/notifications/my-notifications.module';
@@ -43,6 +44,7 @@ import { CoreModule } from './core.module';
     ConnectionsModule,
     HealthModule,
     ImportsModule,
+    LabelsModule,
     MediaModule,
     MetricsModule,
     MyNotificationsModule,

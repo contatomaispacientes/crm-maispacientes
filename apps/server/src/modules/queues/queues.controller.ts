@@ -1,5 +1,8 @@
 import {
   type PostDetail,
+  PostLabelsBody,
+  type PostLabels,
+  type PostLabelsInput,
   type QueueDetail,
   QueueItemCreateBody,
   type QueueItemCreateInput,
@@ -177,6 +180,19 @@ export class QueuesController {
     @Body(new ZodValidationPipe(QueueItemUpdateBody)) body: QueueItemUpdateInput,
   ): Promise<PostDetail> {
     return this.queues.updateItem(locationId, queueId, itemId, auth.sub, body);
+  }
+
+  @Requires('POSTS_PUBLISH')
+  @RateLimit('posts_write')
+  @Put(':queueId/items/:itemId/labels')
+  @ApiOperation({ summary: 'Categoria e tags do item (valem para os posts dele que ainda vão sair)' })
+  setItemLabels(
+    @Param('locationId', uuid) locationId: string,
+    @Param('queueId', uuid) queueId: string,
+    @Param('itemId', uuid) itemId: string,
+    @Body(new ZodValidationPipe(PostLabelsBody)) body: PostLabelsInput,
+  ): Promise<PostLabels> {
+    return this.queues.setItemLabels(locationId, queueId, itemId, body);
   }
 
   @Requires('POSTS_PUBLISH')
