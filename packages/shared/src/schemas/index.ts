@@ -13,3 +13,4 @@ export * from './approvals.js';
 export * from './notifications.js';
 export * from './queues.js';
 export * from './labels.js';
+export * from './goals.js';

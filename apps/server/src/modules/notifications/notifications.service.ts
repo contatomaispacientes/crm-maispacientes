@@ -39,6 +39,10 @@ export const NOTIFICATION_EMAIL_KINDS: ReadonlySet<NotificationKind> = new Set<N
   'APPROVAL_CHANGES_REQUESTED',
   'APPROVAL_HELD',
   'REPORT_FAILED',
+  // Spec 13 (MTA-03.4): alertas, com o grupo `ALERTS` das preferências.
+  'NO_POSTS_SCHEDULED',
+  'ENGAGEMENT_DROP',
+  'GOALS_BEHIND',
 ]);
 
 /** Chave gravada para uma pessoa: o único (`user_id`, `dedupe_key`) faz o evento repetido não duplicar. */

@@ -172,11 +172,11 @@ A agência combina com cada cliente o que espera do mês ("8 posts", "engajament
 > Regras do modo entrega: cada tarefa com testes e `graphify update .`, commit `feat(metas): <resumo> [IDs]`. **Onda 1** num agente; **onda 2** com três agentes em paralelo (servidor das metas, servidor dos alertas, web); **onda 3** fecha. Os contratos de 3.3 e 3.4 são o acordo entre as tarefas paralelas.
 
 ### Onda 1
-- [ ] 1. **Contratos no shared + ADR-029**
+- [x] 1. **Contratos no shared + ADR-029**
   - Itens de 3.3 com testes e rótulo de auditoria no web.
   - ADR-029: alertas por varredura diária no fuso, sem estado gravado, com dedupe por período.
   - _Requisitos: MTA-01.1, MTA-02.1, MTA-03.4, MTA-03.5_
-- [ ] 2. **Schema com RLS**
+- [x] 2. **Schema com RLS**
   - Migration `20261223000000_metas`: enum, duas tabelas, CHECKs, `ENABLE`/`FORCE`, políticas, grants, `REVOKE` do `crm_system`, e os valores novos de `notification_kind` e `notification_group`.
   - `data-model.md` no mesmo commit; ajuste de `rls-coverage`.
   - _Requisitos: MTA-01.1, MTA-03.5, MTA-04.2_
@@ -219,3 +219,5 @@ A agência combina com cada cliente o que espera do mês ("8 posts", "engajament
 | --- | --- |
 | 17/12/2026 | Versão inicial em modo entrega. `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
 | 17/12/2026 | Aprovada pelo dono com as sete decisões da seção 5. |
+| 17/12/2026 | Tarefa 1 (contratos e ADR-029), além da seção 3.3: `goalCurrentFromKpis` e `GOAL_METRIC_KPI` (KPI do overview de cada meta, taxa em percentual com 4 casas por `ratePct`), `daysInMonth`, `isoWeekKey` (semana ISO local do dedupe), `GOALS_MAX_MONTHS_BACK = 12`, `ALERTS_LOCAL_HOUR`, `ENGAGEMENT_DROP_DAY`, `GOALS_BEHIND_DAY`, `GOAL_RESULT_LABELS` (PDF) e `goalValueLabel`; `goalProgress` devolve `expected` com 4 casas e `ratio` sem teto; `engagementDropOf` é negativa quando a taxa sobe; `GoalsResponse` com metas na ordem de `GOAL_METRICS`; em `ENGAGEMENT_DROP` as taxas vão em percentual e `dropPct` de 0 a 100; `GOALS_BEHIND.current` aceita negativo (crescimento de seguidores); detalhe em pt-BR nos dois alertas de mês, nulo em `NO_POSTS_SCHEDULED`. `NOTIFICATION_EMAIL_KINDS` segue no servidor (`notifications.service.ts`), onde já estava, com os três alertas. O typecheck do servidor só fecha com os enums do Prisma da tarefa 2 (mesma leva). |
+| 17/12/2026 | Tarefa 2 (migration `20261223000000_metas`), além da seção 3.2: FKs de `location_id` e `updated_by` com `ON DELETE RESTRICT` (padrão das outras tabelas); os quatro `ADD VALUE` ficam na mesma migration (PostgreSQL 12+ aceita na transação; nenhum valor novo é usado nela). Teste `rls-metas.int-spec.ts` cobre RLS, CHECKs, padrões, `crm_system` sem acesso e os valores novos dos enums de notificação. |

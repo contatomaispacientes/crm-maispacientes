@@ -277,6 +277,9 @@ describe('[NOT-04] notify', () => {
         'APPROVAL_HELD',
         'APPROVAL_REQUESTED',
         'REPORT_FAILED',
+        'NO_POSTS_SCHEDULED',
+        'ENGAGEMENT_DROP',
+        'GOALS_BEHIND',
       ].sort(),
     );
     const postId = randomUUID();

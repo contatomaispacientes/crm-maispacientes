@@ -1,4 +1,5 @@
-/** Catálogo das notificações (spec 09, seção 3.2): tipos, grupos, rótulos, títulos e destinos. */
+/** Catálogo das notificações (spec 09, seção 3.2; alertas da spec 13): tipos, grupos, rótulos, títulos e destinos. */
+import { GOAL_METRIC_LABELS, type GoalMetric } from './goals.js';
 
 export const NOTIFICATION_KINDS = [
   'APPROVAL_REQUESTED',
@@ -12,11 +13,15 @@ export const NOTIFICATION_KINDS = [
   'ACCOUNT_EXPIRING',
   'INVITE_ACCOUNTS_CONNECTED',
   'REPORT_FAILED',
+  // Spec 13 (MTA-03): alertas.
+  'NO_POSTS_SCHEDULED',
+  'ENGAGEMENT_DROP',
+  'GOALS_BEHIND',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /** Grupos de e-mail das preferências (NOT-04.1). O sino é sempre ligado. */
-export const NOTIFICATION_GROUPS = ['APPROVAL', 'PUBLISHING', 'CONNECTIONS', 'REPORTS'] as const;
+export const NOTIFICATION_GROUPS = ['APPROVAL', 'PUBLISHING', 'CONNECTIONS', 'REPORTS', 'ALERTS'] as const;
 export type NotificationGroup = (typeof NOTIFICATION_GROUPS)[number];
 
 export const NOTIFICATION_GROUP_LABELS: Readonly<Record<NotificationGroup, string>> = Object.freeze({
@@ -24,6 +29,7 @@ export const NOTIFICATION_GROUP_LABELS: Readonly<Record<NotificationGroup, strin
   PUBLISHING: 'Publicação',
   CONNECTIONS: 'Conexões',
   REPORTS: 'Relatórios',
+  ALERTS: 'Alertas',
 });
 
 export const NOTIFICATION_GROUP_DESCRIPTIONS: Readonly<Record<NotificationGroup, string>> = Object.freeze({
@@ -31,6 +37,7 @@ export const NOTIFICATION_GROUP_DESCRIPTIONS: Readonly<Record<NotificationGroup,
   PUBLISHING: 'Falhas de publicação e posts retidos por falta de aprovação.',
   CONNECTIONS: 'Contas que precisam ser reconectadas, perto de vencer ou conectadas pelo cliente.',
   REPORTS: 'Falha no envio automático do relatório mensal.',
+  ALERTS: 'Sub-conta sem posts agendados, queda de engajamento e metas abaixo do ritmo.',
 });
 
 const KIND_GROUP: Readonly<Record<NotificationKind, NotificationGroup>> = Object.freeze({
@@ -45,6 +52,9 @@ const KIND_GROUP: Readonly<Record<NotificationKind, NotificationGroup>> = Object
   ACCOUNT_EXPIRING: 'CONNECTIONS',
   INVITE_ACCOUNTS_CONNECTED: 'CONNECTIONS',
   REPORT_FAILED: 'REPORTS',
+  NO_POSTS_SCHEDULED: 'ALERTS',
+  ENGAGEMENT_DROP: 'ALERTS',
+  GOALS_BEHIND: 'ALERTS',
 });
 
 export const notificationGroupOf = (kind: NotificationKind): NotificationGroup => KIND_GROUP[kind];
@@ -99,6 +109,15 @@ export interface NotificationDataByKind {
   INVITE_ACCOUNTS_CONNECTED: { inviteId: string; count: number };
   /** `month` no formato `AAAA-MM`. */
   REPORT_FAILED: { deliveryId: string; month: string };
+  /** N dias sem nada agendado à frente (MTA-03.1). */
+  NO_POSTS_SCHEDULED: { days: number };
+  /**
+   * Mês que fechou (`AAAA-MM`), taxas em percentual (`3.1` = 3,1%) do mês anterior a ele e dele, e a
+   * queda relativa em % (MTA-03.2).
+   */
+  ENGAGEMENT_DROP: { month: string; previousRate: number; rate: number; dropPct: number };
+  /** Mês corrente (`AAAA-MM`) e as metas abaixo do ritmo, na unidade da meta (MTA-03.3). */
+  GOALS_BEHIND: { month: string; goals: { metric: GoalMetric; current: number; target: number }[] };
 }
 export type NotificationData<K extends NotificationKind = NotificationKind> = NotificationDataByKind[K];
 
@@ -126,6 +145,14 @@ function monthLabel(month: string): string {
 
 const clientLabel = (name: string | null) => name?.trim() || 'O cliente';
 
+const numberFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
+const pctLabel = (value: number) => `${numberFormat.format(value)}%`;
+
+/** Valor de uma meta em pt-BR: taxa com `%`, os outros como número. */
+export function goalValueLabel(metric: GoalMetric, value: number): string {
+  return metric === 'ENGAGEMENT_RATE' ? pctLabel(value) : numberFormat.format(value);
+}
+
 type TitleBuilders = { [K in NotificationKind]: (data: NotificationDataByKind[K]) => string };
 
 const TITLES: TitleBuilders = {
@@ -140,6 +167,15 @@ const TITLES: TitleBuilders = {
   ACCOUNT_EXPIRING: (d) => `${d.accountName} vence em ${d.days} ${d.days === 1 ? 'dia' : 'dias'}`,
   INVITE_ACCOUNTS_CONNECTED: (d) => `O cliente conectou ${d.count} ${d.count === 1 ? 'conta' : 'contas'}`,
   REPORT_FAILED: (d) => `O relatório de ${monthLabel(d.month)} não foi enviado`,
+  NO_POSTS_SCHEDULED: (d) =>
+    d.days === 1
+      ? 'Sem posts agendados para as próximas 24 horas'
+      : `Sem posts agendados para os próximos ${d.days} dias`,
+  ENGAGEMENT_DROP: (d) => `A taxa de engajamento caiu ${Math.round(d.dropPct)}% em ${monthLabel(d.month)}`,
+  GOALS_BEHIND: (d) =>
+    d.goals.length === 1
+      ? `1 meta abaixo do ritmo em ${monthLabel(d.month)}`
+      : `${d.goals.length} metas abaixo do ritmo em ${monthLabel(d.month)}`,
 };
 
 /** Título em pt-BR montado de `kind` + `data` (o banco não guarda texto pronto). */
@@ -147,16 +183,35 @@ export function notificationTitle<K extends NotificationKind>(kind: K, data: Not
   return (TITLES[kind] as (value: NotificationData<K>) => string)(data);
 }
 
-/** Linha de apoio sob o título: o trecho do pedido de ajuste, quando houver. */
+/**
+ * Linha de apoio sob o título: o trecho do pedido de ajuste, as duas taxas da queda de engajamento
+ * ou as metas abaixo do ritmo (atual de meta); nulo nos outros tipos.
+ */
 export function notificationDetail<K extends NotificationKind>(
   kind: K,
   data: NotificationData<K>,
 ): string | null {
-  if (kind !== 'APPROVAL_CHANGES_REQUESTED' && kind !== 'CLIENT_CHANGES_REQUESTED') return null;
-  return (data as { excerpt: string | null }).excerpt;
+  switch (kind) {
+    case 'APPROVAL_CHANGES_REQUESTED':
+    case 'CLIENT_CHANGES_REQUESTED':
+      return (data as { excerpt: string | null }).excerpt;
+    case 'ENGAGEMENT_DROP': {
+      const d = data as NotificationDataByKind['ENGAGEMENT_DROP'];
+      return `De ${pctLabel(d.previousRate)} no mês anterior para ${pctLabel(d.rate)}`;
+    }
+    case 'GOALS_BEHIND':
+      return (data as NotificationDataByKind['GOALS_BEHIND']).goals
+        .map(
+          (g) =>
+            `${GOAL_METRIC_LABELS[g.metric]}: ${goalValueLabel(g.metric, g.current)} de ${goalValueLabel(g.metric, g.target)}`,
+        )
+        .join(' · ');
+    default:
+      return null;
+  }
 }
 
-type HrefTarget = 'post' | 'accounts' | 'metrics';
+type HrefTarget = 'post' | 'accounts' | 'metrics' | 'calendar';
 
 const KIND_TARGET: Readonly<Record<NotificationKind, HrefTarget>> = Object.freeze({
   APPROVAL_REQUESTED: 'post',
@@ -170,9 +225,12 @@ const KIND_TARGET: Readonly<Record<NotificationKind, HrefTarget>> = Object.freez
   ACCOUNT_EXPIRING: 'accounts',
   INVITE_ACCOUNTS_CONNECTED: 'accounts',
   REPORT_FAILED: 'metrics',
+  NO_POSTS_SCHEDULED: 'calendar',
+  ENGAGEMENT_DROP: 'metrics',
+  GOALS_BEHIND: 'metrics',
 });
 
-/** Destino do clique (NOT-01.3): composer do post, contas ou estatísticas da sub-conta. */
+/** Destino do clique (NOT-01.3): composer do post, contas, estatísticas ou calendário da sub-conta. */
 export function notificationHref<K extends NotificationKind>(
   kind: K,
   locationId: string,
@@ -186,5 +244,7 @@ export function notificationHref<K extends NotificationKind>(
       return `${base}/contas`;
     case 'metrics':
       return `${base}/estatisticas`;
+    case 'calendar':
+      return `${base}/calendario`;
   }
 }

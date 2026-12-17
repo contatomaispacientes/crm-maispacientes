@@ -83,6 +83,8 @@ export const AUDIT_ACTIONS = [
   'tag.renamed',
   'tag.deleted',
   'post.labels_changed',
+  // Spec 13 (seção 3.3).
+  'goals.updated',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

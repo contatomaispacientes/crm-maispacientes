@@ -92,6 +92,7 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'tag.renamed': 'Tag renomeada',
   'tag.deleted': 'Tag apagada',
   'post.labels_changed': 'Categoria ou tags do post alteradas',
+  'goals.updated': 'Metas e alertas alterados',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 

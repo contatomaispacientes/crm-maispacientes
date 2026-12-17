@@ -1,4 +1,5 @@
 /** Contratos das notificações (spec 09, seção 3.2). */
+import { ALERT_LIMITS, GOAL_METRICS } from '../goals.js';
 import {
   NOTIFICATION_EXCERPT_MAX,
   NOTIFICATION_GROUPS,
@@ -33,6 +34,11 @@ const Id = z.uuid();
 const DisplayName = displayText(200);
 const Excerpt = displayText(NOTIFICATION_EXCERPT_MAX).nullable();
 const Count = z.number().int().min(0).max(1_000_000);
+const Month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+/** Taxa de engajamento em percentual; pode passar de 100 (engajamento maior que o alcance). */
+const RatePct = z.number().min(0).max(100_000);
+/** Valor de meta ou atual: o crescimento de seguidores pode ser negativo. */
+const GoalValue = z.number().min(-1_000_000_000).max(1_000_000_000);
 
 export const NotificationDataSchemas = {
   APPROVAL_REQUESTED: z.strictObject({ postId: Id, actorName: DisplayName }),
@@ -50,9 +56,22 @@ export const NotificationDataSchemas = {
   ACCOUNT_NEEDS_REAUTH: z.strictObject({ accountId: Id, accountName: DisplayName }),
   ACCOUNT_EXPIRING: z.strictObject({ accountId: Id, accountName: DisplayName, days: Count }),
   INVITE_ACCOUNTS_CONNECTED: z.strictObject({ inviteId: Id, count: Count }),
-  REPORT_FAILED: z.strictObject({
-    deliveryId: Id,
-    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  REPORT_FAILED: z.strictObject({ deliveryId: Id, month: Month }),
+  NO_POSTS_SCHEDULED: z.strictObject({
+    days: z.number().int().min(ALERT_LIMITS.noPostsDays.min).max(ALERT_LIMITS.noPostsDays.max),
+  }),
+  ENGAGEMENT_DROP: z.strictObject({
+    month: Month,
+    previousRate: RatePct,
+    rate: RatePct,
+    dropPct: z.number().min(0).max(100),
+  }),
+  GOALS_BEHIND: z.strictObject({
+    month: Month,
+    goals: z
+      .array(z.strictObject({ metric: z.enum(GOAL_METRICS), current: GoalValue, target: GoalValue }))
+      .min(1)
+      .max(GOAL_METRICS.length),
   }),
 } as const satisfies { [K in NotificationKind]: z.ZodType<NotificationData<K>> };
 
