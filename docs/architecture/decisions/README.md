@@ -31,3 +31,4 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [025](ADR-025-pdf-com-pdfkit.md) | Relatório mensal em PDF com `pdfkit`; CSV de exportação sem biblioteca | Aceito (spec 07) |
 | [026](ADR-026-aprovacao-como-trava-no-envio.md) | Aprovação como trava no envio, não no agendamento | Aceito (spec 08) |
 | [027](ADR-027-fila-evergreen-materializada.md) | Fila evergreen materializada, reaproveitando o post-modelo oculto e `is_series_template` | Aceito (spec 11) |
+| [028](ADR-028-origem-deduzida-e-marcacoes-fora-da-versao.md) | Origem do post deduzida das colunas; categoria e tags como marcação fora da versão | Aceito (spec 12) |

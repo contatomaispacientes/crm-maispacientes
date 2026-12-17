@@ -7,7 +7,7 @@ import {
   type BulkFailureCode,
   type BulkResult,
 } from '@crmsociais/shared';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotImplementedException } from '@nestjs/common';
 import { DomainException } from '../../common/filters/domain-exception.filter';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -38,6 +38,8 @@ export class BulkService {
   ) {}
 
   async apply(locationId: string, body: BulkBodyInput): Promise<BulkResult> {
+    // SET_CATEGORY e ADD_TAGS (spec 12) entram na tarefa 3; até lá, nunca caem no DELETE abaixo.
+    if (body.action === 'SET_CATEGORY' || body.action === 'ADD_TAGS') throw new NotImplementedException();
     const postIds = [...new Set(body.postIds)];
     if (postIds.length > BULK_MAX_POSTS) throw bulkTooLarge(BULK_MAX_POSTS);
 

@@ -15,9 +15,11 @@ import {
   type PostStatus,
   type PostTargetStatus,
 } from '../posts.js';
+import { type PostOrigin, TAGS_PER_POST_MAX } from '../labels.js';
 import { type SocialPlatform, SocialPlatformEnum } from '../social.js';
 import { z } from '../zod.js';
 import { paginationShape, UuidSchema } from './common.js';
+import { createPostLabelsShape, labelFilterShape, type PostLabels } from './labels.js';
 
 export const PostFormatEnum = z.enum(POST_FORMATS);
 export const PostStatusEnum = z.enum(POST_STATUSES);
@@ -138,6 +140,8 @@ export const CreatePostBody = z.strictObject({
   mediaAssetIds: MediaAssetIds.default([]),
   targets: Targets,
   schedule: ScheduleInput.optional(),
+  /** Categoria e tags do post novo (CAT-03.1); fora da versão e da aprovação (CAT-03.2). */
+  ...createPostLabelsShape,
 });
 export type CreatePostInput = z.infer<typeof CreatePostBody>;
 
@@ -189,6 +193,8 @@ export const ListPostsQuery = z
     /** Busca na legenda e nos ajustes, sem acento nem maiúsculas (CMP-03.2). */
     q: SearchTerm.optional(),
     approval: ApprovalFilter.optional(),
+    /** Categoria, tags e origem (CAT-04.2). */
+    ...labelFilterShape,
     ...paginationShape,
     pageSize: z.coerce.number().int().min(1).max(100).default(50),
   })
@@ -250,6 +256,10 @@ export interface PostSummary {
   queueId: string | null;
   /** Status de aprovação do post inteiro (APR-02.5). */
   approvalStatus: ApprovalStatus;
+  /** Categoria e tags (CAT-04.1). Opcional até o servidor preencher (tarefa 3 da spec 12). */
+  labels?: PostLabels;
+  /** Origem deduzida (CAT-03.6). Opcional até o servidor preencher (tarefa 3 da spec 12). */
+  origin?: PostOrigin;
 }
 
 /** Regra da série vista de uma ocorrência (seção 3.4). */
@@ -301,6 +311,8 @@ export const CalendarQuery = z
     platform: SocialPlatformEnum.optional(),
     q: SearchTerm.optional(),
     approval: ApprovalFilter.optional(),
+    /** Categoria, tags e origem (CAT-04.2). */
+    ...labelFilterShape,
   })
   .refine((q) => q.from <= q.to, {
     error: 'A data inicial precisa ser anterior ou igual à final',
@@ -336,6 +348,10 @@ export interface CalendarItem {
   queueId?: string | null;
   /** Selo de aprovação do cartão (APR-02.5). */
   approvalStatus: ApprovalStatus;
+  /** Categoria (cor do cartão) e tags (CAT-04.1). Opcional até o servidor preencher (tarefa 3 da spec 12). */
+  labels?: PostLabels;
+  /** Origem deduzida (CAT-03.6). Opcional até o servidor preencher (tarefa 3 da spec 12). */
+  origin?: PostOrigin;
 }
 
 export interface CalendarResponse {
@@ -387,6 +403,18 @@ export const BulkBody = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('CANCEL'), postIds: BulkPostIds }),
   z.strictObject({ action: z.literal('DELETE'), postIds: BulkPostIds }),
+  /** "Definir categoria" (CAT-03.5): `null` = "Sem categoria". */
+  z.strictObject({
+    action: z.literal('SET_CATEGORY'),
+    postIds: BulkPostIds,
+    categoryId: UuidSchema.nullable(),
+  }),
+  /** "Adicionar tags" (CAT-03.5): junta às que o post já tem. */
+  z.strictObject({
+    action: z.literal('ADD_TAGS'),
+    postIds: BulkPostIds,
+    tagIds: z.array(UuidSchema).min(1).max(TAGS_PER_POST_MAX).refine(hasNoRepeats, NO_REPEATS_ERROR),
+  }),
 ]);
 export type BulkBodyInput = z.infer<typeof BulkBody>;
 

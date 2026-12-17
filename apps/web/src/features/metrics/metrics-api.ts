@@ -25,8 +25,15 @@ const csv = (items: readonly string[] | undefined) =>
 
 /** Listas vão separadas por vírgula, como o `MetricsFilter` do shared aceita. */
 export function metricsQuery(filters: MetricsFilters | MetricsPostsFilters | MetricsExportFilters): Query {
-  const { accountIds, platforms, ...rest } = filters;
-  return { ...(rest as Query), accountIds: csv(accountIds), platforms: csv(platforms) };
+  const { accountIds, platforms, categoryIds, tagIds, origins, ...rest } = filters;
+  return {
+    ...(rest as Query),
+    accountIds: csv(accountIds),
+    platforms: csv(platforms),
+    categoryIds: csv(categoryIds),
+    tagIds: csv(tagIds),
+    origins: csv(origins),
+  };
 }
 
 /** Rotas de métricas da sub-conta (spec 04, seção 4.6). */

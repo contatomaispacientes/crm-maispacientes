@@ -161,6 +161,8 @@ export const BULK_FAILURE_CODES = [
   'SCHEDULE_TOO_FAR',
   'ACCOUNT_NOT_ACTIVE',
   'POST_VALIDATION_FAILED',
+  // Spec 12 (CAT-03.5): "Adicionar tags" deixaria o post com mais de 10.
+  'POST_TAG_LIMIT',
 ] as const;
 export type BulkFailureCode = (typeof BULK_FAILURE_CODES)[number];
 
@@ -173,4 +175,5 @@ export const BULK_FAILURE_MESSAGES: Readonly<Record<BulkFailureCode, string>> = 
   SCHEDULE_TOO_FAR: 'O novo horário ficaria a mais de 365 dias.',
   ACCOUNT_NOT_ACTIVE: 'Alguma conta de destino precisa ser reconectada.',
   POST_VALIDATION_FAILED: 'O post não atende às regras de alguma rede.',
+  POST_TAG_LIMIT: 'O post ficaria com mais de 10 tags.',
 });

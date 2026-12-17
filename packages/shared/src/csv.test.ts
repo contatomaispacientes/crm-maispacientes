@@ -94,6 +94,8 @@ describe('[LOP-04.1] cabeçalho', () => {
           caption: 'Olá',
           firstComment: '',
           format: '',
+          category: '',
+          tags: '',
         },
       ],
     });
@@ -103,7 +105,9 @@ describe('[LOP-04.1] cabeçalho', () => {
     const result = readImportCsv(IMPORT_TEMPLATE_CSV);
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.rows).toHaveLength(1);
-    expect(IMPORT_TEMPLATE_CSV.startsWith('data;hora;contas;legenda;primeiro_comentario;formato')).toBe(true);
+    expect(
+      IMPORT_TEMPLATE_CSV.startsWith('data;hora;contas;legenda;primeiro_comentario;formato;categoria;tags'),
+    ).toBe(true);
   });
 });
 

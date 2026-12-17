@@ -11,9 +11,16 @@ import {
   METRICS_MAX_RANGE_DAYS,
   METRICS_SORTS,
 } from '../metrics.js';
+import {
+  BREAKDOWN_DIMENSIONS,
+  type BreakdownDimension,
+  type CategoryColor,
+  type PostOrigin,
+} from '../labels.js';
 import type { PostFormat } from '../posts.js';
 import { z } from '../zod.js';
 import { paginationShape, UuidSchema } from './common.js';
+import { labelFilterShape, type LabelCategory, type LabelTag } from './labels.js';
 import type { PostThumbnail } from './posts.js';
 
 export const MetricPlatformEnum = z.enum(METRIC_PLATFORMS);
@@ -42,6 +49,8 @@ const filterShape = {
       z.array(MetricPlatformEnum).min(1).max(METRIC_PLATFORMS.length).refine(hasNoRepeats, NO_REPEATS_ERROR),
     )
     .optional(),
+  /** Categoria, tags e origem (CAT-05.1): valem para overview, daily, posts, export e breakdown. */
+  ...labelFilterShape,
 };
 
 /** Período invertido ou maior que 93 dias inclusivos → 400 `VALIDATION_ERROR` (seção 4.3). */
@@ -73,6 +82,14 @@ export const MetricsPostsQuery = withMetricsRangeRules(
   z.strictObject({ ...metricsPostsTableShape, ...paginationShape }),
 );
 export type MetricsPostsQueryInput = z.infer<typeof MetricsPostsQuery>;
+
+export const BreakdownDimensionEnum = z.enum(BREAKDOWN_DIMENSIONS);
+
+/** `GET metrics/breakdown` (CAT-05.2): o filtro das métricas e a dimensão. */
+export const MetricsBreakdownQuery = withMetricsRangeRules(
+  z.strictObject({ ...filterShape, dimension: BreakdownDimensionEnum }),
+);
+export type MetricsBreakdownQueryInput = z.infer<typeof MetricsBreakdownQuery>;
 
 // ---------------------------------------------------------------------------------------------
 // Respostas (seção 4.6). Valores nulos = sem dado ("—" no front), nunca zero.
@@ -164,6 +181,35 @@ export interface MetricsPostItem {
   saves: number | null;
   engagement: number | null;
   engagementRate: number | null;
+  /** Categoria do post (CAT-05.4). Opcional até o servidor preencher (tarefa 4 da spec 12). */
+  category?: LabelCategory | null;
+  /** Tags do post, por nome. Opcional até o servidor preencher (tarefa 4 da spec 12). */
+  tags?: LabelTag[];
+  /** Origem deduzida (CAT-03.6). Opcional até o servidor preencher (tarefa 4 da spec 12). */
+  origin?: PostOrigin;
+}
+
+export interface MetricsBreakdownGroup {
+  /**
+   * Id da categoria ou da tag, a origem (`PostOrigin`) ou o formato (`PostFormat`); `null` =
+   * "Sem categoria" ou "Sem tag".
+   */
+  key: string | null;
+  /** pt-BR: nome da categoria ou tag, `POST_ORIGIN_LABELS` ou o rótulo do formato. */
+  label: string;
+  /** Só na dimensão `CATEGORY`, nos grupos com categoria. */
+  color?: CategoryColor;
+  totals: MetricTotals;
+}
+
+/** Resposta de `GET metrics/breakdown` (CAT-05.2, CAT-05.3): grupos por taxa de engajamento, desc. */
+export interface MetricsBreakdownResponse {
+  dimension: BreakdownDimension;
+  groups: MetricsBreakdownGroup[];
+  /** Os KPIs do mesmo filtro (sem dupla contagem, inclusive em `TAG`). */
+  total: MetricTotals;
+  /** `true` só em `TAG`: um post com várias tags conta em cada uma (a soma passa do total). */
+  overlapping: boolean;
 }
 
 export interface MetricsPostsResponse {

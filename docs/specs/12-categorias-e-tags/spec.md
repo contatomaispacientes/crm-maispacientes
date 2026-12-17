@@ -162,7 +162,7 @@ Teto de 10 tags por post conferido no service (dentro da transação, com o post
 > Regras do modo entrega: cada tarefa com testes e `graphify update .`, commit `feat(categorias): <resumo> [IDs]`. **Onda 1** num agente; **onda 2** com quatro agentes em paralelo (servidor dos posts, servidor das métricas, web do composer e calendário, web das Estatísticas); **onda 3** fecha. Os contratos de 3.3 e 3.4 são o acordo entre as tarefas paralelas.
 
 ### Onda 1
-- [ ] 1. **Contratos no shared + ADR-028**
+- [x] 1. **Contratos no shared + ADR-028**
   - Itens de 3.3 com testes, rótulos de auditoria no web, ADR-028 (origem deduzida das colunas; categoria e tags como marcação fora da versão do post).
   - _Requisitos: CAT-01.1, CAT-02.1, CAT-02.3, CAT-03.6, CAT-06.3_
 - [ ] 2. **Schema com RLS**
@@ -204,3 +204,4 @@ Teto de 10 tags por post conferido no service (dentro da transação, com o post
 | --- | --- |
 | 16/12/2026 | Versão inicial em modo entrega. `README.md` e `data-model.md` são atualizados depois da aprovação (o `data-model.md` na tarefa 2). |
 | 16/12/2026 | Aprovada pelo dono com as sete decisões da seção 5. |
+| 17/12/2026 | Tarefa 1 (contratos no shared, ADR-028). Detalhes que a spec não fixava: `labels` e `origin` em `PostSummary`/`PostDetail`/`CalendarItem` e `category`/`tags`/`origin` em `MetricsPostItem` entram **opcionais** até as tarefas 3 e 4 preencherem (como `done?` da spec 10), para o servidor seguir compilando; os filtros `categoryIds`/`tagIds`/`origins` também entram em `ListPostsQuery` (a Lista e a seleção "todos os que atendem aos filtros" usam essa query); `TagName` tira o `#` inicial em vez de recusar; `DELETE tags/:tagId` responde `{ postsCleared }` como o de categorias; auditoria ganha também `category.unarchived`; ação em massa ganha o motivo por post `POST_TAG_LIMIT` ("Adicionar tags" passaria de 10); `IMPORT_COLUMNS` ganha `category` e `tags` (o erro da linha usa o campo `category`) e o "Baixar modelo" já traz as duas colunas; helpers `postOriginOf`, `splitImportTags`, `stripTagHash`, `CATEGORY_COLOR_HEX`, `LABEL_ERROR_STATUS` e `BREAKDOWN_*`. As rotas novas usam limites nomeados que já existem (`metrics_read`, `posts_write`, `posts_bulk`), sem nome novo. Até a tarefa 3, `bulk` responde 501 a `SET_CATEGORY`/`ADD_TAGS` (nunca cai no `DELETE`). |

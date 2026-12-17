@@ -74,12 +74,12 @@ describe('[LOP-03.2] séries', () => {
 describe('[LOP-04.1] importação', () => {
   it('[LOP-04.1] prévia com 1 a 500 linhas; campos opcionais viram texto vazio', () => {
     const parsed = ImportPreviewBody.parse({ rows: [row(2)] });
-    expect(parsed.rows[0]).toEqual({ ...row(2), firstComment: '', format: '' });
+    expect(parsed.rows[0]).toEqual({ ...row(2), firstComment: '', format: '', category: '', tags: '' });
     expect(ImportPreviewBody.safeParse({ rows: [] }).success).toBe(false);
     expect(
       ImportPreviewBody.safeParse({ rows: Array.from({ length: 501 }, (_, i) => row(i + 2)) }).success,
     ).toBe(false);
-    expect(ImportPreviewBody.safeParse({ rows: [{ ...row(2), tags: 'x' }] }).success).toBe(false);
+    expect(ImportPreviewBody.safeParse({ rows: [{ ...row(2), extra: 'x' }] }).success).toBe(false);
   });
 
   it('[LOP-04.1] confirmação com nome do arquivo (≤ 200) e modo; padrão Rascunhos', () => {
