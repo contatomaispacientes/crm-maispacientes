@@ -7,6 +7,7 @@ import {
   CATEGORY_COLORS,
   LABEL_NAME_MAX,
   labelKey,
+  NO_CATEGORY,
   POST_ORIGIN_LABELS,
   stripTagHash,
   TAGS_PER_POST_MAX,
@@ -50,6 +51,37 @@ export function useTags(locationId: string, enabled = true) {
     select: (data) => data.items,
     staleTime: 30_000,
   });
+}
+
+/**
+ * Ids de categoria e tag de um filtro (URL) que ainda existem na sub-conta (CAT-06.2): um link
+ * antigo com categoria ou tag apagada não pode quebrar a tela. As listas trazem as arquivadas;
+ * "Sem categoria" sempre vale. Enquanto as listas carregam, `ready` é falso e a tela não consulta;
+ * se a lista falhar, os ids seguem como estão (o servidor decide).
+ */
+export function useKnownLabelIds(
+  locationId: string,
+  categoryIds: readonly string[],
+  tagIds: readonly string[],
+) {
+  const categories = useCategories(locationId);
+  const tags = useTags(locationId);
+  const needCategories = categoryIds.some((id) => id !== NO_CATEGORY);
+  const needTags = tagIds.length > 0;
+  const knownCategories = categories.data ? new Set(categories.data.map((item) => item.id)) : null;
+  const knownTags = tags.data ? new Set(tags.data.map((item) => item.id)) : null;
+  const cleanCategoryIds = knownCategories
+    ? categoryIds.filter((id) => id === NO_CATEGORY || knownCategories.has(id))
+    : [...categoryIds];
+  const cleanTagIds = knownTags ? tagIds.filter((id) => knownTags.has(id)) : [...tagIds];
+  return {
+    categories,
+    tags,
+    ready: (!needCategories || !categories.isPending) && (!needTags || !tags.isPending),
+    stale: cleanCategoryIds.length !== categoryIds.length || cleanTagIds.length !== tagIds.length,
+    categoryIds: cleanCategoryIds,
+    tagIds: cleanTagIds,
+  };
 }
 
 /** Bolinha da cor da categoria; o nome vai junto em texto ou no rótulo acessível. */
@@ -96,17 +128,9 @@ export function TagChips({ tags, max = 2 }: { tags: readonly LabelTag[]; max?: n
   );
 }
 
-/**
- * Origem do post em pt-BR (CAT-03.6). Sem `origin` na resposta (servidor anterior à spec 12), deduz
- * o que dá pelas colunas que o item já traz, na mesma precedência (a importação fica de fora).
- */
-export function originLabel(post: {
-  origin?: PostOrigin;
-  queueId?: string | null;
-  seriesId?: string | null;
-}): string {
-  const origin = post.origin ?? (post.queueId ? 'QUEUE' : post.seriesId ? 'RECURRING' : 'COMPOSER');
-  return POST_ORIGIN_LABELS[origin];
+/** Origem do post em pt-BR (CAT-03.6), como o servidor calcula; "—" se a resposta não trouxer. */
+export function originLabel(post: { origin?: PostOrigin }): string {
+  return post.origin ? POST_ORIGIN_LABELS[post.origin] : '—';
 }
 
 /** Escolha da cor na paleta fixa (decisão 5): rádios com a bolinha e o nome da cor. */

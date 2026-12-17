@@ -25,12 +25,15 @@ type Dialog =
   | { kind: 'RESULT'; result: BulkResult };
 
 /**
- * Lista com seleção e ações em massa (CMP-10), para quem tem `POSTS_PUBLISH` (MANAGER). A seleção
+ * Lista com seleção e ações em massa (CMP-10), para quem tem `POSTS_EDIT`: "Definir categoria" e
+ * "Adicionar tags" valem para o EDITOR (CAT-06.1); Adiar, Cancelar e Apagar só com `POSTS_PUBLISH`
+ * (MANAGER), como o servidor confere. A seleção
  * vale entre páginas e zera quando os filtros mudam; "Selecionar todos os N" busca os ids com os
  * mesmos filtros (`GET /posts/ids`).
  */
 export function BulkListView({
   locationId,
+  canPublish,
   posts,
   total,
   filters,
@@ -38,6 +41,8 @@ export function BulkListView({
   accounts,
 }: {
   locationId: string;
+  /** Adiar, Cancelar e Apagar (`POSTS_PUBLISH`). */
+  canPublish: boolean;
   posts: PostSummary[];
   total: number;
   /** Filtros da lista; a página não conta para a seleção. */
@@ -99,9 +104,11 @@ export function BulkListView({
         onTogglePage={() => selection.setMany(pageIds, !pageSelected)}
         onSelectAll={() => selectAll.mutate()}
         onClear={selection.clear}
-        onShift={() => setDialog({ kind: 'SHIFT' })}
-        onCancel={() => setDialog({ kind: 'CANCEL' })}
-        onDelete={() => setDialog({ kind: 'DELETE' })}
+        {...(canPublish && {
+          onShift: () => setDialog({ kind: 'SHIFT' }),
+          onCancel: () => setDialog({ kind: 'CANCEL' }),
+          onDelete: () => setDialog({ kind: 'DELETE' }),
+        })}
         onSetCategory={() => setDialog({ kind: 'SET_CATEGORY' })}
         onAddTags={() => setDialog({ kind: 'ADD_TAGS' })}
       />

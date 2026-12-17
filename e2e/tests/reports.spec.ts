@@ -64,6 +64,10 @@ test('[REL-02.1] "Exportar CSV" nas Estatísticas baixa um .csv com o cabeçalho
       'Engajamento',
       'Taxa de engajamento (%)',
       'Coleta',
+      // Spec 12 (CAT-05.4): as três colunas novas no fim.
+      'Categoria',
+      'Tags',
+      'Origem',
     ].join(';'),
   );
 });

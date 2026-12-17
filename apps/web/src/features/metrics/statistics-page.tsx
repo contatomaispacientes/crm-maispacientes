@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { connectionsApi, connectionsKeys } from '@/features/connections/connections-api';
+import { useKnownLabelIds } from '@/features/labels/labels-ui';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { ReportSection } from '@/features/reports/report-section';
 import { locationPath } from '@/layouts/navigation';
@@ -78,25 +79,22 @@ export function StatisticsPage() {
   const accountsById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
   const noAccounts = accountsQuery.isSuccess && accounts.length === 0;
 
-  // Listas dos filtros de categoria e tag (CAT-05.1); sem elas, o filtro só mostra "Sem categoria".
-  const categoriesQuery = useQuery({
-    queryKey: metricsKeys.categories(locationId),
-    queryFn: ({ signal }) => metricsApi.categories(locationId, signal),
-    enabled: Boolean(locationId),
-  });
-  const tagsQuery = useQuery({
-    queryKey: metricsKeys.tags(locationId),
-    queryFn: ({ signal }) => metricsApi.tags(locationId, signal),
-    enabled: Boolean(locationId),
-  });
+  // Listas dos filtros de categoria e tag (CAT-05.1), as mesmas da tela "Categorias e tags". Ids
+  // da URL que não existem mais saem dela antes de consultar (CAT-06.2).
+  const labels = useKnownLabelIds(locationId, state.categoryIds, state.tagIds);
+  const labelsStaleKey = labels.stale ? `${labels.categoryIds.join(',')}|${labels.tagIds.join(',')}` : '';
+  useEffect(() => {
+    if (labelsStaleKey) update({ categoryIds: labels.categoryIds, tagIds: labels.tagIds });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reage só a uma limpeza nova
+  }, [labelsStaleKey]);
 
   const filters: MetricsFilters = {
     from: state.from,
     to: state.to,
     ...(state.accountIds.length > 0 && { accountIds: state.accountIds }),
     ...(state.platforms.length > 0 && { platforms: state.platforms }),
-    ...(state.categoryIds.length > 0 && { categoryIds: state.categoryIds }),
-    ...(state.tagIds.length > 0 && { tagIds: state.tagIds }),
+    ...(labels.categoryIds.length > 0 && { categoryIds: labels.categoryIds }),
+    ...(labels.tagIds.length > 0 && { tagIds: labels.tagIds }),
     ...(state.origins.length > 0 && { origins: state.origins }),
   };
   const postsFilters: MetricsPostsFilters = {
@@ -114,7 +112,8 @@ export function StatisticsPage() {
     pageSize: TOP_POSTS,
   };
   // Espera a lista de contas: sem conta de rede com métricas, nada a consultar.
-  const enabled = Boolean(locationId) && !accountsQuery.isPending && !noAccounts;
+  const enabled =
+    Boolean(locationId) && !accountsQuery.isPending && !noAccounts && labels.ready && !labels.stale;
 
   const overview = useQuery({
     queryKey: metricsKeys.overview(locationId, filters),
@@ -186,8 +185,8 @@ export function StatisticsPage() {
             state={state}
             today={today}
             accounts={accounts}
-            categories={categoriesQuery.data?.items ?? []}
-            tags={tagsQuery.data?.items ?? []}
+            categories={labels.categories.data ?? []}
+            tags={labels.tags.data ?? []}
             updatedText={updatedText}
             onChange={update}
           />

@@ -4,20 +4,20 @@
  *   tsx ../../e2e/fixtures/db-setup.ts <arquivo-de-saída.json>
  *   tsx ../../e2e/fixtures/db-setup.ts --clean   (global-teardown: apaga os posts do E2E)
  *
- * Agência própria ("Agência E2E"), isolada da agência do seed: cinco sub-contas, cinco MANAGER e um
+ * Agência própria ("Agência E2E"), isolada da agência do seed: seis sub-contas, seis MANAGER e um
  * EDITOR (um login por arquivo de teste, para não esbarrar no limite de login nem na rotação do
  * refresh), um
  * OWNER com 2 etapas (segredo TOTP fixo do E2E, cifrado com a `TOKEN_ENCRYPTION_KEY` de dev), contas
  * falsas ACTIVE (as quatro redes na principal, só o Facebook nas outras; sem grant nem token: o
  * publisher é o falso, com `NODE_ENV=test`).
- * A cada execução apaga os posts, as filas, as importações, os links de aprovação e o envio mensal das
+ * A cada execução apaga os posts, as filas, as categorias e tags, as importações, os links de aprovação e o envio mensal das
  * sub-contas E2E, as notificações e as preferências de e-mail da Agência E2E, volta o modo de aprovação a `NONE` (os outros E2E assumem sem aprovação) e recria
  * os posts de base.
  * Nunca escreve senha nem e-mail na saída.
  */
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { fromZonedParts, localDate, normalizeSearch } from '@crmsociais/shared';
+import { fromZonedParts, labelKey, localDate, normalizeSearch } from '@crmsociais/shared';
 import { hashPassword } from '../../apps/server/src/common/security/password-hasher';
 import { SecretCipher } from '../../apps/server/src/common/security/secret-cipher';
 import { runInTenant } from '../../apps/server/src/common/tenant/tenant-context';
@@ -39,6 +39,7 @@ const LOCATIONS = [
   E2E.loopLocationId,
   E2E.approvalLocationId,
   E2E.queuesLocationId,
+  E2E.labelsLocationId,
 ] as const;
 
 /**
@@ -46,14 +47,16 @@ const LOCATIONS = [
  * cascata), depois as importações e os links de aprovação, que os posts e o histórico referenciam
  * com `ON DELETE RESTRICT`, e o envio mensal do relatório (um scheduler de dev não manda e-mail do
  * E2E; o teste da spec 07 começa do envio desligado). Depois dos posts (os modelos levam os itens
- * em cascata), os itens que sobrarem e as filas (spec 11), sem a cascata da fila sobre os itens.
- * Volta o modo de aprovação a `NONE`.
+ * em cascata), os itens que sobrarem e as filas (spec 11), sem a cascata da fila sobre os itens, e
+ * as categorias e tags (spec 12; os links das tags já foram com os posts). Volta o modo de aprovação a `NONE`.
  */
 async function clearPosts(prisma: AppPrismaService, locationId: string) {
   await prisma.tenantTransaction(async (tx) => {
     await tx.post.deleteMany({ where: { locationId } });
     await tx.contentQueueItem.deleteMany({ where: { locationId } });
     await tx.contentQueue.deleteMany({ where: { locationId } });
+    await tx.postTag.deleteMany({ where: { locationId } });
+    await tx.postCategory.deleteMany({ where: { locationId } });
     await tx.postImport.deleteMany({ where: { locationId } });
     await tx.approvalLink.deleteMany({ where: { locationId } });
     await tx.reportSettings.deleteMany({ where: { locationId } });
@@ -113,6 +116,7 @@ async function main() {
           [E2E.loopLocationId, 'E2E Loop'],
           [E2E.approvalLocationId, 'E2E Aprovação'],
           [E2E.queuesLocationId, 'E2E Filas'],
+          [E2E.labelsLocationId, 'E2E Categorias'],
         ] as const) {
           await tx.location.upsert({
             where: { id },
@@ -128,6 +132,7 @@ async function main() {
           ['editor', E2E.editorEmail, E2E.approvalLocationId, 'EDITOR'],
           ['approver', E2E.approverEmail, E2E.approvalLocationId, 'MANAGER'],
           ['filas', E2E.queuesEmail, E2E.queuesLocationId, 'MANAGER'],
+          ['categorias', E2E.labelsEmail, E2E.labelsLocationId, 'MANAGER'],
         ] as const) {
           const found = await tx.user.findUnique({ where: { email } });
           if (found && found.agencyId !== E2E.agencyId)
@@ -286,6 +291,70 @@ async function main() {
       [{ caption: notifyCaption, runAt: at(monthB, 10, 10) }],
     );
 
+    // Categorias e tags (spec 12): dois posts agendados sem marcação no mês A (um é marcado no
+    // composer e o filtro do calendário mostra só ele) e um post publicado há 2 dias com categoria e
+    // métricas, para o "Desempenho por" das Estatísticas (período padrão: 30 dias).
+    const labelsCaptions = ['E2E post para marcar', 'E2E post sem marcação'] as const;
+    const [markedId, otherId] = await seedPosts(
+      E2E.labelsLocationId,
+      data.users['categorias']!,
+      accountIds[E2E.labelsLocationId]!['FACEBOOK']!,
+      labelsCaptions.map((caption, i) => ({ caption, runAt: at(monthA, 6 + i, 10) })),
+    );
+    const publishedCategory = 'Institucional E2E';
+    await runInTenant({ agencyId: E2E.agencyId, locationId: E2E.labelsLocationId }, () =>
+      prisma.tenantTransaction(async (tx) => {
+        const locationId = E2E.labelsLocationId;
+        const category = await tx.postCategory.create({
+          data: {
+            locationId,
+            name: publishedCategory,
+            nameKey: labelKey(publishedCategory),
+            color: 'BLUE',
+            createdBy: data.users['categorias']!,
+          },
+        });
+        const caption = 'E2E publicado com categoria';
+        const post = await tx.post.create({
+          data: {
+            locationId,
+            caption,
+            searchText: normalizeSearch(caption),
+            createdBy: data.users['categorias']!,
+            categoryId: category.id,
+          },
+        });
+        const publishedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+        const target = await tx.postTarget.create({
+          data: {
+            postId: post.id,
+            locationId,
+            accountId: accountIds[locationId]!['FACEBOOK']!,
+            platform: 'FACEBOOK',
+            format: 'TEXT',
+            status: 'PUBLISHED',
+            runAt: publishedAt,
+            publishedAt,
+            externalId: 'e2e-categorias-publicado',
+          },
+        });
+        await tx.postMetric.create({
+          data: {
+            targetId: target.id,
+            locationId,
+            stage: 'T24H',
+            reach: 200,
+            views: 300,
+            likes: 12,
+            comments: 3,
+            shares: 1,
+            collectedAt: new Date(),
+            done: true,
+          },
+        });
+      }),
+    );
+
     writeFileSync(
       out,
       JSON.stringify(
@@ -298,6 +367,11 @@ async function main() {
             changes: { id: changesId, caption: approvalCaptions[1] },
           },
           notifyPost: { id: notifyId, caption: notifyCaption },
+          labels: {
+            marked: { id: markedId, caption: labelsCaptions[0] },
+            other: { id: otherId, caption: labelsCaptions[1] },
+            publishedCategory,
+          },
         },
         null,
         2,

@@ -383,18 +383,28 @@ describe('Lista: ações em massa (CMP-10.2 a CMP-10.4)', () => {
 });
 
 describe('Lista: permissões e acessibilidade', () => {
-  it.each<LocationRole>(['EDITOR', 'VIEWER'])(
-    '[CMP-10.7] %s não vê caixas de seleção nem a barra de ações em massa',
-    async (role) => {
-      setup({ role });
-      renderApp(LIST);
-      await screen.findByText('Dica de verão');
+  it('[CMP-10.7] VIEWER não vê caixas de seleção nem a barra de ações em massa', async () => {
+    setup({ role: 'VIEWER' });
+    renderApp(LIST);
+    await screen.findByText('Dica de verão');
 
-      expect(screen.queryAllByRole('checkbox', { name: /Selecionar o post/ })).toHaveLength(0);
-      expect(screen.queryByRole('region', { name: 'Seleção e ações em massa' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Adiar' })).not.toBeInTheDocument();
-    },
-  );
+    expect(screen.queryAllByRole('checkbox', { name: /Selecionar o post/ })).toHaveLength(0);
+    expect(screen.queryByRole('region', { name: 'Seleção e ações em massa' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Adiar' })).not.toBeInTheDocument();
+  });
+
+  it('[CMP-10.7][CAT-06.1] EDITOR vê a barra só com "Definir categoria" e "Adicionar tags"', async () => {
+    setup({ role: 'EDITOR' });
+    await openList();
+
+    expect(screen.getAllByRole('checkbox', { name: /Selecionar o post/ })).toHaveLength(3);
+    for (const name of ['Definir categoria', 'Adicionar tags']) {
+      expect(within(bar()).getByRole('button', { name })).toBeInTheDocument();
+    }
+    for (const name of ['Adiar', 'Cancelar', 'Apagar']) {
+      expect(within(bar()).queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+  });
 
   it('[CMP-10.1] fora da visão Lista não há seleção', async () => {
     setup();

@@ -14,6 +14,16 @@ export interface E2EData {
   approvalPosts: { approve: { id: string; caption: string }; changes: { id: string; caption: string } };
   /** Post agendado no mês B da sub-conta da aprovação, para o pedido de ajuste do cliente (spec 09). */
   notifyPost: { id: string; caption: string };
+  /**
+   * Sub-conta de categorias e tags (spec 12): dois posts agendados no mês A sem marcação (`marked`
+   * recebe categoria e tag no composer; `other` fica de fora do filtro) e a categoria do post
+   * publicado com métricas, que alimenta o "Desempenho por".
+   */
+  labels: {
+    marked: { id: string; caption: string };
+    other: { id: string; caption: string };
+    publishedCategory: string;
+  };
 }
 
 export const readData = (): E2EData => JSON.parse(readFileSync(DATA_FILE, 'utf8')) as E2EData;
