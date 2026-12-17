@@ -353,13 +353,15 @@ describe('[AGE-03] agendar', () => {
       }
     }
     const editor = await as('EDITOR');
+    // Outros arquivos usam a mesma legenda no banco compartilhado: compara antes e depois.
+    const before = await db.post.count({ where: { caption: 'Agendado' } });
     const created = await editor.create({
       caption: 'Agendado',
       targets: [{ accountId: accounts.FACEBOOK, format: 'TEXT' }],
       schedule: { now: true },
     });
     expect(created.status).toBe(403);
-    expect(await db.post.count({ where: { caption: 'Agendado' } })).toBe(0);
+    expect(await db.post.count({ where: { caption: 'Agendado' } })).toBe(before);
     expect((await targetsOf(postId))[0]!.status).toBe('DRAFT');
   });
 });
