@@ -9,6 +9,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
+import { GoalsProgressService, progressOf } from '../goals/goals-progress.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { validationError } from '../posts/posts.errors';
 import {
@@ -52,6 +53,7 @@ export class ReportsService {
   constructor(
     private readonly prisma: AppPrismaService,
     private readonly metrics: MetricsService,
+    private readonly goals: GoalsProgressService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -87,6 +89,8 @@ export class ReportsService {
       pageSize: 5,
     });
     const byCategory = await this.metrics.breakdown(locationId, { ...range, dimension: 'CATEGORY' });
+    // MTA-02.3: as metas de hoje (sem histórico) contra os KPIs do mesmo overview do PDF.
+    const goals = progressOf(month, now, location.timezone, await this.goals.goalsOf(locationId), current);
 
     return {
       agencyName: location.agency.name,
@@ -106,6 +110,12 @@ export class ReportsService {
         engagement: item.engagement,
       })),
       categories: categoryRows(byCategory),
+      goals: goals.goals.map((goal) => ({
+        metric: goal.metric,
+        target: goal.target,
+        current: goal.current,
+        achieved: goal.status === 'ACHIEVED',
+      })),
     };
   }
 

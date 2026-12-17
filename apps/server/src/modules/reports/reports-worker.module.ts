@@ -2,6 +2,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { MailModule } from '../../integrations/mail/mail.module';
 import { AuditService } from '../audit/audit.service';
+import { GoalsProgressModule } from '../goals/goals-progress.module';
 import { MetricsService } from '../metrics/metrics.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { RecipientsService } from '../users/recipients.service';
@@ -15,7 +16,12 @@ import { ReportsService } from './reports.service';
  * PDF do mês e envia por e-mail aos destinos da sub-conta.
  */
 @Module({
-  imports: [MailModule, NotificationsModule, BullModule.registerQueue({ name: REPORTS_QUEUE })],
+  imports: [
+    MailModule,
+    NotificationsModule,
+    GoalsProgressModule,
+    BullModule.registerQueue({ name: REPORTS_QUEUE }),
+  ],
   providers: [
     ReportsProcessor,
     ReportDeliveryService,

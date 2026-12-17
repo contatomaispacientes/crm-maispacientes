@@ -11,6 +11,7 @@ import { AuditModule } from '../modules/audit/audit.module';
 import { AuthModule } from '../modules/auth/auth.module';
 import { BestTimesModule } from '../modules/best-times/best-times.module';
 import { ConnectionsModule } from '../modules/connections/connections.module';
+import { GoalsModule } from '../modules/goals/goals.module';
 import { HealthModule } from '../modules/health/health.module';
 import { ImportsModule } from '../modules/imports/imports.module';
 import { LabelsModule } from '../modules/labels/labels.module';
@@ -42,6 +43,7 @@ import { CoreModule } from './core.module';
     AuthModule,
     BestTimesModule,
     ConnectionsModule,
+    GoalsModule,
     HealthModule,
     ImportsModule,
     LabelsModule,

@@ -3,6 +3,7 @@ import { pdfText } from '../../../test/pdf-text';
 import {
   CATEGORIES_TITLE,
   formatDelta,
+  GOALS_TITLE,
   type MonthlyReportData,
   monthLabel,
   DAILY_TITLE,
@@ -52,6 +53,7 @@ const base = (): MonthlyReportData => ({
     },
   ],
   categories: [],
+  goals: [],
 });
 
 describe('monthly-report.pdf', () => {
@@ -208,6 +210,65 @@ describe('monthly-report.pdf', () => {
     const text = pdfText(pdf);
     expect(text).toContain('Categoria 10');
     expect(text).toContain(`Gerado em 01/04/2027 às 08:05 (America/Sao_Paulo) · ${SOURCES_TEXT}`);
+    expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)?.length).toBe(2);
+  });
+  it('[MTA-02.3] sem metas, sem a seção "Metas do mês"', async () => {
+    const text = pdfText(await renderMonthlyReport(base()));
+    expect(text).not.toContain(GOALS_TITLE);
+  });
+
+  it('[MTA-02.3] "Metas do mês" depois do top 5 e antes das categorias, com resultado, meta e situação', async () => {
+    const data = base();
+    data.goals = [
+      { metric: 'POSTS', target: 8, current: 9, achieved: true },
+      { metric: 'REACH', target: 50_000, current: 12_345, achieved: false },
+      { metric: 'ENGAGEMENT_RATE', target: 3, current: 2.5, achieved: false },
+      { metric: 'FOLLOWER_GROWTH', target: 100, current: null, achieved: false },
+    ];
+    data.categories = [
+      { label: 'Dica de saúde', color: '#2563eb', posts: 7, engagement: 1_200, engagementRate: 0.0512 },
+    ];
+    const pdf = await renderMonthlyReport(data);
+    const text = pdfText(pdf);
+    for (const expected of [
+      GOALS_TITLE,
+      'Posts publicados',
+      'Alcance',
+      'Novos seguidores',
+      '12.345',
+      '50.000',
+      '2,5%',
+      '3%',
+      'Atingida',
+      'Não atingida',
+    ]) {
+      expect(text, expected).toContain(expected);
+    }
+    expect(text.filter((t) => t === 'Não atingida')).toHaveLength(3);
+    expect(text.indexOf(GOALS_TITLE)).toBeGreaterThan(text.indexOf('Top 5 posts por engajamento'));
+    expect(text.indexOf(GOALS_TITLE)).toBeLessThan(text.indexOf(CATEGORIES_TITLE));
+  });
+
+  it('[MTA-02.3] metas e 11 categorias: o que não cabe vai para a segunda página, com o rodapé no fim', async () => {
+    const data = base();
+    data.goals = [
+      { metric: 'POSTS', target: 8, current: 9, achieved: true },
+      { metric: 'REACH', target: 50_000, current: 12_345, achieved: false },
+      { metric: 'ENGAGEMENT_RATE', target: 3, current: 2.5, achieved: false },
+      { metric: 'FOLLOWER_GROWTH', target: 100, current: 40, achieved: false },
+    ];
+    data.categories = Array.from({ length: 11 }, (_, i) => ({
+      label: i === 10 ? 'Sem categoria' : `Categoria ${i + 1}`,
+      color: i === 10 ? null : '#16a34a',
+      posts: 11 - i,
+      engagement: 100 - i,
+      engagementRate: 0.1 - i / 100,
+    }));
+    const pdf = await renderMonthlyReport(data);
+    const text = pdfText(pdf);
+    expect(text).toContain(GOALS_TITLE);
+    expect(text).toContain('Sem categoria');
+    expect(text[text.length - 1]).toContain('Gerado em');
     expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)?.length).toBe(2);
   });
 });

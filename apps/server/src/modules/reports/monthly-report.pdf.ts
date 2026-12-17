@@ -1,4 +1,12 @@
-import { type MetricPlatform, PLATFORM_LABELS, zonedParts } from '@crmsociais/shared';
+import {
+  GOAL_METRIC_LABELS,
+  GOAL_RESULT_LABELS,
+  type GoalMetric,
+  goalValueLabel,
+  type MetricPlatform,
+  PLATFORM_LABELS,
+  zonedParts,
+} from '@crmsociais/shared';
 import PDFDocument from 'pdfkit';
 
 /** KPIs do relatório mensal (REL-03.1), na ordem da grade. */
@@ -39,6 +47,15 @@ export interface ReportCategoryRow {
   engagementRate: number | null;
 }
 
+/** Linha da seção "Metas do mês" (MTA-02.3), na unidade da meta (taxa em percentual). */
+export interface ReportGoalRow {
+  metric: GoalMetric;
+  target: number;
+  /** Resultado do mês; nulo = sem dados. */
+  current: number | null;
+  achieved: boolean;
+}
+
 /** Tudo o que o PDF mostra, já calculado (o render não consulta nada). */
 export interface MonthlyReportData {
   agencyName: string;
@@ -61,12 +78,15 @@ export interface MonthlyReportData {
    * publicado do mês tem categoria (a tabela não aparece).
    */
   categories: ReportCategoryRow[];
+  /** MTA-02.3: metas da sub-conta com o resultado do mês; vazio sem metas (a seção não aparece). */
+  goals: ReportGoalRow[];
 }
 
 export const NO_POSTS_TEXT = 'Nenhum post publicado neste mês';
 export const DAILY_TITLE = 'Alcance e visualizações diárias da conta';
 export const NO_DAILY_TEXT = 'Sem dados diários da conta neste mês';
 export const CATEGORIES_TITLE = 'Desempenho por categoria';
+export const GOALS_TITLE = 'Metas do mês';
 export const SOURCES_TEXT = 'dados de Instagram, Facebook, TikTok e YouTube';
 const NO_VALUE = '—';
 
@@ -164,6 +184,7 @@ export function renderMonthlyReport(data: MonthlyReportData): Promise<Buffer> {
   y = kpiGrid(doc, data, left, y + 20, width);
   y = chart(doc, data, left, y + 24, width);
   y = topPosts(doc, data, left, y + 24, width);
+  if (data.goals.length > 0) y = goals(doc, data, left, y + 24, width);
   categories(doc, data, left, y + 24, width);
   footer(doc, data, left, width);
   doc.end();
@@ -376,6 +397,64 @@ function topPosts(
 
 /** Espaço livre até o rodapé (que fica acima da margem de baixo). */
 const bottomLimit = (doc: PDFKit.PDFDocument) => doc.page.height - PAGE_MARGIN - 32;
+
+/**
+ * "Metas do mês" (MTA-02.3): cada meta, o resultado do mês e "Atingida" ou "Não atingida". Se não
+ * couber no fim da página, vai para a seguinte, como a de categorias.
+ */
+function goals(doc: PDFKit.PDFDocument, data: MonthlyReportData, left: number, top: number, width: number) {
+  const rowHeight = 18;
+  const needed = 22 + rowHeight * (data.goals.length + 1);
+  let y = top;
+  if (y + needed > bottomLimit(doc)) {
+    doc.addPage();
+    y = PAGE_MARGIN;
+  }
+  doc.fillColor(COLORS.text).font('Helvetica-Bold').fontSize(12);
+  line(doc, GOALS_TITLE, left, y, { width });
+  y += 22;
+  const columns: Array<{ title: string; width: number; align: Align }> = [
+    { title: 'Indicador', width: width - 100 - 100 - 100, align: 'left' },
+    { title: 'Resultado', width: 100, align: 'right' },
+    { title: 'Meta', width: 100, align: 'right' },
+    { title: 'Situação', width: 100, align: 'right' },
+  ];
+  const row = (cells: string[], font: string, colors: string[]) => {
+    let x = left;
+    doc.font(font).fontSize(9);
+    cells.forEach((cell, index) => {
+      const column = columns[index]!;
+      doc.fillColor(colors[index] ?? COLORS.text);
+      line(doc, cell, x + 2, y, { width: column.width - 4, align: column.align });
+      x += column.width;
+    });
+    y += rowHeight;
+    doc
+      .moveTo(left, y - 5)
+      .lineTo(left + width, y - 5)
+      .lineWidth(0.5)
+      .strokeColor(COLORS.line)
+      .stroke();
+  };
+  row(
+    columns.map((c) => c.title),
+    'Helvetica-Bold',
+    columns.map(() => COLORS.muted),
+  );
+  for (const goal of data.goals) {
+    row(
+      [
+        GOAL_METRIC_LABELS[goal.metric],
+        goal.current === null ? NO_VALUE : goalValueLabel(goal.metric, goal.current),
+        goalValueLabel(goal.metric, goal.target),
+        goal.achieved ? GOAL_RESULT_LABELS.achieved : GOAL_RESULT_LABELS.missed,
+      ],
+      'Helvetica',
+      [COLORS.text, COLORS.text, COLORS.text, goal.achieved ? COLORS.up : COLORS.down],
+    );
+  }
+  return y;
+}
 
 /**
  * "Desempenho por categoria" (CAT-05.5): categoria, posts, engajamento e taxa. Só quando há
