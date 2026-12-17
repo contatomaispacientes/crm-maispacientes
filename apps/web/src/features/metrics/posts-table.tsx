@@ -2,7 +2,9 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ExternalLink, FileText, Film } from 'l
 import {
   METRIC_STAGE_GONE_LABEL,
   METRIC_STAGE_LABELS,
+  NO_CATEGORY_LABEL,
   PLATFORM_LABELS,
+  POST_ORIGIN_LABELS,
   type MetricsPostItem,
   type MetricsSort,
   type MetricTotals,
@@ -13,7 +15,11 @@ import { PlatformIcon } from '@/features/connections/platform-icon';
 import { formatDateTimeIn } from '@/features/posts/calendar/calendar-format';
 import { ReuseInQueueButton } from '@/features/queues/reuse-in-queue';
 import { cn } from '@/lib/utils';
-import { formatCount, formatRate } from './metrics-format';
+import { CategoryDot } from './label-filters';
+import { formatCount, formatRate, NO_VALUE } from './metrics-format';
+
+/** Tags visíveis na célula; as demais viram "+N" (como na Lista do calendário, CAT-04.1). */
+export const TAGS_SHOWN = 2;
 
 type NumericColumn = Exclude<MetricsSort, 'publishedAt'>;
 
@@ -86,7 +92,7 @@ export function PostsTable({
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[960px] text-left text-sm">
+      <table className="w-full min-w-[1240px] text-left text-sm">
         <caption className="sr-only">Posts publicados no período</caption>
         <thead className="border-b text-muted-foreground">
           <tr>
@@ -101,6 +107,15 @@ export function PostsTable({
               onSort={onSort}
               align="left"
             />
+            <th scope="col" className="px-3 py-2.5 text-xs font-medium">
+              Categoria
+            </th>
+            <th scope="col" className="px-3 py-2.5 text-xs font-medium">
+              Tags
+            </th>
+            <th scope="col" className="px-3 py-2.5 text-xs font-medium">
+              Origem
+            </th>
             {METRIC_COLUMNS.map((column) => (
               <SortHeader
                 key={column.key}
@@ -140,6 +155,7 @@ export function PostsTable({
               <td className="px-3 py-2.5 whitespace-nowrap tabular">
                 {formatDateTimeIn(item.publishedAt, timeZone)}
               </td>
+              <LabelCells item={item} />
               {METRIC_COLUMNS.map((column) => (
                 <td key={column.key} className="px-3 py-2.5 text-right tabular">
                   {formatColumn(column.key, item[column.key])}
@@ -186,7 +202,7 @@ export function PostsTable({
             <th scope="row" className="sm:sticky sm:left-0 sm:z-10 bg-card px-3 py-2.5 text-left">
               Total · {formatCount(totals.posts)} {totals.posts === 1 ? 'publicação' : 'publicações'}
             </th>
-            <td className="px-3 py-2.5" />
+            <td className="px-3 py-2.5" colSpan={4} />
             {METRIC_COLUMNS.map((column) => (
               <td
                 key={column.key}
@@ -201,6 +217,53 @@ export function PostsTable({
         </tfoot>
       </table>
     </div>
+  );
+}
+
+/** Categoria, tags e origem do post (CAT-05.1). Campos ausentes (servidor antigo) mostram "—". */
+function LabelCells({ item }: { item: MetricsPostItem }) {
+  const tags = item.tags ?? [];
+  const hidden = tags.slice(TAGS_SHOWN);
+  return (
+    <>
+      <td className="max-w-40 px-3 py-2.5">
+        {item.category === undefined ? (
+          NO_VALUE
+        ) : (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <CategoryDot color={item.category?.color ?? null} />
+            <span className={cn('truncate', !item.category && 'text-muted-foreground')}>
+              {item.category?.name ?? NO_CATEGORY_LABEL}
+            </span>
+          </span>
+        )}
+      </td>
+      <td className="max-w-48 px-3 py-2.5">
+        {tags.length === 0 ? (
+          <span className="text-muted-foreground">{NO_VALUE}</span>
+        ) : (
+          <span className="flex min-w-0 items-center gap-1">
+            {tags.slice(0, TAGS_SHOWN).map((tag) => (
+              <span key={tag.id} className="truncate rounded-full bg-secondary px-2 py-0.5 text-xs">
+                {tag.name}
+              </span>
+            ))}
+            {hidden.length > 0 && (
+              <span
+                className="shrink-0 text-xs text-muted-foreground"
+                title={hidden.map((tag) => tag.name).join(', ')}
+              >
+                +{hidden.length}
+                <span className="sr-only">: {hidden.map((tag) => tag.name).join(', ')}</span>
+              </span>
+            )}
+          </span>
+        )}
+      </td>
+      <td className="px-3 py-2.5 whitespace-nowrap">
+        {item.origin ? POST_ORIGIN_LABELS[item.origin] : NO_VALUE}
+      </td>
+    </>
   );
 }
 

@@ -1,9 +1,13 @@
 import type {
+  BreakdownDimension,
+  CategoryListResponse,
+  MetricsBreakdownResponse,
   MetricsDailyResponse,
   MetricsFilterInput,
   MetricsOverviewResponse,
   MetricsPostsQueryInput,
   MetricsPostsResponse,
+  TagListResponse,
 } from '@crmsociais/shared';
 import { get } from '@/lib/api';
 import { downloadFile } from '@/lib/download';
@@ -44,6 +48,23 @@ export const metricsApi = {
     get<MetricsDailyResponse>(`${metrics(locationId)}/daily`, metricsQuery(filters), signal),
   posts: (locationId: string, filters: MetricsPostsFilters, signal?: AbortSignal) =>
     get<MetricsPostsResponse>(`${metrics(locationId)}/posts`, metricsQuery(filters), signal),
+  /** "Desempenho por" (CAT-05.2): grupos da dimensão com o mesmo filtro dos KPIs. */
+  breakdown: (
+    locationId: string,
+    filters: MetricsFilters,
+    dimension: BreakdownDimension,
+    signal?: AbortSignal,
+  ) =>
+    get<MetricsBreakdownResponse>(
+      `${metrics(locationId)}/breakdown`,
+      { ...metricsQuery(filters), dimension },
+      signal,
+    ),
+  /** Categorias e tags da sub-conta para os filtros (spec 12, seção 3.4). */
+  categories: (locationId: string, signal?: AbortSignal) =>
+    get<CategoryListResponse>(`/locations/${enc(locationId)}/categories`, undefined, signal),
+  tags: (locationId: string, signal?: AbortSignal) =>
+    get<TagListResponse>(`/locations/${enc(locationId)}/tags`, undefined, signal),
   /** REL-02.1: baixa o CSV; devolve o nome do arquivo. */
   exportCsv: (locationId: string, filters: MetricsExportFilters) =>
     downloadFile(
@@ -61,4 +82,8 @@ export const metricsKeys = {
   daily: (locationId: string, filters: MetricsFilters) => ['metrics', locationId, 'daily', filters] as const,
   posts: (locationId: string, filters: MetricsPostsFilters) =>
     ['metrics', locationId, 'posts', filters] as const,
+  breakdown: (locationId: string, filters: MetricsFilters, dimension: BreakdownDimension) =>
+    ['metrics', locationId, 'breakdown', dimension, filters] as const,
+  categories: (locationId: string) => ['metrics', locationId, 'categories'] as const,
+  tags: (locationId: string) => ['metrics', locationId, 'tags'] as const,
 };

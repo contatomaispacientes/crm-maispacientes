@@ -75,6 +75,10 @@ function setup(csvHandler: (req: MockRequest) => Response) {
     [`GET ${base}/metrics/daily`]: () => json({ days: [] }),
     [`GET ${base}/metrics/posts`]: () => json(posts),
     [`GET ${base}/metrics/posts.csv`]: csvHandler,
+    [`GET ${base}/metrics/breakdown`]: (req) =>
+      json({ dimension: req.query.get('dimension'), groups: [], total: posts.totals, overlapping: false }),
+    [`GET ${base}/categories`]: () => json({ items: [] }),
+    [`GET ${base}/tags`]: () => json({ items: [] }),
   });
 }
 

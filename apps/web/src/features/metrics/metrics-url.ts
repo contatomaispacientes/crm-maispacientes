@@ -1,13 +1,19 @@
 import {
   addDays,
+  CATEGORIES_PER_LOCATION_MAX,
   METRIC_PLATFORMS,
   MetricPlatformEnum,
   METRICS_MAX_RANGE_DAYS,
   MetricsSortEnum,
+  NO_CATEGORY,
+  POST_ORIGINS,
+  PostOriginEnum,
+  TAG_FILTER_MAX,
   UuidSchema,
   z,
   type MetricPlatform,
   type MetricsSort,
+  type PostOrigin,
 } from '@crmsociais/shared';
 
 /** Período padrão ao abrir sem datas na URL. */
@@ -22,6 +28,10 @@ export interface MetricsState {
   to: string;
   accountIds: string[];
   platforms: MetricPlatform[];
+  /** Ids de categoria ou `NONE` ("Sem categoria"), CAT-05.1. */
+  categoryIds: string[];
+  tagIds: string[];
+  origins: PostOrigin[];
   sort: MetricsSort;
   order: 'asc' | 'desc';
   page: number;
@@ -58,6 +68,18 @@ const UrlSchema = z.object({
     .preprocess(splitCsv, z.array(MetricPlatformEnum).max(METRIC_PLATFORMS.length))
     .transform(unique)
     .catch([]),
+  categorias: z
+    .preprocess(
+      splitCsv,
+      z.array(z.union([UuidSchema, z.literal(NO_CATEGORY)])).max(CATEGORIES_PER_LOCATION_MAX + 1),
+    )
+    .transform(unique)
+    .catch([]),
+  tags: z.preprocess(splitCsv, z.array(UuidSchema).max(TAG_FILTER_MAX)).transform(unique).catch([]),
+  origens: z
+    .preprocess(splitCsv, z.array(PostOriginEnum).max(POST_ORIGINS.length))
+    .transform(unique)
+    .catch([]),
   ordem: MetricsSortEnum.catch('publishedAt'),
   dir: z.enum(['asc', 'desc']).catch('desc'),
   pagina: z.coerce.number().int().min(1).max(100_000).catch(1),
@@ -66,7 +88,7 @@ const UrlSchema = z.object({
 /** Lê o estado da URL. Sem período válido, vale o padrão de 30 dias até hoje. */
 export function readMetricsUrl(params: URLSearchParams, today: string): MetricsState {
   const raw = Object.fromEntries(
-    ['de', 'ate', 'contas', 'redes', 'ordem', 'dir', 'pagina'].map((key) => [
+    ['de', 'ate', 'contas', 'redes', 'categorias', 'tags', 'origens', 'ordem', 'dir', 'pagina'].map((key) => [
       key,
       params.get(key) ?? undefined,
     ]),
@@ -80,6 +102,9 @@ export function readMetricsUrl(params: URLSearchParams, today: string): MetricsS
     ...range,
     accountIds: parsed.contas,
     platforms: parsed.redes,
+    categoryIds: parsed.categorias,
+    tagIds: parsed.tags,
+    origins: parsed.origens,
     sort: parsed.ordem,
     order: parsed.dir,
     page: parsed.pagina,
@@ -91,6 +116,9 @@ export function metricsSearch(state: MetricsState): URLSearchParams {
   const params = new URLSearchParams({ de: state.from, ate: state.to });
   if (state.accountIds.length > 0) params.set('contas', state.accountIds.join(','));
   if (state.platforms.length > 0) params.set('redes', state.platforms.join(','));
+  if (state.categoryIds.length > 0) params.set('categorias', state.categoryIds.join(','));
+  if (state.tagIds.length > 0) params.set('tags', state.tagIds.join(','));
+  if (state.origins.length > 0) params.set('origens', state.origins.join(','));
   if (state.sort !== 'publishedAt') params.set('ordem', state.sort);
   if (state.order !== 'desc') params.set('dir', state.order);
   if (state.page > 1) params.set('pagina', String(state.page));

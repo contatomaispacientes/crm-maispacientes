@@ -4,15 +4,18 @@ import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import {
   KPIS,
+  type CategoryListResponse,
   type Kpi,
   type KpiValue,
   type LocationDto,
+  type MetricsBreakdownResponse,
   type MetricsDailyResponse,
   type MetricsOverviewResponse,
   type MetricsPostItem,
   type MetricsPostsResponse,
   type Paginated,
   type SocialAccountDto,
+  type TagListResponse,
 } from '@crmsociais/shared';
 import { apiError, json, mockApi, type MockRequest } from '@/test/fetch-mock';
 import { LOCATION_A, location, renderApp, signIn } from '@/test/render';
@@ -23,6 +26,25 @@ const ACCOUNT_IG = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ACCOUNT_FB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const ACCOUNT_TT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const ACCOUNT_YT = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const CATEGORY_TIP = '11111111-1111-4111-8111-111111111111';
+const CATEGORY_OLD = '22222222-2222-4222-8222-222222222222';
+const TAG_CARDIO = '33333333-3333-4333-8333-333333333333';
+const TAG_VERAO = '44444444-4444-4444-8444-444444444444';
+const TAG_CAMPANHA = '55555555-5555-4555-8555-555555555555';
+
+const categories: CategoryListResponse = {
+  items: [
+    { id: CATEGORY_TIP, name: 'Dica de saúde', color: 'GREEN', archived: false, postCount: 4 },
+    { id: CATEGORY_OLD, name: 'Institucional', color: 'BLUE', archived: true, postCount: 1 },
+  ],
+};
+const tags: TagListResponse = {
+  items: [
+    { id: TAG_CARDIO, name: 'cardiologia', postCount: 3 },
+    { id: TAG_VERAO, name: 'verão', postCount: 2 },
+    { id: TAG_CAMPANHA, name: 'campanha-dezembro', postCount: 1 },
+  ],
+};
 
 const account = (id: string, platform: SocialAccountDto['platform'], name: string): SocialAccountDto => ({
   id,
@@ -126,6 +148,13 @@ const item = (overrides: Partial<MetricsPostItem>): MetricsPostItem => ({
   saves: 4,
   engagement: 112,
   engagementRate: 112 / 1500,
+  category: { id: CATEGORY_TIP, name: 'Dica de saúde', color: 'GREEN' },
+  tags: [
+    { id: TAG_CAMPANHA, name: 'campanha-dezembro' },
+    { id: TAG_CARDIO, name: 'cardiologia' },
+    { id: TAG_VERAO, name: 'verão' },
+  ],
+  origin: 'QUEUE',
   ...overrides,
 });
 const items = [
@@ -136,6 +165,9 @@ const items = [
     accountId: ACCOUNT_FB,
     platform: 'FACEBOOK',
     captionExcerpt: 'Post novo no Facebook',
+    category: null,
+    tags: [{ id: TAG_CARDIO, name: 'cardiologia' }],
+    origin: 'COMPOSER',
     permalink: null,
     stage: null,
     collectedAt: null,
@@ -165,14 +197,65 @@ const postsResponse: MetricsPostsResponse = {
   },
 };
 
+const breakdowns: Record<string, MetricsBreakdownResponse> = {
+  CATEGORY: {
+    dimension: 'CATEGORY',
+    groups: [
+      {
+        key: CATEGORY_TIP,
+        label: 'Dica de saúde',
+        color: 'GREEN',
+        totals: { ...postsResponse.totals, posts: 1 },
+      },
+      {
+        key: null,
+        label: 'Sem categoria',
+        totals: { ...postsResponse.totals, posts: 1, engagement: 0, engagementRate: null },
+      },
+    ],
+    total: postsResponse.totals,
+    overlapping: false,
+  },
+  TAG: {
+    dimension: 'TAG',
+    groups: [
+      { key: TAG_CARDIO, label: 'cardiologia', totals: { ...postsResponse.totals, posts: 2 } },
+      { key: TAG_VERAO, label: 'verão', totals: { ...postsResponse.totals, posts: 1 } },
+    ],
+    total: postsResponse.totals,
+    overlapping: true,
+  },
+  ORIGIN: {
+    dimension: 'ORIGIN',
+    groups: [
+      { key: 'QUEUE', label: 'Fila', totals: { ...postsResponse.totals, posts: 1 } },
+      {
+        key: 'COMPOSER',
+        label: 'Composer',
+        totals: { ...postsResponse.totals, posts: 1, engagement: 0, engagementRate: 0 },
+      },
+    ],
+    total: postsResponse.totals,
+    overlapping: false,
+  },
+  FORMAT: {
+    dimension: 'FORMAT',
+    groups: [{ key: 'PHOTO', label: 'Foto', totals: postsResponse.totals }],
+    total: postsResponse.totals,
+    overlapping: false,
+  },
+};
+
 function setup({
   socialAccounts = accounts,
   overviewHandler = (): Response => json(overview),
   postsHandler = (): Response => json(postsResponse),
+  breakdownHandler = (req: MockRequest): Response => json(breakdowns[req.query.get('dimension') ?? '']),
 }: {
   socialAccounts?: SocialAccountDto[];
   overviewHandler?: (req: MockRequest) => Response;
   postsHandler?: (req: MockRequest) => Response;
+  breakdownHandler?: (req: MockRequest) => Response;
 } = {}) {
   const loc = location(LOCATION_A, 'Clínica Alfa');
   return mockApi({
@@ -185,6 +268,9 @@ function setup({
     [`GET ${base}/metrics/overview`]: overviewHandler,
     [`GET ${base}/metrics/daily`]: () => json(daily),
     [`GET ${base}/metrics/posts`]: postsHandler,
+    [`GET ${base}/metrics/breakdown`]: breakdownHandler,
+    [`GET ${base}/categories`]: () => json(categories),
+    [`GET ${base}/tags`]: () => json(tags),
   });
 }
 
@@ -524,6 +610,170 @@ describe('Estatísticas: série, Top 5 e tabela', () => {
 
     await user.click(within(table).getByRole('button', { name: 'Alcance' }));
     expect(search(router)).toMatchObject({ ordem: 'reach', dir: 'asc' });
+  });
+});
+
+describe('Estatísticas: categoria, tag e origem', () => {
+  it('[CAT-05.1] os filtros vêm da URL e vão para todas as consultas de métricas', async () => {
+    const { calls } = setup();
+    renderApp(
+      `${PAGE}?de=2026-12-01&ate=2026-12-07&categorias=${CATEGORY_TIP},NONE&tags=${TAG_CARDIO}&origens=QUEUE`,
+    );
+    await screen.findByTestId('kpi-reach-value');
+    await waitFor(() => expect(callsTo(calls, 'breakdown')).not.toHaveLength(0));
+    const expected = {
+      from: '2026-12-01',
+      to: '2026-12-07',
+      categoryIds: `${CATEGORY_TIP},NONE`,
+      tagIds: TAG_CARDIO,
+      origins: 'QUEUE',
+    };
+    expect(lastQuery(calls, 'overview')).toEqual(expected);
+    expect(lastQuery(calls, 'daily')).toEqual(expected);
+    expect(lastQuery(calls, 'breakdown')).toEqual({ ...expected, dimension: 'CATEGORY' });
+    await waitFor(() => expect(callsTo(calls, 'posts')).toHaveLength(2));
+    for (const call of callsTo(calls, 'posts'))
+      expect(Object.fromEntries(call.query)).toMatchObject(expected);
+    expect(screen.getByRole('button', { name: 'Categoria: 2 selecionados' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tags: 1 selecionado' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Origem: 1 selecionado' })).toBeInTheDocument();
+  });
+
+  it('[CAT-05.1] escolher categoria, tag e origem escreve na URL e refaz as consultas', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
+    const { router } = renderApp(PAGE);
+    await screen.findByTestId('kpi-reach-value');
+
+    await user.click(screen.getByRole('button', { name: 'Categoria' }));
+    const categoryPopover = screen.getByRole('dialog', { name: 'Filtrar por categoria' });
+    expect(within(categoryPopover).getByText('Arquivada')).toBeInTheDocument();
+    await user.click(within(categoryPopover).getByRole('checkbox', { name: /Sem categoria/ }));
+    await user.click(within(categoryPopover).getByRole('checkbox', { name: /Institucional/ }));
+    expect(search(router).categorias).toBe(`NONE,${CATEGORY_OLD}`);
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('button', { name: 'Tags' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Filtrar por tags' })).getByRole('checkbox', {
+        name: 'verão',
+      }),
+    );
+    expect(search(router).tags).toBe(TAG_VERAO);
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('button', { name: 'Origem' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Filtrar por origem' })).getByRole('checkbox', {
+        name: 'Importação CSV',
+      }),
+    );
+    expect(search(router).origens).toBe('CSV');
+    await waitFor(() =>
+      expect(lastQuery(calls, 'overview')).toMatchObject({
+        categoryIds: `NONE,${CATEGORY_OLD}`,
+        tagIds: TAG_VERAO,
+        origins: 'CSV',
+      }),
+    );
+    await waitFor(() => expect(lastQuery(calls, 'breakdown')).toMatchObject({ origins: 'CSV' }));
+  });
+
+  it('[CAT-05.1] a tabela de posts mostra categoria, tags (até 2 e "+N") e origem', async () => {
+    setup();
+    renderApp(PAGE);
+    const table = await screen.findByRole('table', { name: 'Posts publicados no período' });
+    expect(within(table).getByRole('columnheader', { name: 'Categoria' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Tags' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Origem' })).toBeInTheDocument();
+    const [, first, second] = within(table).getAllByRole('row');
+    expect(within(first!).getByText('Dica de saúde')).toBeInTheDocument();
+    expect(within(first!).getByText('campanha-dezembro')).toBeInTheDocument();
+    expect(within(first!).getByText('cardiologia')).toBeInTheDocument();
+    expect(within(first!).queryByText('verão')).not.toBeInTheDocument();
+    expect(first).toHaveTextContent('+1: verão');
+    expect(within(first!).getByText('Fila')).toBeInTheDocument();
+    expect(within(second!).getByText('Sem categoria')).toBeInTheDocument();
+    expect(within(second!).getByText('Composer')).toBeInTheDocument();
+  });
+
+  it('[CAT-05.2] [CAT-05.3] "Desempenho por" Categoria: grupos com posts, engajamento e taxa; total igual aos KPIs', async () => {
+    setup();
+    renderApp(PAGE);
+    const section = await screen.findByRole('region', { name: 'Desempenho por' });
+    expect(within(section).getByRole('tab', { name: 'Categoria' })).toHaveAttribute('aria-selected', 'true');
+    expect(
+      within(section)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent),
+    ).toEqual(['Categoria', 'Tag', 'Origem', 'Formato']);
+    const table = await within(section).findByRole('table', { name: 'Desempenho por categoria' });
+    const rows = within(table).getAllByRole('row');
+    expect(
+      within(rows[1]!)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['1', '112', '7,5%']);
+    expect(within(rows[1]!).getByRole('rowheader')).toHaveTextContent('Dica de saúde');
+    expect(within(rows[2]!).getByRole('rowheader')).toHaveTextContent('Sem categoria');
+    expect(within(rows[2]!).getAllByRole('cell').at(-1)!.textContent).toBe('—');
+    const total = within(section).getByTestId('breakdown-total-row');
+    expect(total).toHaveTextContent('Total');
+    expect(within(total).getAllByRole('cell')[2]!.textContent).toBe(kpiValue('engagementRate'));
+    expect(within(section).queryByTestId('breakdown-overlap-note')).not.toBeInTheDocument();
+  });
+
+  it('[CAT-05.3] aba Tag avisa que um post conta em cada tag', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
+    renderApp(PAGE);
+    const section = await screen.findByRole('region', { name: 'Desempenho por' });
+    await user.click(within(section).getByRole('tab', { name: 'Tag' }));
+    expect(await within(section).findByTestId('breakdown-overlap-note')).toHaveTextContent(
+      'Um post com várias tags conta em cada uma.',
+    );
+    expect(within(section).getByRole('table', { name: 'Desempenho por tag' })).toBeInTheDocument();
+    expect(within(section).getByTestId('breakdown-total-row')).toHaveTextContent('Total (cada post uma vez)');
+    expect(lastQuery(calls, 'breakdown').dimension).toBe('TAG');
+  });
+
+  it('[CAT-05.2] abas Origem e Formato consultam a dimensão e mostram os rótulos', async () => {
+    const user = userEvent.setup();
+    setup();
+    renderApp(PAGE);
+    const section = await screen.findByRole('region', { name: 'Desempenho por' });
+    await user.click(within(section).getByRole('tab', { name: 'Origem' }));
+    const origin = await within(section).findByRole('table', { name: 'Desempenho por origem' });
+    expect(within(origin).getByRole('rowheader', { name: 'Fila' })).toBeInTheDocument();
+    await user.click(within(section).getByRole('tab', { name: 'Formato' }));
+    const format = await within(section).findByRole('table', { name: 'Desempenho por formato' });
+    expect(within(format).getByRole('rowheader', { name: 'Foto' })).toBeInTheDocument();
+  });
+
+  it('[CAT-05.2] "Desempenho por" sem publicações mostra o vazio', async () => {
+    setup({
+      breakdownHandler: () =>
+        json({
+          dimension: 'CATEGORY',
+          groups: [],
+          total: { ...postsResponse.totals, posts: 0 },
+          overlapping: false,
+        }),
+    });
+    renderApp(PAGE);
+    const section = await screen.findByRole('region', { name: 'Desempenho por' });
+    expect(
+      await within(section).findByRole('heading', { name: 'Nenhuma publicação no período' }),
+    ).toBeInTheDocument();
+  });
+
+  it('[CAT-05.2] erro do "Desempenho por" oferece "Tentar de novo" sem derrubar a página', async () => {
+    setup({ breakdownHandler: () => apiError(500, 'INTERNAL', 'Falhou') });
+    renderApp(PAGE);
+    const section = await screen.findByRole('region', { name: 'Desempenho por' });
+    expect(await within(section).findByRole('alert')).toHaveTextContent('Não deu para carregar');
+    expect(within(section).getByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument();
+    expect(screen.getByTestId('kpi-reach-value')).toBeInTheDocument();
   });
 });
 
