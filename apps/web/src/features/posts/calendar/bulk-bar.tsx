@@ -5,9 +5,10 @@ import { Button } from '@/components/ui/button';
 import { bulkTooLargeMessage, postsCount } from './bulk-dialog';
 
 /**
- * Barra das ações em massa da Lista (CMP-10.1–10.5), só para MANAGER: quantos estão
+ * Barra das ações em massa da Lista (CMP-10.1–10.5): quantos estão
  * selecionados, "Selecionar página", "Selecionar todos os N" e as ações. Fica bloqueada com
- * progresso indeterminado enquanto a ação roda.
+ * progresso indeterminado enquanto a ação roda. Sem `onShift`/`onCancel`/`onDelete` (EDITOR,
+ * CAT-06.1), só "Definir categoria" e "Adicionar tags".
  */
 export function BulkBar({
   count,
@@ -35,9 +36,9 @@ export function BulkBar({
   onTogglePage: () => void;
   onSelectAll: () => void;
   onClear: () => void;
-  onShift: () => void;
-  onCancel: () => void;
-  onDelete: () => void;
+  onShift?: () => void;
+  onCancel?: () => void;
+  onDelete?: () => void;
   /** "Definir categoria" e "Adicionar tags" (CAT-03.5). */
   onSetCategory: () => void;
   onAddTags: () => void;
@@ -85,14 +86,18 @@ export function BulkBar({
           )}
         </div>
         <div className="flex flex-wrap gap-2 sm:ml-auto">
-          <Button variant="outline" size="sm" disabled={actionsDisabled} onClick={onShift}>
-            <Clock aria-hidden />
-            Adiar
-          </Button>
-          <Button variant="outline" size="sm" disabled={actionsDisabled} onClick={onCancel}>
-            <Ban aria-hidden />
-            Cancelar
-          </Button>
+          {onShift && (
+            <Button variant="outline" size="sm" disabled={actionsDisabled} onClick={onShift}>
+              <Clock aria-hidden />
+              Adiar
+            </Button>
+          )}
+          {onCancel && (
+            <Button variant="outline" size="sm" disabled={actionsDisabled} onClick={onCancel}>
+              <Ban aria-hidden />
+              Cancelar
+            </Button>
+          )}
           <Button variant="outline" size="sm" disabled={actionsDisabled} onClick={onSetCategory}>
             <Tags aria-hidden />
             Definir categoria
@@ -101,10 +106,12 @@ export function BulkBar({
             <Tag aria-hidden />
             Adicionar tags
           </Button>
-          <Button variant="outline" size="sm" disabled={actionsDisabled} onClick={onDelete}>
-            <Trash2 aria-hidden />
-            Apagar
-          </Button>
+          {onDelete && (
+            <Button variant="outline" size="sm" disabled={actionsDisabled} onClick={onDelete}>
+              <Trash2 aria-hidden />
+              Apagar
+            </Button>
+          )}
         </div>
       </div>
       {(allTooMany || selectionTooMany) && (

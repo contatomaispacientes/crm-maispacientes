@@ -639,6 +639,37 @@ describe('Estatísticas: categoria, tag e origem', () => {
     expect(screen.getByRole('button', { name: 'Origem: 1 selecionado' })).toBeInTheDocument();
   });
 
+  it('[CAT-06.2] categoria ou tag apagada na URL sai dela antes de consultar as métricas', async () => {
+    const GONE_CAT = '66666666-6666-4666-8666-666666666666';
+    const GONE_TAG = '77777777-7777-4777-8777-777777777777';
+    const { calls } = setup();
+    const { router } = renderApp(
+      `${PAGE}?de=2026-12-01&ate=2026-12-07&categorias=${GONE_CAT},${CATEGORY_OLD}&tags=${GONE_TAG}`,
+    );
+    await screen.findByTestId('kpi-reach-value');
+
+    await waitFor(() => expect(search(router).categorias).toBe(CATEGORY_OLD));
+    expect(search(router).tags).toBeUndefined();
+    await waitFor(() => expect(callsTo(calls, 'breakdown')).not.toHaveLength(0));
+    for (const route of ['overview', 'daily', 'posts', 'breakdown']) {
+      for (const call of callsTo(calls, route)) {
+        expect(call.query.get('categoryIds')).toBe(CATEGORY_OLD);
+        expect(call.query.get('tagIds')).toBeNull();
+      }
+    }
+    expect(screen.getByRole('button', { name: 'Categoria: 1 selecionado' })).toBeInTheDocument();
+  });
+
+  it('[CAT-05.1] as listas dos filtros usam o mesmo cache da tela "Categorias e tags"', async () => {
+    const { calls } = setup();
+    const { client } = renderApp(PAGE);
+    await screen.findByTestId('kpi-reach-value');
+
+    expect(client.getQueryData(['labels', LOCATION_A, 'categories'])).toEqual(categories);
+    expect(client.getQueryData(['labels', LOCATION_A, 'tags'])).toEqual(tags);
+    expect(calls.filter((call) => call.path === `${base}/categories`)).toHaveLength(1);
+  });
+
   it('[CAT-05.1] escolher categoria, tag e origem escreve na URL e refaz as consultas', async () => {
     const user = userEvent.setup();
     const { calls } = setup();

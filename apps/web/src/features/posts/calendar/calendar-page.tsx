@@ -8,6 +8,7 @@ import { Pagination } from '@/components/pagination';
 import { EmptyState, ErrorState, QueryStates } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { connectionsApi, connectionsKeys } from '@/features/connections/connections-api';
+import { useKnownLabelIds } from '@/features/labels/labels-ui';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { useSession } from '@/lib/auth';
 import { useCan } from '@/lib/permissions';
@@ -76,14 +77,23 @@ export function CalendarPage() {
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const accountsById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
 
+  // Ids de categoria e tag da URL que não existem mais saem dela antes de consultar (CAT-06.2).
+  const labels = useKnownLabelIds(locationId, state.categoryIds, state.tagIds);
+  const labelsStaleKey = labels.stale ? `${labels.categoryIds.join(',')}|${labels.tagIds.join(',')}` : '';
+  useEffect(() => {
+    if (labelsStaleKey) update({ categoryIds: labels.categoryIds, tagIds: labels.tagIds });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reage só a uma limpeza nova
+  }, [labelsStaleKey]);
+  const labelsReady = labels.ready && !labels.stale;
+
   const shared = {
     ...(state.status.length > 0 && { status: state.status }),
     ...(state.accountIds.length > 0 && { accountIds: state.accountIds }),
     ...(state.platform && { platform: state.platform }),
     ...(state.approval && { approval: state.approval }),
     ...(state.q && { q: state.q }),
-    ...(state.categoryIds.length > 0 && { categoryIds: state.categoryIds }),
-    ...(state.tagIds.length > 0 && { tagIds: state.tagIds }),
+    ...(labels.categoryIds.length > 0 && { categoryIds: labels.categoryIds }),
+    ...(labels.tagIds.length > 0 && { tagIds: labels.tagIds }),
     ...(state.origins.length > 0 && { origins: state.origins }),
   };
   const filters: PostsFilters = {
@@ -96,7 +106,7 @@ export function CalendarPage() {
   const query = useQuery({
     queryKey: postsKeys.list(locationId, filters),
     queryFn: ({ signal }) => postsApi.list(locationId, filters, signal),
-    enabled: Boolean(locationId) && gridView === null,
+    enabled: Boolean(locationId) && gridView === null && labelsReady,
     placeholderData: (previous) => previous,
   });
 
@@ -109,7 +119,7 @@ export function CalendarPage() {
   const calendarQuery = useQuery({
     queryKey: postsKeys.calendar(locationId, calendarFilters),
     queryFn: ({ signal }) => postsApi.calendar(locationId, calendarFilters, signal),
-    enabled: Boolean(locationId) && gridView !== null,
+    enabled: Boolean(locationId) && gridView !== null && labelsReady,
     refetchInterval: CALENDAR_REFRESH_MS,
     refetchOnWindowFocus: true,
   });
@@ -233,9 +243,10 @@ export function CalendarPage() {
           >
             {(data) => (
               <>
-                {can('POSTS_PUBLISH') ? (
+                {can('POSTS_EDIT') ? (
                   <BulkListView
                     locationId={locationId}
+                    canPublish={can('POSTS_PUBLISH')}
                     posts={data.items}
                     total={data.total}
                     filters={filters}

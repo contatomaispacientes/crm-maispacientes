@@ -9,6 +9,7 @@ import type {
   CategoryItem,
   IntegrationStatus,
   LocationDto,
+  LocationRole,
   Paginated,
   PostSummary,
   SocialAccountDto,
@@ -116,8 +117,9 @@ const noAttention: IntegrationStatus = {
   actionRequired: [],
 };
 
-function setup(bulk?: (req: MockRequest) => Response) {
-  const loc = location(LOCATION_A, 'Clínica Alfa');
+function setup(bulk?: (req: MockRequest) => Response, role?: LocationRole) {
+  if (role) signIn('MEMBER');
+  const loc = location(LOCATION_A, 'Clínica Alfa', role);
   return mockApi({
     [`GET ${base}`]: () => json(loc),
     'GET /locations': () =>
@@ -275,8 +277,73 @@ describe('calendário: filtros na URL (CAT-04.2)', () => {
   });
 });
 
+describe('filtros com categoria ou tag apagada (CAT-06.2)', () => {
+  const GONE_CAT = 'c0000000-0000-4000-8000-0000000000ff';
+  const GONE_TAG = 'd0000000-0000-4000-8000-0000000000ff';
+
+  it('[CAT-06.2] a Lista tira da URL os ids que não existem mais antes de consultar', async () => {
+    const { calls } = setup();
+    const { router } = renderApp(
+      `${CALENDAR}?visao=lista&data=2026-12-14&categorias=NONE,${GONE_CAT},${CAT_OLD}&tags=${GONE_TAG},${TAG_PEDI}`,
+    );
+    await screen.findByRole('table', { name: 'Posts' });
+
+    await waitFor(() =>
+      expect(search(router)).toMatchObject({ categorias: `NONE,${CAT_OLD}`, tags: TAG_PEDI }),
+    );
+    const listCalls = calls.filter((c) => c.path === `${base}/posts`);
+    expect(listCalls.length).toBeGreaterThan(0);
+    // Nenhuma consulta saiu com o id apagado; a arquivada segue valendo (CAT-01.2).
+    for (const call of listCalls) {
+      expect(call.query?.get('categoryIds')).toBe(`NONE,${CAT_OLD}`);
+      expect(call.query?.get('tagIds')).toBe(TAG_PEDI);
+    }
+  });
+
+  it('[CAT-06.2] a grade do mês também limpa e consulta sem o filtro apagado', async () => {
+    const { calls } = setup();
+    const { router } = renderApp(
+      `${CALENDAR}?visao=mes&data=2026-12-14&categorias=${GONE_CAT}&tags=${GONE_TAG}`,
+    );
+    await screen.findByRole('img', { name: 'Categoria: Dica de saúde' });
+
+    await waitFor(() => expect(search(router).categorias).toBeUndefined());
+    expect(search(router).tags).toBeUndefined();
+    const calendarCalls = calls.filter((c) => c.path === `${base}/posts/calendar`);
+    expect(calendarCalls.length).toBeGreaterThan(0);
+    for (const call of calendarCalls) {
+      expect(call.query?.get('categoryIds')).toBeNull();
+      expect(call.query?.get('tagIds')).toBeNull();
+    }
+  });
+});
+
 describe('Lista: ações em massa de categoria e tags (CAT-03.5)', () => {
   const bar = () => screen.getByRole('region', { name: 'Seleção e ações em massa' });
+
+  it('[CAT-06.1] o EDITOR marca em massa: "Definir categoria" manda SET_CATEGORY', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup(undefined, 'EDITOR');
+    renderApp(`${CALENDAR}?visao=lista&data=2026-12-14`);
+    await screen.findByRole('table', { name: 'Posts' });
+
+    expect(within(bar()).queryByRole('button', { name: 'Apagar' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Selecionar o post “Post do composer”' }));
+    await user.click(within(bar()).getByRole('button', { name: 'Definir categoria' }));
+    const dialog = screen.getByRole('dialog', { name: 'Definir categoria de 1 post' });
+    const select = within(dialog).getByRole('combobox', { name: 'Categoria' });
+    await within(select).findByRole('option', { name: 'Dica de saúde' });
+    await user.selectOptions(select, 'Dica de saúde');
+    await user.click(within(dialog).getByRole('button', { name: 'Definir em 1 post' }));
+
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === `${base}/posts/bulk`)?.body).toEqual({
+        action: 'SET_CATEGORY',
+        postIds: [plain.id],
+        categoryId: CAT_DICA,
+      }),
+    );
+  });
 
   it('[CAT-03.5] "Definir categoria" manda SET_CATEGORY com a categoria ativa escolhida, ou null', async () => {
     const user = userEvent.setup();
