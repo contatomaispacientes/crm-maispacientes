@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   Link2,
   ListOrdered,
+  Plug,
   ScrollText,
   Settings2,
   Tags,
@@ -51,6 +52,7 @@ export const AGENCY_ITEMS: readonly AgencyItem[] = [
   { to: AGENCY_OVERVIEW_PATH, label: 'Visão geral', icon: LayoutDashboard },
   { to: '/agencia/sub-contas', label: 'Sub-contas', icon: Building2, permission: 'LOCATIONS_MANAGE' },
   { to: '/agencia/usuarios', label: 'Usuários', icon: Users, permission: 'USERS_MANAGE' },
+  { to: '/agencia/integracoes', label: 'Integrações', icon: Plug, permission: 'USERS_MANAGE' },
   { to: '/agencia/auditoria', label: 'Auditoria', icon: ScrollText, permission: 'AUDIT_VIEW' },
 ];
 

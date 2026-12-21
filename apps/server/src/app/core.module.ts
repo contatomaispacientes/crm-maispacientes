@@ -10,7 +10,10 @@ import { QueueShutdownModule } from '../infra/queue/queue-shutdown';
 import { RedisModule } from '../infra/redis/redis.module';
 import { PrismaModule } from '../prisma/prisma.module';
 
-/** Opções do middleware do contexto; o `configureApi` monta o mesmo nas rotas fora de `/api/v1`. */
+/**
+ * Opções do middleware de contexto. O Nest só o monta sob o prefixo global: as rotas fora de
+ * `/api/v1` (spec 14) o recebem à parte, em `configureApi`, com as mesmas opções.
+ */
 export const CLS_MIDDLEWARE_OPTIONS = {
   generateId: true,
   idGenerator: (req: { id?: unknown }) => (typeof req.id === 'string' ? req.id : randomUUID()),

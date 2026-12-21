@@ -11,7 +11,7 @@ import { Injectable } from '@nestjs/common';
 import { runInTenant, tenantContext } from '../../common/tenant/tenant-context';
 import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { McpToolFailure } from './mcp-errors';
-import type { McpTokenIdentity } from './mcp-token-verifier';
+import type { McpTokenIdentity } from '../mcp-auth/mcp-token.service';
 
 /** A sub-conta da chamada, já conferida (MCP-05.1). */
 export interface McpLocation {

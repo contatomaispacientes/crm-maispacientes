@@ -64,6 +64,7 @@ describe('AppLayout: menu por papel', () => {
         'Visão geral',
         'Sub-contas',
         'Usuários',
+        'Integrações',
         'Auditoria',
       ]),
     );

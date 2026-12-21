@@ -16,6 +16,7 @@ import { escapeLike } from '../../common/db/escape-like';
 import { Prisma, type User } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { revokeMcpAuthorizationsOfUser } from '../mcp-auth/mcp-revocation';
 import { hashInviteToken, INVITE_TTL_MS, newInviteToken } from './invite-token';
 import { MailQueue } from './mail-queue';
 import { endSessions, resetTotp } from './reset-totp';
@@ -152,6 +153,8 @@ export class UsersService {
       let removedMemberships = 0;
       if (roleChanged) {
         await endSessions(tx, id);
+        // MCP-01.6: rebaixado a MEMBER, a conexão do Claude que ele autorizou cai na hora.
+        if (agencyRole === 'MEMBER') await revokeMcpAuthorizationsOfUser(tx, this.audit, id, 'user_demoted');
         // Vínculo com sub-conta é só de MEMBER; os outros papéis já alcançam todas (FND-05.5).
         if (agencyRole !== 'MEMBER') {
           ({ count: removedMemberships } = await tx.locationUser.deleteMany({ where: { userId: id } }));
@@ -182,7 +185,11 @@ export class UsersService {
       if (!active) await keepAnOwner();
 
       const updated = await tx.user.update({ where: { id }, data: { active } });
-      if (!active) await endSessions(tx, id);
+      if (!active) {
+        await endSessions(tx, id);
+        // MCP-01.6: as conexões do Claude que a pessoa autorizou caem junto.
+        await revokeMcpAuthorizationsOfUser(tx, this.audit, id, 'user_deactivated');
+      }
       await this.audit.record(
         { action: active ? 'user.activated' : 'user.deactivated', entity: 'user', entityId: id },
         tx,

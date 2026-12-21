@@ -24,3 +24,20 @@ export function jsonBody(limit: string = JSON_BODY_LIMIT) {
       res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'JSON inválido' } });
     });
 }
+
+/** Limite do corpo form-urlencoded (só as rotas OAuth do conector). */
+export const FORM_BODY_LIMIT = '16kb';
+
+/**
+ * Parser `application/x-www-form-urlencoded` para o `/token` e o `/revoke` do conector (spec 14).
+ * `extended: false`: chave repetida vira lista (e o schema recusa), sem objetos aninhados.
+ */
+export function formBody(limit: string = FORM_BODY_LIMIT) {
+  const parse = express.urlencoded({ extended: false, limit, parameterLimit: 50 });
+  return (req: Request, res: Response, next: NextFunction) =>
+    parse(req, res, (error?: unknown) => {
+      if (!error) return next();
+      const status = (error as { status?: number }).status === 413 ? 413 : 400;
+      res.status(status).json({ error: 'invalid_request', error_description: 'Corpo inválido' });
+    });
+}

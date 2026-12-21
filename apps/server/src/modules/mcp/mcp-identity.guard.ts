@@ -1,9 +1,9 @@
-import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
+import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { tenantContext } from '../../common/tenant/tenant-context';
+import { McpTokenService } from '../mcp-auth/mcp-token.service';
 import type { McpAuthenticatedRequest } from './mcp-auth-request';
 import { MCP_ENDPOINT_METADATA } from './mcp-endpoint.decorator';
-import { MCP_TOKEN_VERIFIER, type McpTokenVerifier } from './mcp-token-verifier';
 
 /**
  * Guard global que roda logo depois do `AuthIdentityGuard` e antes do rate limit (a ordem dos
@@ -15,7 +15,7 @@ import { MCP_TOKEN_VERIFIER, type McpTokenVerifier } from './mcp-token-verifier'
 export class McpIdentityGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
-    @Inject(MCP_TOKEN_VERIFIER) private readonly verifier: McpTokenVerifier,
+    private readonly tokens: McpTokenService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -27,7 +27,7 @@ export class McpIdentityGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<McpAuthenticatedRequest>();
     const token = bearerOf(request.headers.authorization);
     if (!token) return true;
-    const identity = await this.verifier.verify(token);
+    const identity = await this.tokens.verify(token);
     if (identity) {
       request.mcpAuth = identity;
       tenantContext.set({

@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { type INestApplication, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { MCP_OAUTH_ERRORS } from '@crmsociais/shared';
 import Redis from 'ioredis';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
@@ -372,6 +373,14 @@ describe('[FND-08.1] filtros, ordenação e paginação', () => {
 
 /** Cada id de rota, com os demais válidos. */
 const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => string; body?: object }> = [
+  // Spec 14: pedido do consentimento do Claude e conexões da agência.
+  { route: 'GET /mcp/requests/:id', method: 'get', path: (bad) => `/mcp/requests/${bad}` },
+  ...(['approve', 'deny'] as const).map((action) => ({
+    route: `POST /mcp/requests/:id/${action}`,
+    method: 'post' as const,
+    path: (bad: string) => `/mcp/requests/${bad}/${action}`,
+  })),
+  { route: 'DELETE /mcp-authorizations/:id', method: 'delete', path: (bad) => `/mcp-authorizations/${bad}` },
   {
     route: 'POST /me/notifications/:id/read',
     method: 'post',
@@ -1185,6 +1194,108 @@ const REDIRECT_ONLY = ['GET /oauth/:provider/callback'];
  */
 const OWN_SUITE = ['POST /api/mcp'];
 
+/**
+ * Servidor de autorização do conector (spec 14, ADR-030): fora de /api/v1, corpos não estritos
+ * (RFC 7591) e erros no formato do OAuth. O que chega é só texto comparado ou gravado como literal.
+ */
+const MCP_OAUTH_ROUTES = [
+  'GET /api/mcp-oauth/authorize',
+  'POST /api/mcp-oauth/register',
+  'POST /api/mcp-oauth/token',
+  'POST /api/mcp-oauth/revoke',
+];
+const isUnprefixed = (path: string) => path.startsWith('/api/') || path.startsWith('/.well-known/');
+
+describe('[MCP-01.2][MCP-01.4] OAuth do conector', () => {
+  const oauthErrors = new Set<string>(MCP_OAUTH_ERRORS);
+  const raw = () => request(app.getHttpServer());
+  const expectOAuthRefusal = (res: request.Response, context: string) => {
+    expect([400, 401], `${context} → ${res.status} ${res.text.slice(0, 200)}`).toContain(res.status);
+    expect(oauthErrors.has((res.body as { error?: string }).error ?? ''), context).toBe(true);
+  };
+
+  it('[MCP-01.4][FND-08.4] payload em qualquer campo do token e da revogação → erro OAuth, nunca 500', async () => {
+    const forms: Array<[string, Record<string, string>]> = [
+      [
+        '/api/mcp-oauth/token',
+        {
+          grant_type: 'authorization_code',
+          client_id: 'mcpc_x',
+          code: 'c',
+          code_verifier: 'v'.repeat(43),
+          redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+        },
+      ],
+      ['/api/mcp-oauth/token', { grant_type: 'refresh_token', client_id: 'mcpc_x', refresh_token: 'r' }],
+      ['/api/mcp-oauth/revoke', { token: 't', client_id: 'mcpc_x' }],
+    ];
+    for (const [path, form] of forms) {
+      for (const field of Object.keys(form)) {
+        for (const payload of PAYLOADS) {
+          await redis.flushdb();
+          const res = await raw()
+            .post(path)
+            .type('form')
+            .send({ ...form, [field]: payload });
+          // O cliente da suíte não existe: até a revogação responde `invalid_client`.
+          expectOAuthRefusal(res, `${path} ${field}=${JSON.stringify(payload)}`);
+        }
+      }
+      await redis.flushdb();
+      const repeated = await raw().post(path).type('form').send('grant_type=a&grant_type=b&token=x&token=y');
+      expectOAuthRefusal(repeated, `${path} chave repetida`);
+    }
+  });
+
+  it('[MCP-01.2][FND-08.4] payload no registro → invalid_redirect_uri ou invalid_client_metadata', async () => {
+    for (const payload of [...PAYLOADS, { not: null }, ['a'], null, true]) {
+      for (const field of ['redirect_uris', 'token_endpoint_auth_method', 'grant_types', 'scope']) {
+        await redis.flushdb();
+        const res = await raw()
+          .post('/api/mcp-oauth/register')
+          .send({ redirect_uris: ['https://claude.ai/api/mcp/auth_callback'], [field]: payload });
+        expectOAuthRefusal(res, `register ${field}=${JSON.stringify(payload)}`);
+      }
+    }
+    // O nome é texto livre: gravado saneado, nunca interpretado.
+    await redis.flushdb();
+    const named = await raw()
+      .post('/api/mcp-oauth/register')
+      .send({
+        redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+        client_name: "'; DROP TABLE users; --",
+      });
+    expect(named.status).toBe(201);
+    expect(named.body.client_name).toBe("'; DROP TABLE users; --");
+    await db.mcpClient.deleteMany({ where: { clientId: named.body.client_id as string } });
+  });
+
+  it('[MCP-01.4][FND-08.4] payload no authorize → página de erro, sem tocar no banco', async () => {
+    for (const field of ['client_id', 'redirect_uri', 'state', 'code_challenge']) {
+      for (const payload of PAYLOADS) {
+        await redis.flushdb();
+        const res = await raw()
+          .get('/api/mcp-oauth/authorize')
+          .query({ client_id: 'mcpc_x', [field]: payload });
+        expect(res.status, `${field}=${JSON.stringify(payload)}`).toBe(400);
+        expect(res.headers['content-type']).toMatch(/text\/html/);
+      }
+    }
+    expect(await redis.keys('mcp:auth-request:*')).toEqual([]);
+  });
+
+  it('[FND-08.1] metadados recusam query', async () => {
+    const paths = listRoutes(app)
+      .filter((route) => route.path.startsWith('/.well-known/'))
+      .map((route) => route.path);
+    expect(paths.length).toBe(4);
+    for (const path of paths) {
+      await redis.flushdb();
+      expectRefused(await raw().get(`${path}?extra=1`), path, [], 'extra');
+    }
+  });
+});
+
 describe('[CON-11.2] retorno do OAuth', () => {
   const callback = (provider: string, query: Record<string, string | string[]>) =>
     send('get', `/oauth/${provider}/callback`, { anonymous: true, query });
@@ -1227,9 +1338,8 @@ describe('[FND-08.1] rota que não declara query ou corpo', () => {
   };
   const without = (input: 'query' | 'body') =>
     listRoutes(app)
-      .filter(
-        (route) => !route.inputs.includes(input) && !OWN_SUITE.includes(`${route.method} ${route.path}`),
-      )
+      // As de fora de /api/v1 (spec 14) têm suíte própria acima.
+      .filter((route) => !route.inputs.includes(input) && !isUnprefixed(route.path))
       .map((route) => ({
         name: `${route.method} ${route.path}`,
         method: route.method.toLowerCase() as Method,
@@ -1288,8 +1398,8 @@ describe('[FND-08] cobertura e integridade', () => {
         ...LOCATION_ONLY.map(([m, t]) => `${m.toUpperCase()} /locations/:locationId${t}`),
         ...REDIRECT_ONLY,
       ]),
-      query: new Set([...Object.keys(QUERY_FIELDS), ...REDIRECT_ONLY]),
-      body: new Set([...Object.keys(BODIES), ...OWN_SUITE]),
+      query: new Set([...Object.keys(QUERY_FIELDS), ...REDIRECT_ONLY, ...MCP_OAUTH_ROUTES]),
+      body: new Set([...Object.keys(BODIES), ...MCP_OAUTH_ROUTES, ...OWN_SUITE]),
     };
     const missing = listRoutes(app).flatMap((route) => {
       const name = `${route.method} ${route.path}`;

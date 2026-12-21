@@ -2,7 +2,7 @@
  * Conector MCP (spec 14, tarefa 4): `POST /api/mcp` com o cliente do SDK, Postgres, RLS, Redis e
  * storage reais. Os tokens do conector são gravados direto no banco (o OAuth é a tarefa 3).
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
@@ -25,7 +25,7 @@ import type { SafeFetchDeps, SafeFetchRequest } from '../../src/integrations/fet
 import { StorageAdapter } from '../../src/integrations/storage/storage.adapter';
 import { REDIS, whenRedisReady } from '../../src/infra/redis/redis.module';
 import { MCP_SAFE_FETCH_DEPS } from '../../src/modules/mcp/mcp-media.service';
-import { mcpTokenHash } from '../../src/modules/mcp/mcp-token-verifier';
+import { mcpTokenHash, newMcpToken } from '../../src/modules/mcp-auth/mcp-secrets';
 import { superClient } from '../db';
 import { createTestApi, TEST_APP_URL, testEnv } from '../test-api';
 
@@ -101,7 +101,7 @@ async function grant(agencyId: string, userId: string, expiresInMs = 3_600_000) 
     },
   });
   const authorization = await db.mcpAuthorization.create({ data: { agencyId, userId, clientId: client.id } });
-  const token = `${MCP_TOKEN_PREFIX.ACCESS}${randomBytes(32).toString('base64url')}`;
+  const token = newMcpToken('ACCESS');
   await db.mcpToken.create({
     data: {
       tokenHash: mcpTokenHash(token, HASH_SECRET),
@@ -348,7 +348,7 @@ describe('acesso ao conector (MCP-01.1, MCP-01.6)', () => {
       where: { id: revoked.authorizationId },
       data: { revokedAt: new Date() },
     });
-    const refresh = `${MCP_TOKEN_PREFIX.REFRESH}${randomBytes(32).toString('base64url')}`;
+    const refresh = newMcpToken('REFRESH');
     await db.mcpToken.create({
       data: {
         tokenHash: mcpTokenHash(refresh, HASH_SECRET),
