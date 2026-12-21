@@ -28,6 +28,15 @@ const DESIGN_PUBLIC_ROUTES = [
   // Spec 08 (seção 3.5): página do cliente do link de aprovação.
   'POST /approval-links/inspect',
   'POST /approval-links/decisions',
+  // Spec 14 (seção 3.3): metadados OAuth e servidor de autorização do conector, fora de /api/v1.
+  'GET /.well-known/oauth-protected-resource/api/mcp',
+  'GET /.well-known/oauth-protected-resource',
+  'GET /.well-known/oauth-authorization-server/api/mcp-oauth',
+  'GET /.well-known/oauth-authorization-server',
+  'POST /api/mcp-oauth/register',
+  'GET /api/mcp-oauth/authorize',
+  'POST /api/mcp-oauth/token',
+  'POST /api/mcp-oauth/revoke',
 ];
 
 /** As da lista que já existem. Cada tarefa que criar uma das outras a acrescenta aqui. */
@@ -47,6 +56,15 @@ const IMPLEMENTED_PUBLIC_ROUTES = [
   'POST /connect-invites/grants/:grantId/confirm',
   'POST /approval-links/inspect',
   'POST /approval-links/decisions',
+  // Spec 14 (seção 3.3): metadados OAuth e servidor de autorização do conector, fora de /api/v1.
+  'GET /.well-known/oauth-protected-resource/api/mcp',
+  'GET /.well-known/oauth-protected-resource',
+  'GET /.well-known/oauth-authorization-server/api/mcp-oauth',
+  'GET /.well-known/oauth-authorization-server',
+  'POST /api/mcp-oauth/register',
+  'GET /api/mcp-oauth/authorize',
+  'POST /api/mcp-oauth/token',
+  'POST /api/mcp-oauth/revoke',
 ];
 
 /** Lista fechada do design (Regra 1): o que o token de configuração das 2 etapas alcança. */

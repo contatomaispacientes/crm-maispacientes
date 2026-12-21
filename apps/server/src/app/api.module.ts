@@ -15,6 +15,7 @@ import { GoalsModule } from '../modules/goals/goals.module';
 import { HealthModule } from '../modules/health/health.module';
 import { ImportsModule } from '../modules/imports/imports.module';
 import { LabelsModule } from '../modules/labels/labels.module';
+import { McpAuthModule } from '../modules/mcp-auth/mcp-auth.module';
 import { MediaModule } from '../modules/media/media.module';
 import { MetricsModule } from '../modules/metrics/metrics.module';
 import { MyNotificationsModule } from '../modules/notifications/my-notifications.module';
@@ -47,6 +48,7 @@ import { CoreModule } from './core.module';
     HealthModule,
     ImportsModule,
     LabelsModule,
+    McpAuthModule,
     MediaModule,
     MetricsModule,
     MyNotificationsModule,

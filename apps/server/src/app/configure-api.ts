@@ -2,13 +2,19 @@ import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { ClsMiddleware } from 'nestjs-cls';
 import { Logger } from 'nestjs-pino';
 import { DomainExceptionFilter } from '../common/filters/domain-exception.filter';
-import { jsonBody } from '../common/http/json-body';
+import { formBody, jsonBody } from '../common/http/json-body';
 import { requestIdMiddleware } from '../common/http/request-id';
 import type { Env } from '../config/env';
+import { CLS_MIDDLEWARE_OPTIONS } from './core.module';
+import { MCP_AUTH_UNPREFIXED_ROUTES, MCP_OAUTH_BASE } from '../modules/mcp-auth/mcp-oauth-urls';
 
 export const API_PREFIX = 'api/v1';
+
+/** Rotas fora de /api/v1, com o caminho exato (sem curinga). */
+export const UNPREFIXED_ROUTES: readonly string[] = [...MCP_AUTH_UNPREFIXED_ROUTES];
 
 /** Tudo o que a api precisa antes de `init()`. Usado pelo main.api e pelos testes de integração. */
 export function configureApi(app: INestApplication, env: Env) {
@@ -25,9 +31,17 @@ export function configureApi(app: INestApplication, env: Env) {
   // Lista (e não texto): o cabeçalho só sai quando a origem bate; outra origem não recebe nada.
   app.enableCors({ origin: [env.APP_URL], credentials: true });
   app.use(jsonBody());
+  // O `/token` e o `/revoke` do conector chegam em application/x-www-form-urlencoded (RFC 6749).
+  app.use(`/${MCP_OAUTH_BASE}`, formBody());
 
   app.useGlobalFilters(new DomainExceptionFilter());
-  app.setGlobalPrefix(API_PREFIX);
+  // Spec 14: metadados OAuth em /.well-known e o servidor de autorização em /api/mcp-oauth.
+  app.setGlobalPrefix(API_PREFIX, { exclude: [...UNPREFIXED_ROUTES] });
+  // O ClsModule monta o contexto só sob o prefixo; sem ele os guards não têm onde gravar.
+  app.use(
+    UNPREFIXED_ROUTES.map((path) => `/${path}`),
+    new ClsMiddleware(CLS_MIDDLEWARE_OPTIONS).use,
+  );
 
   // FND-13.2: documentação só fora de produção.
   if (env.NODE_ENV !== 'production') {
