@@ -5,6 +5,7 @@ import { Field } from '@/components/auth/form-parts';
 import { PageHeader } from '@/components/page-header';
 import { Pagination } from '@/components/pagination';
 import { EmptyState, QueryStates } from '@/components/states';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Table, TBody, Td, Th, THead } from '@/components/ui/table';
@@ -98,6 +99,9 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'mcp.token_reuse_detected': 'Conexão do Claude derrubada por reuso de token',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
+/** Ação feita pelo conector do Claude (spec 14): o servidor grava `data.via = 'mcp'`. */
+const viaClaude = (data: unknown) =>
+  typeof data === 'object' && data !== null && (data as { via?: unknown }).via === 'mcp';
 
 /** Auditoria (FND-10.2): filtros por sub-conta, ação e período, todos na URL. */
 export function AuditPage() {
@@ -222,7 +226,14 @@ export function AuditPage() {
                     {data.items.map((item) => (
                       <tr key={item.id}>
                         <Td className="whitespace-nowrap tabular-nums">{formatDateTime(item.createdAt)}</Td>
-                        <Td className="font-medium">{actionLabel(item.action)}</Td>
+                        <Td className="font-medium">
+                          {actionLabel(item.action)}
+                          {viaClaude(item.data) && (
+                            <Badge tone="neutral" className="ml-2">
+                              via Claude
+                            </Badge>
+                          )}
+                        </Td>
                         <Td>{item.userName ?? 'Sistema'}</Td>
                         <Td>{locationName(item.locationId)}</Td>
                       </tr>

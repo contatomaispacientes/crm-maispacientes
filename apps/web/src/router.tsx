@@ -24,6 +24,8 @@ import { EditPostPage, NewPostPage } from '@/features/posts/composer/composer-pa
 import { QueueItemComposerPage } from '@/features/queues/queue-item-composer-page';
 import { AppLayout } from '@/layouts/AppLayout';
 import { DEFAULT_LOCATION_SECTION } from '@/layouts/navigation';
+import { IntegrationsPage } from '@/features/mcp/integrations-page';
+import { McpConsentPage } from '@/features/mcp/consent-page';
 import { AuditPage } from '@/pages/agency/audit-page';
 import { LocationsPage } from '@/pages/agency/locations-page';
 import { OverviewPage } from '@/pages/agency/overview-page';
@@ -58,6 +60,8 @@ export const routes: RouteObject[] = [
     element: <RequireAuth />,
     children: [
       { path: TOTP_SETUP_PATH, element: <TotpSetupPage /> },
+      // Spec 14 (MCP-01.3): consentimento do conector, fora de /l/:locationId e sem o menu.
+      { path: 'mcp/autorizar', element: <McpConsentPage /> },
       {
         element: <AppLayout />,
         children: [
@@ -77,6 +81,15 @@ export const routes: RouteObject[] = [
             element: (
               <RequirePermission permission="USERS_MANAGE">
                 <UsersPage />
+              </RequirePermission>
+            ),
+          },
+          {
+            // Spec 14 (MCP-01.7): só OWNER e ADMIN.
+            path: 'agencia/integracoes',
+            element: (
+              <RequirePermission permission="USERS_MANAGE">
+                <IntegrationsPage />
               </RequirePermission>
             ),
           },
