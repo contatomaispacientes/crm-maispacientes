@@ -12,6 +12,7 @@ import {
   MCP_TTL,
   mcpAllows,
   mcpNetworkRules,
+  mcpPostInClientApproval,
   mcpPostUrl,
   mcpRedirectSummary,
   mcpRedirectUriMatches,
@@ -290,6 +291,26 @@ describe('[MCP-05.2] ferramentas e permissões', () => {
   it('[MCP-03.5] todo código próprio tem mensagem em pt-BR', () => {
     for (const code of MCP_ERROR_CODES) expect(MCP_ERROR_MESSAGES[code].length).toBeGreaterThan(10);
     expect(MCP_ERROR_MESSAGES.LOCATION_NOT_FOUND).toContain('Sub-conta não encontrada');
+  });
+});
+
+describe('[MCP-03.6] [MCP-03.7] post com o cliente', () => {
+  it('[MCP-03.6] recusa só aguardando cliente ou aprovado em modo que envolve o cliente', () => {
+    const modes = ['NONE', 'INTERNAL', 'CLIENT', 'INTERNAL_AND_CLIENT'] as const;
+    const statuses = ['NONE', 'PENDING_INTERNAL', 'PENDING_CLIENT', 'CHANGES_REQUESTED', 'APPROVED'] as const;
+    const refused: string[] = [];
+    for (const mode of modes)
+      for (const status of statuses)
+        if (mcpPostInClientApproval(mode, status)) refused.push(`${mode}|${status}`);
+    expect(refused).toEqual([
+      'CLIENT|PENDING_CLIENT',
+      'CLIENT|APPROVED',
+      'INTERNAL_AND_CLIENT|PENDING_CLIENT',
+      'INTERNAL_AND_CLIENT|APPROVED',
+    ]);
+    expect(MCP_ERROR_MESSAGES.MCP_POST_IN_CLIENT_APPROVAL).toBe(
+      'Este post já está com o cliente para aprovação ou foi aprovado por ele. Edite pelo CRM.',
+    );
   });
 });
 

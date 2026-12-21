@@ -6,6 +6,7 @@ import { MediaModule } from '../media/media.module';
 import { PostsModule } from '../posts/posts.module';
 import { McpController } from './mcp.controller';
 import { MCP_SAFE_FETCH_DEPS, McpMediaService } from './mcp-media.service';
+import { McpMediaSlots } from './mcp-media-slots';
 import { McpServerFactory } from './mcp-server';
 import { McpTenant } from './mcp-tenant';
 import { McpTokenGuard } from './mcp-token.guard';
@@ -22,6 +23,7 @@ import { McpToolsService } from './mcp-tools.service';
     McpServerFactory,
     McpToolsService,
     McpMediaService,
+    McpMediaSlots,
     McpTenant,
     McpTokenGuard,
     // Transporte padrão (`node:https`); os testes trocam por um servidor local.

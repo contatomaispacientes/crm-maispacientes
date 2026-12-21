@@ -3,7 +3,7 @@
  * permitida de `redirect_uri`, ferramentas, permissões, limites, erros e o texto das
  * "Instruções para o Claude". Os schemas de entrada e saída ficam em `schemas/mcp.ts`.
  */
-import { APPROVAL_MODE_LABELS, type ApprovalMode } from './approval.js';
+import { APPROVAL_MODE_LABELS, type ApprovalMode, type ApprovalStatus } from './approval.js';
 import { MB } from './media-limits.js';
 import type { Permission } from './permissions.js';
 import { COMMENT_RULES, POST_RULES, type TextCount } from './post-rules.js';
@@ -255,6 +255,10 @@ export const MCP_MEDIA = Object.freeze({
   urlMaxBytes: 100 * MB,
   fetchTimeoutMs: 60_000,
   maxRedirects: 3,
+  /** Downloads e decodificações ao mesmo tempo, por processo da api (memória). */
+  maxConcurrent: 2,
+  /** Espera máxima na fila por uma vaga; depois, `MCP_MEDIA_BUSY`. */
+  queueWaitMs: 30_000,
   /** Só imagem e vídeo pelo conector (MCP-03.0). */
   kinds: ['IMAGE', 'VIDEO'] as const,
 });
@@ -290,6 +294,7 @@ export const MCP_ERROR_CODES = [
   'MCP_DATE_TIME_REQUIRED',
   'MCP_POST_NOT_EDITABLE',
   'MCP_POST_NOT_DELETABLE',
+  'MCP_POST_IN_CLIENT_APPROVAL',
   'MCP_MEDIA_SOURCE_INVALID',
   'MCP_MEDIA_URL_NOT_ALLOWED',
   'MCP_MEDIA_TOO_LARGE',
@@ -297,6 +302,7 @@ export const MCP_ERROR_CODES = [
   'MCP_MEDIA_DOWNLOAD_FAILED',
   'MCP_MEDIA_TYPE_NOT_ALLOWED',
   'MCP_MEDIA_TYPE_MISMATCH',
+  'MCP_MEDIA_BUSY',
   'MCP_BATCH_EMPTY',
 ] as const;
 export type McpErrorCode = (typeof MCP_ERROR_CODES)[number];
@@ -311,6 +317,8 @@ export const MCP_ERROR_MESSAGES: Readonly<Record<McpErrorCode, string>> = Object
   MCP_DATE_TIME_REQUIRED: 'Informe a data e a hora juntas (para agendar, as duas são obrigatórias).',
   MCP_POST_NOT_EDITABLE: 'Só dá para editar rascunho ou post agendado que ainda não saiu.',
   MCP_POST_NOT_DELETABLE: 'Só dá para apagar rascunho ou post agendado que ainda não saiu.',
+  MCP_POST_IN_CLIENT_APPROVAL:
+    'Este post já está com o cliente para aprovação ou foi aprovado por ele. Edite pelo CRM.',
   MCP_MEDIA_SOURCE_INVALID: 'Envie a mídia por conteudo_base64 ou por url, exatamente um dos dois.',
   MCP_MEDIA_URL_NOT_ALLOWED:
     'O link precisa ser https público. Endereços internos ou privados são recusados.',
@@ -319,8 +327,23 @@ export const MCP_ERROR_MESSAGES: Readonly<Record<McpErrorCode, string>> = Object
   MCP_MEDIA_DOWNLOAD_FAILED: 'Não foi possível baixar a mídia do link.',
   MCP_MEDIA_TYPE_NOT_ALLOWED: 'Só são aceitas imagens JPEG, PNG ou WebP e vídeos MP4 ou MOV.',
   MCP_MEDIA_TYPE_MISMATCH: 'O conteúdo do arquivo não é do tipo informado.',
+  MCP_MEDIA_BUSY: 'Outra mídia está sendo enviada. Tente de novo em instantes.',
   MCP_BATCH_EMPTY: `Envie de 1 a ${MCP_BATCH_MAX} posts no lote.`,
 });
+
+/**
+ * MCP-03.6, MCP-03.7: o conector não edita nem apaga post que já está com o cliente
+ * (`PENDING_CLIENT`) ou aprovado (`APPROVED`) numa sub-conta cujo modo envolve o cliente. Editar
+ * aplicaria o `RESET` da spec 08 (no modo `CLIENT`, de volta ao link do cliente sem a equipe
+ * mandar) ou mudaria o que o cliente está vendo. No modo `INTERNAL` o aprovado editado volta a
+ * `PENDING_INTERNAL` (MCP-03.3) e não é recusado.
+ */
+export function mcpPostInClientApproval(mode: ApprovalMode, status: ApprovalStatus): boolean {
+  return (
+    (mode === 'CLIENT' || mode === 'INTERNAL_AND_CLIENT') &&
+    (status === 'PENDING_CLIENT' || status === 'APPROVED')
+  );
+}
 
 // ---------------------------------------------------------------------------------------------
 // Regras das redes (MCP-02.7) e instruções (MCP-04.1)

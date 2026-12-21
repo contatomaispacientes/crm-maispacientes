@@ -12,6 +12,7 @@ import {
 } from '../../integrations/fetch/safe-fetch';
 import { AssetsService } from '../media/assets.service';
 import { McpToolFailure } from './mcp-errors';
+import { McpMediaSlots } from './mcp-media-slots';
 
 /** Transporte e resolvedor do download por link: os testes trocam por um servidor local. */
 export const MCP_SAFE_FETCH_DEPS = Symbol('MCP_SAFE_FETCH_DEPS');
@@ -48,9 +49,15 @@ export class McpMediaService {
     private readonly assets: AssetsService,
     @Inject(ENV) private readonly env: Env,
     @Inject(MCP_SAFE_FETCH_DEPS) private readonly fetchDeps: SafeFetchDeps,
+    private readonly slots: McpMediaSlots,
   ) {}
 
-  async upload(locationId: string, userId: string, args: McpEnviarMidiaArgsInput) {
+  /** Com vaga (`McpMediaSlots`) do download ou decodificação até a gravação: os bytes ficam na memória. */
+  upload(locationId: string, userId: string, args: McpEnviarMidiaArgsInput) {
+    return this.slots.run(() => this.store(locationId, userId, args));
+  }
+
+  private async store(locationId: string, userId: string, args: McpEnviarMidiaArgsInput) {
     const { bytes, mime } = args.conteudo_base64
       ? this.decode(args.conteudo_base64)
       : await this.download(args.url!);

@@ -20,6 +20,7 @@ import {
   type McpMelhoresHorariosArgsInput,
   type McpMidiaOutData,
   mcpNetworkRules,
+  mcpPostInClientApproval,
   McpPostInput,
   type McpPostInputData,
   type McpPostOutData,
@@ -346,7 +347,10 @@ export class McpToolsService {
     }
   }
 
-  /** MCP-03.6: rascunho ou agendado, com a versão (concorrência otimista do composer). */
+  /**
+   * MCP-03.6: rascunho ou agendado, com a versão (concorrência otimista do composer). Post com o
+   * cliente ou aprovado por ele (modos `CLIENT` e `INTERNAL_AND_CLIENT`) é recusado.
+   */
   editarPost(call: McpCall, args: McpEditarPostArgsInput): Promise<McpPostOutData> {
     return this.tenant.enter(call, args.subconta_id, 'POSTS_EDIT', async (location, role) => {
       const accountIds = args.contas?.map((conta) => conta.conta_id);
@@ -354,6 +358,9 @@ export class McpToolsService {
         const current = await this.posts.get(location.id, args.post_id);
         if (!OPEN_POST_STATUSES.has(current.status))
           throw McpToolFailure.of('MCP_POST_NOT_EDITABLE', 'post_id');
+        // Com o cliente ou aprovado por ele: a edição levaria o post (de volta) ao link do cliente.
+        if (mcpPostInClientApproval(location.approvalMode, current.approvalStatus))
+          throw McpToolFailure.of('MCP_POST_IN_CLIENT_APPROVAL', 'post_id');
         const scheduled = current.status !== 'DRAFT';
         if (scheduled && !mcpCan(role, MCP_SCHEDULE_PERMISSION)) throw McpToolFailure.of('FORBIDDEN');
         const { update, at, categoryId, tagNames } = mcpEditToUpdate(args, { timeZone: location.timezone });
@@ -396,7 +403,7 @@ export class McpToolsService {
   /**
    * MCP-03.7: rascunho ou agendado. O `remove` da tela recusa o agendado (`POST_NOT_DELETABLE`);
    * aqui o post é cancelado e apagado numa transação só (`cancelAndRemove`), e o que já saiu ou
-   * está saindo continua recusado.
+   * está saindo continua recusado, como o post com o cliente ou aprovado por ele.
    */
   apagarPost(call: McpCall, args: McpApagarPostArgsInput) {
     return this.tenant.enter(call, args.subconta_id, 'POSTS_EDIT', async (location, role) => {
@@ -404,6 +411,8 @@ export class McpToolsService {
         const current = await this.posts.get(location.id, args.post_id);
         if (!OPEN_POST_STATUSES.has(current.status))
           throw McpToolFailure.of('MCP_POST_NOT_DELETABLE', 'post_id');
+        if (mcpPostInClientApproval(location.approvalMode, current.approvalStatus))
+          throw McpToolFailure.of('MCP_POST_IN_CLIENT_APPROVAL', 'post_id');
         if (current.status !== 'DRAFT' && !mcpCan(role, MCP_SCHEDULE_PERMISSION)) {
           throw McpToolFailure.of('FORBIDDEN');
         }
