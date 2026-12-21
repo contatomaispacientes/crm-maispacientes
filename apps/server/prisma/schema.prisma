@@ -26,8 +26,9 @@ model Agency {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  locations Location[]
-  users     User[]
+  locations         Location[]
+  users             User[]
+  mcpAuthorizations McpAuthorization[]
 
   @@map("agencies")
 }
@@ -156,6 +157,10 @@ model User {
   goalsUpdated         LocationGoal[]
   alertSettingsUpdated LocationAlertSettings[]
 
+  mcpAuthorizations McpAuthorization[]
+
+  /// Alvo da FK composta de `mcp_authorizations` (quem autoriza é da mesma agência).
+  @@unique([id, agencyId])
   @@index([agencyId])
   @@map("users")
 }
@@ -1259,4 +1264,113 @@ model LocationAlertSettings {
   updater  User     @relation(fields: [updatedBy], references: [id])
 
   @@map("location_alert_settings")
+}
+
+// ───────── Conector MCP (spec 14) ─────────
+// CHECKs, RLS e permissões na migration (Prisma não expressa). Servidor de autorização próprio,
+// conexão única da agência (ADR-030). Códigos e tokens só como HMAC (MCP-01.6).
+
+enum McpTokenKind {
+  ACCESS
+  REFRESH
+
+  @@map("mcp_token_kind")
+}
+
+/// Classe Sistema. Cliente do registro dinâmico (RFC 7591): não é de ninguém até a autorização.
+/// Sem autorização há mais de 7 dias, a limpeza diária apaga.
+model McpClient {
+  id                      String    @id @default(uuid()) @db.Uuid
+  /// Público e aleatório; é o `client_id` do OAuth.
+  clientId                String    @unique @map("client_id")
+  /// 1 a 100 caracteres, saneado (CHECK).
+  clientName              String    @map("client_name")
+  /// 1 a 5, todos da lista permitida do shared (CHECK de quantidade).
+  redirectUris            String[]  @map("redirect_uris")
+  /// `none` ou `client_secret_post` (CHECK); o segredo só existe no segundo.
+  tokenEndpointAuthMethod String    @map("token_endpoint_auth_method")
+  clientSecretHash        String?   @map("client_secret_hash")
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  lastUsedAt              DateTime? @map("last_used_at") @db.Timestamptz
+
+  authorizations McpAuthorization[]
+
+  @@index([createdAt])
+  @@map("mcp_clients")
+}
+
+/// Classe Agência (RLS por agency_id). Conexão do Claude autorizada por um OWNER ou ADMIN; vale
+/// para todas as sub-contas ativas da agência (MCP-01.7).
+model McpAuthorization {
+  id         String    @id @default(uuid()) @db.Uuid
+  agencyId   String    @map("agency_id") @db.Uuid
+  /// Quem autorizou (OWNER ou ADMIN); as ferramentas rodam como essa pessoa.
+  userId     String    @map("user_id") @db.Uuid
+  /// `mcp_clients.id` (não o `client_id` público).
+  clientId   String    @map("client_id") @db.Uuid
+  /// Hoje só `crm` (CHECK).
+  scopes     String[]  @default(["crm"])
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz
+
+  agency Agency        @relation(fields: [agencyId], references: [id])
+  user   User          @relation(fields: [userId, agencyId], references: [id, agencyId], onDelete: Cascade)
+  client McpClient     @relation(fields: [clientId], references: [id])
+  codes  McpAuthCode[]
+  tokens McpToken[]
+
+  /// Alvo das FKs compostas de `mcp_auth_codes` e `mcp_tokens`.
+  @@unique([id, agencyId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([agencyId, createdAt(sort: Desc)])
+  @@index([clientId])
+  @@map("mcp_authorizations")
+}
+
+/// Classe Sistema. Código de autorização de uso único, 10 min (MCP-01.4).
+model McpAuthCode {
+  /// HMAC do código.
+  codeHash        String    @id @map("code_hash")
+  authorizationId String    @map("authorization_id") @db.Uuid
+  /// Agência da autorização (FK composta): o guard acha a linha pelo HMAC e entra no
+  /// contexto da agência antes de ler `mcp_authorizations` com RLS.
+  agencyId        String    @map("agency_id") @db.Uuid
+  /// PKCE `S256` (CHECK do formato).
+  codeChallenge   String    @map("code_challenge")
+  redirectUri     String    @map("redirect_uri")
+  resource        String
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz
+  usedAt          DateTime? @map("used_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  authorization McpAuthorization @relation(fields: [authorizationId, agencyId], references: [id, agencyId], onDelete: Cascade)
+
+  @@index([authorizationId])
+  @@index([expiresAt])
+  @@map("mcp_auth_codes")
+}
+
+/// Classe Sistema. Token de acesso (1 h) ou de renovação (30 dias, rotação, MCP-01.5).
+model McpToken {
+  /// HMAC do token.
+  tokenHash       String       @id @map("token_hash")
+  authorizationId String       @map("authorization_id") @db.Uuid
+  /// Agência da autorização (FK composta): o guard acha a linha pelo HMAC e entra no
+  /// contexto da agência antes de ler `mcp_authorizations` com RLS.
+  agencyId        String       @map("agency_id") @db.Uuid
+  kind            McpTokenKind
+  /// Cadeia de renovação: o reuso de um token usado derruba a família e a autorização.
+  familyId        String       @map("family_id") @db.Uuid
+  expiresAt       DateTime     @map("expires_at") @db.Timestamptz
+  /// Renovação já usada (só `REFRESH`, CHECK).
+  usedAt          DateTime?    @map("used_at") @db.Timestamptz
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  authorization McpAuthorization @relation(fields: [authorizationId, agencyId], references: [id, agencyId], onDelete: Cascade)
+
+  @@index([authorizationId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("mcp_tokens")
 }
