@@ -5,7 +5,7 @@ import helmet from 'helmet';
 import { ClsMiddleware } from 'nestjs-cls';
 import { Logger } from 'nestjs-pino';
 import { DomainExceptionFilter } from '../common/filters/domain-exception.filter';
-import { formBody, jsonBody, MCP_JSON_BODY_LIMIT } from '../common/http/json-body';
+import { formBody, jsonBody, mcpJsonBody } from '../common/http/json-body';
 import { requestIdMiddleware } from '../common/http/request-id';
 import type { Env } from '../config/env';
 import { CLS_MIDDLEWARE_OPTIONS } from './core.module';
@@ -32,8 +32,9 @@ export function configureApi(app: INestApplication, env: Env) {
   // Lista (e não texto): o cabeçalho só sai quando a origem bate; outra origem não recebe nada.
   app.enableCors({ origin: [env.APP_URL], credentials: true });
   // Conector MCP (spec 14): o `enviar_midia` traz até 8 MB em base64 (≈ 11 MB de JSON). O
-  // body-parser não lê de novo um corpo já lido, então este vem antes do geral de 1 MB.
-  app.use(`/${MCP_PATH}`, jsonBody(MCP_JSON_BODY_LIMIT));
+  // body-parser não lê de novo um corpo já lido, então este vem antes do geral de 1 MB. Só com
+  // token do conector no cabeçalho; sem ele, vale o geral.
+  app.use(`/${MCP_PATH}`, mcpJsonBody());
   app.use(jsonBody());
   // O `/token` e o `/revoke` do conector chegam em application/x-www-form-urlencoded (RFC 6749).
   app.use(`/${MCP_OAUTH_BASE}`, formBody());

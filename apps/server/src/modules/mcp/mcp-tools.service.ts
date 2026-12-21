@@ -6,6 +6,7 @@ import {
   CreatePostBody,
   MCP_MEDIA_KIND,
   MCP_MEDIA_PAGE_SIZE,
+  MCP_SCHEDULE_LEAD_MINUTES,
   MCP_SCHEDULE_PERMISSION,
   mcpEditToUpdate,
   type McpApagarPostArgsInput,
@@ -54,6 +55,14 @@ import { type McpCall, mcpCan, type McpLocation, McpTenant } from './mcp-tenant'
 const OPEN_POST_STATUSES: ReadonlySet<PostStatus> = new Set(['DRAFT', 'SCHEDULED', 'ON_HOLD']);
 /** Códigos que, em editar/apagar, querem dizer "o post já saiu ou está saindo". */
 const LOCKED_CODES = new Set(['POST_LOCKED', 'POST_NOT_DELETABLE']);
+
+const ADD_ACCOUNT_TOO_SOON = `Este post sai em menos de ${MCP_SCHEDULE_LEAD_MINUTES} minutos (ou o horário já passou). Para incluir outra conta, reagende antes para pelo menos ${MCP_SCHEDULE_LEAD_MINUTES} minutos daqui.`;
+
+/** Alguma conta do pedido ainda não é destino do post (nem cancelado). */
+function addsAccounts(post: PostDetail, contas: readonly { conta_id: string }[]): boolean {
+  const known = new Set(post.targets.map((target) => target.accountId));
+  return contas.some((conta) => !known.has(conta.conta_id));
+}
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -351,6 +360,19 @@ export class McpToolsService {
         // Reagendar segue a regra dos 15 min do conector, conferida antes de mudar qualquer coisa.
         if (scheduled && at && mcpScheduleTooSoon(at, new Date()))
           throw McpToolFailure.of('MCP_SCHEDULE_TOO_SOON', 'hora');
+        // Conta nova num post agendado entra no horário atual dele (Regra 1.7), antes de qualquer
+        // reagendamento: se ele sai em menos de 15 min, ou já passou (retido), a conta nova sairia
+        // na hora (MCP-03.2, MCP-03.3).
+        if (scheduled && args.contas && addsAccounts(current, args.contas)) {
+          const runAt = current.scheduledAt ? new Date(current.scheduledAt) : null;
+          if (!runAt || mcpScheduleTooSoon(runAt, new Date())) {
+            throw new McpToolFailure({
+              codigo: 'MCP_SCHEDULE_TOO_SOON',
+              mensagem: ADD_ACCOUNT_TOO_SOON,
+              campo: 'contas',
+            });
+          }
+        }
 
         // Rascunho: o novo dia e hora vão para o planejado. A versão é conferida mesmo sem conteúdo.
         const body = UpdatePostBody.parse(

@@ -988,6 +988,53 @@ describe('editar e apagar (MCP-03.6, MCP-03.7)', () => {
     }
   });
 
+  it('[MCP-03.2][MCP-03.3] conta nova num agendado que sai em menos de 15 min, ou retido com horário passado, é recusada (não publica na hora)', async () => {
+    const fbExtra = await account(w.locA1, 'FACEBOOK');
+    const contas = [
+      { conta_id: w.fbA1, formato: 'TEXT' },
+      { conta_id: fbExtra, formato: 'TEXT' },
+    ];
+    const created = await toolOk<{ post_id: string; versao: number }>(
+      'criar_post',
+      fbPost({ modo: 'agendar', ...localIn(60) }),
+    );
+    const postId = created.post_id;
+    const setTarget = (data: { runAt: Date; status?: 'SCHEDULED' | 'ON_HOLD' }) =>
+      db.postTarget.updateMany({
+        where: { postId },
+        data: {
+          runAt: data.runAt,
+          status: data.status ?? 'SCHEDULED',
+          holdReason: data.status === 'ON_HOLD' ? 'ACCOUNT_NEEDS_REAUTH' : null,
+        },
+      });
+
+    // A equipe deixou o post para daqui a 5 min; e depois retido, com o horário já passado.
+    for (const state of [
+      { runAt: new Date(Date.now() + 5 * 60_000) },
+      { runAt: new Date(Date.now() - 10 * 60_000), status: 'ON_HOLD' as const },
+    ]) {
+      await setTarget(state);
+      const err = await toolError('editar_post', {
+        subconta_id: w.locA1,
+        post_id: postId,
+        versao: created.versao,
+        contas,
+        // Nem reagendando junto: a conta nova entraria no horário atual antes de mover.
+        ...localIn(120),
+      });
+      expect(err, JSON.stringify(state)).toMatchObject({ codigo: 'MCP_SCHEDULE_TOO_SOON', campo: 'contas' });
+      expect(await db.postTarget.count({ where: { postId, accountId: fbExtra } })).toBe(0);
+    }
+
+    // Com o post a 15 min ou mais, a conta nova entra no mesmo horário.
+    await setTarget({ runAt: new Date(Date.now() + 60 * 60_000) });
+    await toolOk('editar_post', { subconta_id: w.locA1, post_id: postId, versao: created.versao, contas });
+    expect(await db.postTarget.findFirstOrThrow({ where: { postId, accountId: fbExtra } })).toMatchObject({
+      status: 'SCHEDULED',
+    });
+  });
+
   it('[MCP-03.7] apaga rascunho e agendado (cancela e apaga); recusa publicado e em envio', async () => {
     const draft = await seedPost('DRAFT');
     expect(await toolOk('apagar_post', { subconta_id: w.locA1, post_id: draft })).toEqual({
@@ -1149,6 +1196,25 @@ describe('limites e logs (MCP-05.3, MCP-05.5)', () => {
     expect(limited.status).toBe(429);
     expect(Number(limited.headers['retry-after'])).toBeGreaterThan(3000);
     expect((await rpc(w.token, rpcCall('listar_subcontas', {}))).status).toBe(200);
+  });
+
+  it('[MCP-05.3] lote JSON-RPC é recusado: não roda várias ferramentas contando uma chamada só', async () => {
+    const batch = Array.from({ length: 5 }, (_, i) =>
+      rpcCall('criar_post', fbPost({ legenda: `lote ${i}` }), i),
+    );
+    const res = await rpc(w.token, batch);
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe(-32600);
+    expect(await db.post.count({ where: { locationId: w.locA1 } })).toBe(0);
+  });
+
+  it('[MCP-05.3] corpo acima de 1 MB só com token do conector: sem ele, 413 antes de ler tudo', async () => {
+    const big = rpcCall('listar_subcontas', { preenchimento: 'a'.repeat(2 * 1024 * 1024) });
+    expect((await rpc(undefined, big)).status).toBe(413);
+    expect((await rpc('crm_qualquer', big)).status).toBe(413);
+    const withToken = await rpc(w.token, big);
+    expect(withToken.status).toBe(200);
+    expect(JSON.stringify(withToken.body)).toContain('VALIDATION_ERROR');
   });
 
   it('[MCP-05.5] o log tem ferramenta, sub-conta, autorização, duração e resultado; nunca token, legenda ou argumentos', async () => {

@@ -12,6 +12,16 @@ import { McpTokenGuard } from './mcp-token.guard';
 /** Caminho do conector, fora do prefixo `/api/v1` (seção 3.1). */
 export const MCP_PATH = 'api/mcp';
 
+/**
+ * Lote JSON-RPC (lista de mensagens): o protocolo atual do MCP não usa, e cada lote contaria uma
+ * vez só no `mcp_tools`/`mcp_media` enquanto roda até 100 ferramentas em paralelo (MCP-05.3).
+ */
+const BATCH_NOT_ALLOWED = {
+  jsonrpc: '2.0',
+  error: { code: -32600, message: 'Lote JSON-RPC não é aceito: envie uma mensagem por pedido.' },
+  id: null,
+};
+
 const NOT_ALLOWED = {
   jsonrpc: '2.0',
   error: { code: -32000, message: 'Método não permitido: o conector só aceita POST (modo sem estado).' },
@@ -38,6 +48,10 @@ export class McpController {
     @Res() res: Response,
     @Body() body: unknown,
   ): Promise<void> {
+    if (Array.isArray(body)) {
+      res.status(400).json(BATCH_NOT_ALLOWED);
+      return;
+    }
     const server = this.servers.create({ identity: req.mcpAuth!, ip: req.ip });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
