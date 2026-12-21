@@ -14,6 +14,7 @@ export const MAX_READ_LINK_SECONDS = 60 * 60;
 export class StoragePublicEndpointMissingError extends Error {
   constructor() {
     super('STORAGE_PUBLIC_ENDPOINT não configurado: sem link de leitura para as redes');
+    this.name = 'StoragePublicEndpointMissingError';
   }
 }
 
