@@ -1,3 +1,4 @@
+import { MCP_TOKEN_PREFIX } from '@crmsociais/shared';
 import type { NextFunction, Request, Response } from 'express';
 import express from 'express';
 import { DEFAULT_ERRORS } from '../filters/domain-exception.filter';
@@ -23,6 +24,21 @@ export function jsonBody(limit: string = JSON_BODY_LIMIT) {
       }
       res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'JSON inválido' } });
     });
+}
+
+/**
+ * `POST /api/mcp`: o corpo grande (mídia em base64) só para quem traz um token de acesso do
+ * conector; sem ele, segue o parser geral de 1 MB (o 401 vem depois, do `McpTokenGuard`). Assim
+ * ninguém sem token faz a api ler 12 MB por pedido antes do rate limit (MCP-05.3).
+ */
+export function mcpJsonBody() {
+  const large = jsonBody(MCP_JSON_BODY_LIMIT);
+  const prefix = `Bearer ${MCP_TOKEN_PREFIX.ACCESS}`;
+  return (req: Request, res: Response, next: NextFunction) => {
+    const header = req.headers.authorization;
+    if (typeof header === 'string' && header.startsWith(prefix)) return large(req, res, next);
+    next();
+  };
 }
 
 /** Limite do corpo form-urlencoded (só as rotas OAuth do conector). */
