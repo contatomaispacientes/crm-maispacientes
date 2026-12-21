@@ -33,3 +33,4 @@ Formato curto: contexto → decisão → consequências. Um ADR aceito só muda 
 | [027](ADR-027-fila-evergreen-materializada.md) | Fila evergreen materializada, reaproveitando o post-modelo oculto e `is_series_template` | Aceito (spec 11) |
 | [028](ADR-028-origem-deduzida-e-marcacoes-fora-da-versao.md) | Origem do post deduzida das colunas; categoria e tags como marcação fora da versão | Aceito (spec 12) |
 | [029](ADR-029-alertas-por-varredura-diaria-sem-estado.md) | Alertas por varredura diária no fuso da sub-conta, sem estado gravado, com dedupe por período | Aceito (spec 13) |
+| [030](ADR-030-conector-mcp.md) | Conector MCP com servidor de autorização próprio, sem estado, conexão única da agência e SDK oficial | Aceito (spec 14) |

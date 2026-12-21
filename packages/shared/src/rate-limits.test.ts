@@ -28,6 +28,12 @@ describe('[FND-07.1] limites de entrada', () => {
       // Spec 09 (NOT-05.3).
       notifications_read: { limit: 120, ttlMs: 60_000, key: 'user' },
       notifications_write: { limit: 60, ttlMs: 60_000, key: 'user' },
+      // Spec 14 (MCP-05.3).
+      mcp_tools: { limit: 60, ttlMs: 60_000, key: 'authorization' },
+      mcp_media: { limit: 30, ttlMs: 3_600_000, key: 'authorization' },
+      mcp_token: { limit: 30, ttlMs: 60_000, key: 'ip' },
+      mcp_register: { limit: 10, ttlMs: 3_600_000, key: 'ip' },
+      mcp_authorize: { limit: 30, ttlMs: 60_000, key: 'ip' },
     });
   });
 

@@ -93,6 +93,9 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'tag.deleted': 'Tag apagada',
   'post.labels_changed': 'Categoria ou tags do post alteradas',
   'goals.updated': 'Metas e alertas alterados',
+  'mcp.authorized': 'Claude conectado',
+  'mcp.revoked': 'Conexão do Claude revogada',
+  'mcp.token_reuse_detected': 'Conexão do Claude derrubada por reuso de token',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 
