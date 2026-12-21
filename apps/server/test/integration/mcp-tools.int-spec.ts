@@ -10,6 +10,8 @@ import {
   type ApprovalMode,
   fromZonedParts,
   localDate,
+  MCP_ERROR_MESSAGES,
+  MCP_MEDIA,
   MCP_TOKEN_PREFIX,
   MCP_TOOL_NAMES,
   RATE_LIMITS,
@@ -25,6 +27,7 @@ import type { SafeFetchDeps, SafeFetchRequest } from '../../src/integrations/fet
 import { StorageAdapter } from '../../src/integrations/storage/storage.adapter';
 import { REDIS, whenRedisReady } from '../../src/infra/redis/redis.module';
 import { MCP_SAFE_FETCH_DEPS } from '../../src/modules/mcp/mcp-media.service';
+import { McpMediaSlots } from '../../src/modules/mcp/mcp-media-slots';
 import { mcpTokenHash, newMcpToken } from '../../src/modules/mcp-auth/mcp-secrets';
 import { superClient } from '../db';
 import { createTestApi, TEST_APP_URL, testEnv } from '../test-api';
@@ -44,6 +47,21 @@ let redis: Redis;
 let db: PrismaClient;
 let media: http.Server;
 let mediaPort: number;
+/** Downloads lentos presos no servidor de mídia até `releaseSlow()`. */
+let slowPending: { res: http.ServerResponse; ok: boolean }[] = [];
+
+function releaseSlow() {
+  for (const { res, ok } of slowPending) {
+    if (ok) {
+      res.writeHead(200, { 'content-type': 'image/png', 'content-length': PNG.length });
+      res.end(PNG);
+    } else {
+      res.writeHead(404);
+      res.end();
+    }
+  }
+  slowPending = [];
+}
 
 interface World {
   agencyA: string;
@@ -252,6 +270,8 @@ function startMediaServer(): Promise<void> {
     } else if (req.url === '/enorme.mp4') {
       res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': String(200 * 1024 * 1024) });
       res.write(Buffer.alloc(1024));
+    } else if (req.url === '/lento.png' || req.url === '/lento-falha.png') {
+      slowPending.push({ res, ok: req.url === '/lento.png' });
     } else if (req.url === '/para-dentro') {
       res.writeHead(302, { location: 'https://interno.exemplo.com/foto.png' });
       res.end();
@@ -1035,6 +1055,82 @@ describe('editar e apagar (MCP-03.6, MCP-03.7)', () => {
     });
   });
 
+  it.each([
+    ['CLIENT', 'PENDING_CLIENT'],
+    ['CLIENT', 'APPROVED'],
+    ['INTERNAL_AND_CLIENT', 'PENDING_CLIENT'],
+    ['INTERNAL_AND_CLIENT', 'APPROVED'],
+  ] as [ApprovalMode, 'PENDING_CLIENT' | 'APPROVED'][])(
+    '[MCP-03.6][MCP-03.7][MCP-03.3] modo %s, post %s: editar e apagar recusados, nada muda',
+    async (mode, approvalStatus) => {
+      await db.location.update({ where: { id: w.locA1 }, data: { approvalMode: mode } });
+      const created = await toolOk<{ post_id: string }>(
+        'criar_post',
+        fbPost({ modo: 'agendar', ...localIn(90) }),
+      );
+      await db.post.update({
+        where: { id: created.post_id },
+        data: { approvalStatus, approvedVersion: approvalStatus === 'APPROVED' ? 1 : null },
+      });
+      const expected = {
+        codigo: 'MCP_POST_IN_CLIENT_APPROVAL',
+        mensagem: 'Este post já está com o cliente para aprovação ou foi aprovado por ele. Edite pelo CRM.',
+        campo: 'post_id',
+      };
+      for (const args of [{ legenda: 'Legenda nova' }, { ...localIn(240) }, { tags: ['nova'] }]) {
+        const err = await toolError('editar_post', {
+          subconta_id: w.locA1,
+          post_id: created.post_id,
+          versao: 1,
+          ...args,
+        });
+        expect(err, JSON.stringify(args)).toEqual(expected);
+      }
+      expect(await toolError('apagar_post', { subconta_id: w.locA1, post_id: created.post_id })).toEqual(
+        expected,
+      );
+      const post = await db.post.findUniqueOrThrow({
+        where: { id: created.post_id },
+        include: { targets: true, tagLinks: true },
+      });
+      expect(post).toMatchObject({ version: 1, approvalStatus, deletedAt: null, caption: fbPost().legenda });
+      expect(post.targets.map((t) => t.status)).toEqual(['SCHEDULED']);
+      expect(post.tagLinks).toEqual([]);
+      expect(await db.postApprovalEvent.count({ where: { postId: created.post_id, action: 'RESET' } })).toBe(
+        0,
+      );
+    },
+  );
+
+  it('[MCP-03.6][MCP-03.3] fora do cliente segue editável: INTERNAL aprovado volta a PENDING_INTERNAL; pendente interno ou ajuste pedido nos modos com cliente', async () => {
+    const cases: [ApprovalMode, 'APPROVED' | 'PENDING_INTERNAL' | 'CHANGES_REQUESTED' | 'NONE', string][] = [
+      ['INTERNAL', 'APPROVED', 'PENDING_INTERNAL'],
+      ['INTERNAL_AND_CLIENT', 'PENDING_INTERNAL', 'PENDING_INTERNAL'],
+      ['INTERNAL_AND_CLIENT', 'CHANGES_REQUESTED', 'CHANGES_REQUESTED'],
+      ['CLIENT', 'CHANGES_REQUESTED', 'CHANGES_REQUESTED'],
+      ['CLIENT', 'NONE', 'NONE'],
+    ];
+    for (const [mode, from, to] of cases) {
+      await db.location.update({ where: { id: w.locA1 }, data: { approvalMode: mode } });
+      const created = await toolOk<{ post_id: string }>(
+        'criar_post',
+        fbPost({ modo: 'agendar', ...localIn(90) }),
+      );
+      await db.post.update({
+        where: { id: created.post_id },
+        data: { approvalStatus: from, approvedVersion: from === 'APPROVED' ? 1 : null },
+      });
+      const edited = await toolOk<{ aprovacao: string; status: string }>('editar_post', {
+        subconta_id: w.locA1,
+        post_id: created.post_id,
+        versao: 1,
+        legenda: 'Legenda nova',
+      });
+      expect(edited, `${mode}|${from}`).toMatchObject({ aprovacao: to, status: 'SCHEDULED' });
+      await toolOk('apagar_post', { subconta_id: w.locA1, post_id: created.post_id });
+    }
+  });
+
   it('[MCP-03.7] apaga rascunho e agendado (cancela e apaga); recusa publicado e em envio', async () => {
     const draft = await seedPost('DRAFT');
     expect(await toolOk('apagar_post', { subconta_id: w.locA1, post_id: draft })).toEqual({
@@ -1163,6 +1259,60 @@ describe('enviar_midia (MCP-03.0)', () => {
     });
     expect(plain.codigo).toBe('VALIDATION_ERROR');
     expect(await db.asset.count({ where: { locationId: w.locA1 } })).toBe(1);
+  });
+});
+
+describe('enviar_midia simultâneos (MCP-03.0)', () => {
+  const slow = (path: string) =>
+    tool('enviar_midia', {
+      subconta_id: w.locA1,
+      nome: 'lento.png',
+      url: `https://midia.exemplo.com${path}`,
+    });
+  const base64 = (nome: string) =>
+    tool('enviar_midia', { subconta_id: w.locA1, nome, conteudo_base64: PNG.toString('base64') });
+
+  afterEach(() => {
+    releaseSlow();
+    app.get(McpMediaSlots).waitMs = MCP_MEDIA.queueWaitMs;
+  });
+
+  it('[MCP-03.0] no máximo 2 ao mesmo tempo: a terceira espera na fila e, sem vaga no prazo, recebe MCP_MEDIA_BUSY; a vaga volta mesmo com erro', async () => {
+    const slots = app.get(McpMediaSlots);
+    expect([slots.limit, slots.waitMs]).toEqual([2, 30_000]);
+    slots.waitMs = 400;
+
+    const first = slow('/lento.png');
+    const second = slow('/lento-falha.png');
+    await vi.waitFor(() => expect(slowPending).toHaveLength(2), { timeout: 5_000 });
+    expect(slots.inUse).toBe(2);
+
+    // Sem vaga no prazo: erro de ferramenta, nada gravado.
+    const started = Date.now();
+    const busy = await base64('ocupado.png');
+    expect(busy.ok).toBe(false);
+    expect(busy.body).toEqual({
+      codigo: 'MCP_MEDIA_BUSY',
+      mensagem: 'Outra mídia está sendo enviada. Tente de novo em instantes.',
+    });
+    expect(MCP_ERROR_MESSAGES.MCP_MEDIA_BUSY).toBe(busy.body.mensagem);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(350);
+    expect(slots.waiting).toBe(0);
+
+    // Com prazo, a próxima espera na fila e entra quando uma vaga abre.
+    slots.waitMs = 10_000;
+    const queued = base64('na-fila.png');
+    await vi.waitFor(() => expect(slots.waiting).toBe(1), { timeout: 5_000 });
+    releaseSlow();
+    const [ok, failed, afterQueue] = await Promise.all([first, second, queued]);
+    expect(ok.ok).toBe(true);
+    expect(failed).toMatchObject({ ok: false, body: { codigo: 'MCP_MEDIA_DOWNLOAD_FAILED' } });
+    expect(afterQueue.ok, JSON.stringify(afterQueue.body)).toBe(true);
+
+    // Todas as vagas devolvidas (inclusive a do download que falhou).
+    expect([slots.inUse, slots.waiting]).toEqual([0, 0]);
+    expect((await base64('depois.png')).ok).toBe(true);
+    expect(await db.asset.count({ where: { locationId: w.locA1 } })).toBe(3);
   });
 });
 
