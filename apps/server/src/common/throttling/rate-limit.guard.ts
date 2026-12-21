@@ -23,6 +23,10 @@ const FAIL_CLOSED: ReadonlySet<string> = new Set<RateLimitName>([
   'oauth',
   'connect_invite',
   'approval_public',
+  // Spec 14: o servidor de autorização do conector também fecha sem contador.
+  'mcp_register',
+  'mcp_authorize',
+  'mcp_token',
 ]);
 
 /** Chave no Redis: um contador por limite e rastreador, comum a todas as rotas. */

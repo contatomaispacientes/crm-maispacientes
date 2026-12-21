@@ -331,4 +331,45 @@ describe('[FND-06.7] isolamento entre sub-contas', () => {
       ]);
     });
   });
+
+  /** Spec 14 (MCP-05.4): as conexões do Claude são da agência; a outra não vê nem revoga. */
+  describe('[MCP-05.4] conexões do Claude entre agências', () => {
+    it('[MCP-05.4][MCP-01.7] OWNER da agência A não lista nem revoga a conexão da B', async () => {
+      const ownerB = await db.user.create({
+        data: {
+          agencyId: ids.agencyB,
+          agencyRole: 'OWNER',
+          name: 'Dona B',
+          email: `${randomUUID()}@teste.local`,
+        },
+      });
+      const client = await db.mcpClient.create({
+        data: {
+          clientId: `mcpc_${randomUUID().replace(/-/g, '').slice(0, 24)}`,
+          clientName: 'Claude',
+          redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
+          tokenEndpointAuthMethod: 'none',
+        },
+      });
+      const authorization = await db.mcpAuthorization.create({
+        data: { agencyId: ids.agencyB, userId: ownerB.id, clientId: client.id },
+      });
+      const owner = actors['OWNER da agência A']!;
+
+      const list = await send({ method: 'GET', path: '' }, '/mcp-authorizations', owner);
+      expect(list.status).toBe(200);
+      expect(list.body.items).toEqual([]);
+
+      const del = await send(
+        { method: 'DELETE', path: '' },
+        `/mcp-authorizations/${authorization.id}`,
+        owner,
+      );
+      expect(del.status).toBe(404);
+      expect(del.body.error.code).toBe('MCP_AUTHORIZATION_NOT_FOUND');
+      expect(
+        (await db.mcpAuthorization.findUniqueOrThrow({ where: { id: authorization.id } })).revokedAt,
+      ).toBeNull();
+    });
+  });
 });
