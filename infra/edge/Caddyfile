@@ -18,10 +18,20 @@
 	import seguranca
 
 	# FND-07.5: corpo acima de 1 MB é recusado na borda (413). Upload de mídia vai direto ao R2.
-	request_body {
+	# Exceção (spec 14, MCP-03.0): o conector MCP recebe mídia do Claude em base64 (até 8 MB, ~11 MB codificado).
+	@mcp path /api/mcp
+	@notMcp not path /api/mcp
+	request_body @notMcp {
 		max_size 1MB
 	}
+	request_body @mcp {
+		max_size 12MB
+	}
 
+	# Metadados OAuth do conector MCP (RFC 8414 e RFC 9728).
+	handle /.well-known/oauth-* {
+		reverse_proxy crm-api:3000
+	}
 	handle /api/* {
 		reverse_proxy crm-api:3000
 	}
