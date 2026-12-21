@@ -30,6 +30,7 @@ import { Table, TBody, Td, Th, THead } from '@/components/ui/table';
 import { approvalsApi } from '@/features/approvals/approvals-api';
 import { locationApprovalMode } from '@/features/approvals/location-mode';
 import { GoalsSettingsSection } from '@/features/goals/goals-settings';
+import { ClaudeSettingsSection } from '@/features/mcp/claude-settings-section';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { agencyErrorMessage } from '@/lib/agency-errors';
 import { hasCode } from '@/lib/auth-errors';
@@ -40,7 +41,7 @@ import { useCan } from '@/lib/permissions';
 
 /**
  * Configurações da sub-conta (FND-11.7): nome, fuso, modo de aprovação (APR-01.1), metas e alertas
- * (MTA-01.1, MTA-03.5) e membros.
+ * (MTA-01.1, MTA-03.5), membros e as instruções do Claude (MCP-04.1).
  */
 export function SettingsPage() {
   const location = useCurrentLocation();
@@ -60,6 +61,9 @@ export function SettingsPage() {
         <ApprovalSection location={location} editable={can('POSTS_PUBLISH') && !archived} />
         <GoalsSettingsSection locationId={location.id} editable={can('REPORTS_MANAGE') && !archived} />
         <MembersSection location={location} editable={can('USERS_MANAGE') && !archived} />
+        {can('SOCIAL_ACCOUNTS_VIEW') && (
+          <ClaudeSettingsSection location={location} canManageIntegrations={can('USERS_MANAGE')} />
+        )}
       </div>
     </>
   );
