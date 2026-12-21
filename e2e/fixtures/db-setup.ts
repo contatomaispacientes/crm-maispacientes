@@ -4,14 +4,14 @@
  *   tsx ../../e2e/fixtures/db-setup.ts <arquivo-de-saída.json>
  *   tsx ../../e2e/fixtures/db-setup.ts --clean   (global-teardown: apaga os posts do E2E)
  *
- * Agência própria ("Agência E2E"), isolada da agência do seed: sete sub-contas, sete MANAGER, um
+ * Agência própria ("Agência E2E"), isolada da agência do seed: oito sub-contas, oito MANAGER, um
  * EDITOR e um VIEWER (um login por arquivo de teste, para não esbarrar no limite de login nem na
  * rotação do refresh), um
  * OWNER com 2 etapas (segredo TOTP fixo do E2E, cifrado com a `TOKEN_ENCRYPTION_KEY` de dev), contas
  * falsas ACTIVE (as quatro redes na principal, só o Facebook nas outras; sem grant nem token: o
  * publisher é o falso, com `NODE_ENV=test`).
  * A cada execução apaga os posts, as filas, as categorias e tags, as metas e os ajustes de alerta, as importações, os links de aprovação e o envio mensal das
- * sub-contas E2E, as notificações e as preferências de e-mail da Agência E2E, volta o modo de aprovação a `NONE` (os outros E2E assumem sem aprovação) e recria
+ * sub-contas E2E, as notificações, as preferências de e-mail e as conexões do Claude da Agência E2E, volta o modo de aprovação a `NONE` (os outros E2E assumem sem aprovação) e recria
  * os posts de base.
  * Nunca escreve senha nem e-mail na saída.
  */
@@ -41,6 +41,7 @@ const LOCATIONS = [
   E2E.queuesLocationId,
   E2E.labelsLocationId,
   E2E.goalsLocationId,
+  E2E.mcpLocationId,
 ] as const;
 
 /**
@@ -122,6 +123,7 @@ async function main() {
           [E2E.queuesLocationId, 'E2E Filas'],
           [E2E.labelsLocationId, 'E2E Categorias'],
           [E2E.goalsLocationId, 'E2E Metas'],
+          [E2E.mcpLocationId, 'E2E Claude'],
         ] as const) {
           await tx.location.upsert({
             where: { id },
@@ -140,6 +142,7 @@ async function main() {
           ['categorias', E2E.labelsEmail, E2E.labelsLocationId, 'MANAGER'],
           ['metas', E2E.goalsEmail, E2E.goalsLocationId, 'MANAGER'],
           ['metas-leitura', E2E.goalsViewerEmail, E2E.goalsLocationId, 'VIEWER'],
+          ['claude', E2E.mcpMemberEmail, E2E.mcpLocationId, 'MANAGER'],
         ] as const) {
           const found = await tx.user.findUnique({ where: { email } });
           if (found && found.agencyId !== E2E.agencyId)
@@ -192,6 +195,9 @@ async function main() {
         // Spec 09: o sino e as preferências de e-mail das pessoas E2E começam vazios a cada execução.
         await tx.notification.deleteMany({ where: { agencyId: E2E.agencyId } });
         await tx.notificationPreference.deleteMany({ where: { agencyId: E2E.agencyId } });
+        // Spec 14: as conexões do Claude da Agência E2E (códigos e tokens vão em cascata) começam
+        // vazias; os clientes registrados pelo teste ficam para a limpeza diária dos órfãos.
+        await tx.mcpAuthorization.deleteMany({ where: { agencyId: E2E.agencyId } });
         return { users };
       }),
     );
