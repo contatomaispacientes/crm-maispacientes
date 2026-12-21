@@ -101,6 +101,43 @@ export class AssetsService {
     };
   }
 
+  /**
+   * Arquivo que chega pelo servidor (`enviar_midia` do conector MCP, MCP-03.0): mesmas regras de
+   * tipo e tamanho (`checkUpload`), chave gerada aqui, gravação pelo adapter e a mesma confirmação
+   * (HEAD, `READY`, auditoria e medição pelo worker, ADR-021) do upload da tela.
+   */
+  async createFromBytes(
+    locationId: string,
+    userId: string,
+    input: { fileName: string; mime: string; bytes: Uint8Array },
+  ): Promise<AssetDto> {
+    const check = checkUpload({ mime: input.mime, sizeBytes: input.bytes.byteLength });
+    if (!check.ok) throw UPLOAD_REFUSALS[check.code]();
+    const id = randomUUID();
+    const key = assetStorageKey(locationId, id);
+    await this.prisma.db.asset.create({
+      data: {
+        id,
+        locationId,
+        createdBy: userId,
+        kind: check.kind,
+        fileName: sanitizeFileName(input.fileName),
+        storageKey: key,
+        mime: input.mime,
+        sizeBytes: BigInt(input.bytes.byteLength),
+      },
+    });
+    try {
+      await this.storage.put(key, input.bytes, input.mime);
+    } catch (error) {
+      // Sem o arquivo, a linha pendente não fica para a limpeza diária: sai agora.
+      await this.prisma.db.asset.deleteMany({ where: { id, locationId, status: 'PENDING' } });
+      await this.discardObject(locationId, id);
+      throw error;
+    }
+    return this.complete(locationId, id);
+  }
+
   /** FND-09.3: só vira `READY` o que o storage confirma. Repetir devolve o mesmo asset. */
   async complete(locationId: string, id: string): Promise<AssetDto> {
     const asset = await this.find(locationId, id);

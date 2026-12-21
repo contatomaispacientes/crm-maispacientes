@@ -43,5 +43,7 @@ import { MAIL_QUEUE, MailQueue } from '../users/mail-queue';
     { provide: ScheduledPostsCounter, useClass: PostsCounter },
     { provide: AccountStatusListener, useClass: HoldsService },
   ],
+  // O conector MCP (spec 14) lista as contas pelo mesmo service da tela.
+  exports: [AccountsService],
 })
 export class ConnectionsModule {}

@@ -21,6 +21,6 @@ import { SeriesService } from './series.service';
   ],
   // A importação CSV (spec 06) cria, agenda e apaga pelo mesmo service; a aprovação (spec 08) usa o
   // mesmo despacho imediato ao liberar destinos retidos.
-  exports: [PostsService, PostDispatcher],
+  exports: [PostsService, PostDispatcher, CalendarService],
 })
 export class PostsModule {}

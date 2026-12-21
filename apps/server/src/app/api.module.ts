@@ -15,6 +15,8 @@ import { GoalsModule } from '../modules/goals/goals.module';
 import { HealthModule } from '../modules/health/health.module';
 import { ImportsModule } from '../modules/imports/imports.module';
 import { LabelsModule } from '../modules/labels/labels.module';
+import { McpModule } from '../modules/mcp/mcp.module';
+import { McpIdentityModule } from '../modules/mcp/mcp-identity.module';
 import { McpAuthModule } from '../modules/mcp-auth/mcp-auth.module';
 import { MediaModule } from '../modules/media/media.module';
 import { MetricsModule } from '../modules/metrics/metrics.module';
@@ -35,6 +37,8 @@ import { CoreModule } from './core.module';
   imports: [
     CoreModule,
     IdentityModule,
+    // Entre a identificação e o rate limit: o token do conector conta por autorização (spec 14).
+    McpIdentityModule,
     ThrottlingModule,
     AccessModule,
     AgencyOverviewModule,
@@ -49,6 +53,7 @@ import { CoreModule } from './core.module';
     ImportsModule,
     LabelsModule,
     McpAuthModule,
+    McpModule,
     MediaModule,
     MetricsModule,
     MyNotificationsModule,

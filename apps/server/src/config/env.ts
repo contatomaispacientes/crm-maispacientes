@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { z } from '@crmsociais/shared';
 
 /** Mensagem curta e sem o valor recebido: o valor pode ser um segredo (FND-01.4). */
@@ -155,6 +156,23 @@ const envShape = z.object({
   REPORT_LOGO_PATH: z.preprocess(
     emptyAsUnset,
     z.string(required('um caminho de arquivo')).min(1, { error: 'não pode ficar vazia' }).optional(),
+  ),
+  /**
+   * `enviar_midia` do conector MCP (spec 14, MCP-03.0): IPs públicos recusados além dos privados,
+   * separados por vírgula (o IP público da VPS, IPv4 e IPv6). Vazio = só a lista de privados.
+   */
+  MCP_BLOCKED_ADDRESSES: z.preprocess(
+    (value) =>
+      typeof value === 'string'
+        ? value
+            .split(',')
+            .map((part) => part.trim())
+            .filter(Boolean)
+        : value,
+    z
+      .array(z.string().refine((part) => isIP(part) !== 0, { error: 'precisa ser uma lista de IPs' }))
+      .max(20, { error: 'aceita no máximo 20 endereços' })
+      .default([]),
   ),
 });
 

@@ -18,9 +18,22 @@ export interface TenantContext {
   locationRole?: LocationRole;
   /** IP de quem chama. Só a auditoria usa, e grava o HMAC (FND-10.3). */
   ip?: string;
+  /**
+   * Autorização do conector MCP (spec 14): presente só nas chamadas do Claude. A auditoria marca
+   * `via: 'mcp'`, o rate limit conta por ela e a aprovação trata quem chama como EDITOR (MCP-03.3).
+   */
+  mcpAuthorizationId?: string;
 }
 
-const KEYS = ['agencyId', 'locationId', 'userId', 'agencyRole', 'locationRole', 'ip'] as const;
+const KEYS = [
+  'agencyId',
+  'locationId',
+  'userId',
+  'agencyRole',
+  'locationRole',
+  'ip',
+  'mcpAuthorizationId',
+] as const;
 
 export const tenantContext = {
   /** Tenant atual; vazio fora de requisição/job (o RLS então não deixa passar nenhuma linha). */

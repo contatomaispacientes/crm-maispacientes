@@ -5,16 +5,17 @@ import helmet from 'helmet';
 import { ClsMiddleware } from 'nestjs-cls';
 import { Logger } from 'nestjs-pino';
 import { DomainExceptionFilter } from '../common/filters/domain-exception.filter';
-import { formBody, jsonBody } from '../common/http/json-body';
+import { formBody, jsonBody, MCP_JSON_BODY_LIMIT } from '../common/http/json-body';
 import { requestIdMiddleware } from '../common/http/request-id';
 import type { Env } from '../config/env';
 import { CLS_MIDDLEWARE_OPTIONS } from './core.module';
 import { MCP_AUTH_UNPREFIXED_ROUTES, MCP_OAUTH_BASE } from '../modules/mcp-auth/mcp-oauth-urls';
+import { MCP_PATH } from '../modules/mcp/mcp.controller';
 
 export const API_PREFIX = 'api/v1';
 
 /** Rotas fora de /api/v1, com o caminho exato (sem curinga). */
-export const UNPREFIXED_ROUTES: readonly string[] = [...MCP_AUTH_UNPREFIXED_ROUTES];
+export const UNPREFIXED_ROUTES: readonly string[] = [MCP_PATH, ...MCP_AUTH_UNPREFIXED_ROUTES];
 
 /** Tudo o que a api precisa antes de `init()`. Usado pelo main.api e pelos testes de integração. */
 export function configureApi(app: INestApplication, env: Env) {
@@ -30,6 +31,9 @@ export function configureApi(app: INestApplication, env: Env) {
   app.use(helmet());
   // Lista (e não texto): o cabeçalho só sai quando a origem bate; outra origem não recebe nada.
   app.enableCors({ origin: [env.APP_URL], credentials: true });
+  // Conector MCP (spec 14): o `enviar_midia` traz até 8 MB em base64 (≈ 11 MB de JSON). O
+  // body-parser não lê de novo um corpo já lido, então este vem antes do geral de 1 MB.
+  app.use(`/${MCP_PATH}`, jsonBody(MCP_JSON_BODY_LIMIT));
   app.use(jsonBody());
   // O `/token` e o `/revoke` do conector chegam em application/x-www-form-urlencoded (RFC 6749).
   app.use(`/${MCP_OAUTH_BASE}`, formBody());

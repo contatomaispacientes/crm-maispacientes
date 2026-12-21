@@ -119,6 +119,30 @@ describe('safeFetch', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it('[MCP-03.0] recusa o IP público do próprio servidor (blockedAddresses), inclusive mapeado em IPv6', async () => {
+    const request = vi.fn<SafeFetchRequest>();
+    const options = { ...OPTIONS, blockedAddresses: ['93.184.216.34', '2606:4700::1'] };
+    for (const addresses of [
+      [PUBLIC],
+      [{ address: '::ffff:93.184.216.34', family: 6 } as const],
+      [{ address: '2606:4700:0:0:0:0:0:1', family: 6 } as const],
+    ]) {
+      const code = await codeOf(
+        safeFetch('https://vps.exemplo.com/a.jpg', options, {
+          lookup: lookupOf({ 'vps.exemplo.com': addresses }),
+          request,
+        }),
+      );
+      expect(code).toBe('ADDRESS_NOT_ALLOWED');
+    }
+    expect(request).not.toHaveBeenCalled();
+    const other = await safeFetch('https://cdn.exemplo.com/a.jpg', options, {
+      lookup: lookupOf({ 'cdn.exemplo.com': [{ address: '93.184.216.35', family: 4 }] }),
+      request: () => Promise.resolve(response(200, [JPEG])),
+    });
+    expect(other.mime).toBe('image/jpeg');
+  });
+
   it('[MCP-03.0] aceita a porta 443 explícita', async () => {
     const result = await safeFetch('https://cdn.exemplo.com:443/a.jpg', OPTIONS, {
       lookup: lookupOf({ 'cdn.exemplo.com': [PUBLIC] }),

@@ -79,7 +79,8 @@ const ownerToken = () =>
 async function send(method: Method, path: string, { body, query, anonymous, cookie }: Send = {}) {
   // Os limites de requisição têm suíte própria: aqui eles não podem esconder a resposta.
   await redis.flushdb();
-  const req = request(app.getHttpServer())[method](`/api/v1${path}`);
+  // Rotas fora do prefixo (`/api/mcp`, spec 14) já vêm com o caminho inteiro.
+  const req = request(app.getHttpServer())[method](path.startsWith('/api/') ? path : `/api/v1${path}`);
   if (!anonymous) {
     void req.set('Authorization', `Bearer ${ownerToken()}`);
   }
@@ -1187,6 +1188,13 @@ describe('[FND-08.4] texto livre é gravado como foi digitado', () => {
 const REDIRECT_ONLY = ['GET /oauth/:provider/callback'];
 
 /**
+ * Rotas com suíte de entrada própria, porque o corpo não é um schema da API: `POST /api/mcp` recebe
+ * JSON-RPC, conferido pelo SDK, e os argumentos de cada ferramenta pelo zod estrito do shared, com
+ * token do conector (`test/integration/mcp-tools.int-spec.ts`, MCP-03.5).
+ */
+const OWN_SUITE = ['POST /api/mcp'];
+
+/**
  * Servidor de autorização do conector (spec 14, ADR-030): fora de /api/v1, corpos não estritos
  * (RFC 7591) e erros no formato do OAuth. O que chega é só texto comparado ou gravado como literal.
  */
@@ -1391,7 +1399,7 @@ describe('[FND-08] cobertura e integridade', () => {
         ...REDIRECT_ONLY,
       ]),
       query: new Set([...Object.keys(QUERY_FIELDS), ...REDIRECT_ONLY, ...MCP_OAUTH_ROUTES]),
-      body: new Set([...Object.keys(BODIES), ...MCP_OAUTH_ROUTES]),
+      body: new Set([...Object.keys(BODIES), ...MCP_OAUTH_ROUTES, ...OWN_SUITE]),
     };
     const missing = listRoutes(app).flatMap((route) => {
       const name = `${route.method} ${route.path}`;

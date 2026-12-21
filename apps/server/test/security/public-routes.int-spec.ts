@@ -37,6 +37,11 @@ const DESIGN_PUBLIC_ROUTES = [
   'GET /api/mcp-oauth/authorize',
   'POST /api/mcp-oauth/token',
   'POST /api/mcp-oauth/revoke',
+  // Spec 14 (seção 3.5): o conector MCP, protegido pelo token do conector (McpTokenGuard), não
+  // pelo JWT da tela. GET e DELETE só respondem 405.
+  'POST /api/mcp',
+  'GET /api/mcp',
+  'DELETE /api/mcp',
 ];
 
 /** As da lista que já existem. Cada tarefa que criar uma das outras a acrescenta aqui. */
@@ -65,6 +70,9 @@ const IMPLEMENTED_PUBLIC_ROUTES = [
   'GET /api/mcp-oauth/authorize',
   'POST /api/mcp-oauth/token',
   'POST /api/mcp-oauth/revoke',
+  'POST /api/mcp',
+  'GET /api/mcp',
+  'DELETE /api/mcp',
 ];
 
 /** Lista fechada do design (Regra 1): o que o token de configuração das 2 etapas alcança. */
