@@ -634,6 +634,70 @@ Sem linha = padrões (`ALERT_DEFAULTS`: os três ligados, N = 5, X = 30).
 
 Roles: `crm_app` com DML nas duas; `crm_system` sem acesso (`REVOKE ALL` do privilégio padrão). A varredura dos alertas só lê `locations` (`id`, `agency_id`, `timezone`, `status`), que o `crm_system` já lia.
 
+## Tabelas da spec 14 (Conector MCP) — spec aprovada
+
+Enum novo: `mcp_token_kind` (`ACCESS`, `REFRESH`). Servidor de autorização próprio e conexão única da agência (ADR-030). Códigos e tokens guardados só como HMAC (MCP-01.6), nunca o valor.
+
+`users` ganha único (`id`, `agency_id`), alvo da FK composta de `mcp_authorizations` (quem autoriza é da agência da autorização).
+
+### mcp_clients — classe Sistema
+Registro dinâmico (RFC 7591): o cliente não é de ninguém até a autorização. Acessada só pelo módulo `mcp-auth`; sem `agency_id`.
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | |
+| client_id | text único | Público e aleatório: o `client_id` do OAuth |
+| client_name | text | 1 a 100 caracteres (CHECK), saneado pelo shared (`sanitizeMcpClientName`) |
+| redirect_uris | text[] | 1 a 5, uma dimensão, sem nulos (CHECK); todos da lista permitida do shared (`isAllowedMcpRedirectUri`, conferida no service) |
+| token_endpoint_auth_method | text | `none` ou `client_secret_post` (CHECK) |
+| client_secret_hash | text nulo | HMAC; presente exatamente em `client_secret_post` (CHECK) |
+| created_at | timestamptz | Índice (`created_at`) para a limpeza dos órfãos (7 dias sem autorização) |
+| last_used_at | timestamptz nulo | |
+
+### mcp_authorizations — classe Agência
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | Único (`id`, `agency_id`), alvo das FKs compostas de `mcp_auth_codes` e `mcp_tokens` |
+| agency_id | uuid FK → agencies | `ON DELETE RESTRICT` |
+| user_id | uuid | Quem autorizou (OWNER ou ADMIN, conferido no service); FK composta (`user_id`, `agency_id`) → users (`id`, `agency_id`), `ON DELETE CASCADE` |
+| client_id | uuid FK → mcp_clients (`id`) | Não é o `client_id` público; `ON DELETE RESTRICT` (a limpeza dos órfãos nunca leva uma conexão); índice (`client_id`) |
+| scopes | text[] | Padrão `{crm}`; não nulo, ao menos um, só `crm` (CHECK) |
+| created_at | timestamptz | |
+| last_used_at | timestamptz nulo | Gravado no máximo uma vez por minuto |
+| revoked_at | timestamptz nulo | Revogada: os tokens deixam de valer na hora (MCP-01.7) |
+
+Índices: (`user_id`, `created_at desc`) e (`agency_id`, `created_at desc`) (lista de Agência → Integrações).
+
+### mcp_auth_codes — classe Sistema
+Achado pelo HMAC na troca por token, antes de saber a agência; acessada só pelo módulo `mcp-auth`.
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| code_hash | text PK | HMAC do código |
+| authorization_id | uuid | FK composta (`authorization_id`, `agency_id`) → mcp_authorizations (`id`, `agency_id`), `ON DELETE CASCADE`; índice |
+| agency_id | uuid | Desnormalizado: o `mcp-auth` entra no contexto da agência antes de ler a autorização com RLS |
+| code_challenge | text | PKCE `S256`: base64url de 43 caracteres (CHECK) |
+| redirect_uri | text | Igual ao do pedido; a troca exige o mesmo (MCP-01.4) |
+| resource | text | RFC 8707 |
+| expires_at | timestamptz | Criação + 10 min; CHECK `expires_at > created_at`; índice para a limpeza |
+| used_at | timestamptz nulo | Uso único |
+| created_at | timestamptz | |
+
+### mcp_tokens — classe Sistema
+Achado pelo HMAC em cada chamada do conector, antes de saber a agência; acessada só pelo módulo `mcp-auth`.
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| token_hash | text PK | HMAC do token |
+| authorization_id | uuid | FK composta (`authorization_id`, `agency_id`) → mcp_authorizations (`id`, `agency_id`), `ON DELETE CASCADE`; índice |
+| agency_id | uuid | Desnormalizado, como em `mcp_auth_codes` |
+| kind | `mcp_token_kind` | Acesso (1 h) ou renovação (30 dias) |
+| family_id | uuid | Cadeia de renovação: o reuso de uma renovação usada revoga a família e a autorização (MCP-01.5); índice |
+| expires_at | timestamptz | CHECK `expires_at > created_at`; índice para a limpeza |
+| used_at | timestamptz nulo | Só em `REFRESH` (CHECK): renovação já trocada |
+| created_at | timestamptz | |
+
+RLS: `ENABLE` + `FORCE` em `mcp_authorizations` com política por `app.agency_id`. As três tabelas de Sistema seguem `refresh_tokens` (sem RLS); `mcp_auth_codes` e `mcp_tokens` têm `agency_id` e constam da lista justificada do teste `rls-coverage`.
+
+Roles: `crm_app` com DML nas quatro; `crm_system` sem acesso (`REVOKE ALL` do privilégio padrão). A limpeza diária roda no worker.
+
 ## Changelog
 
 | Data | Mudança |
@@ -656,3 +720,4 @@ Roles: `crm_app` com DML nas duas; `crm_system` sem acesso (`REVOKE ALL` do priv
 | 16/12/2026 | Spec 11, tarefa 2 (migration `20261221000000_filas`): `content_queues` e `content_queue_items` (classe Tenant), função imutável `queue_slots_valid`, colunas `queue_id`, `queue_item_id` e `queue_slot_at` em `posts` com FKs compostas `ON DELETE SET NULL` por coluna; único (`location_id`, `lower(name)`), único parcial (`queue_id`, `queue_slot_at`) que inclui os apagados, índices (`location_id`, `created_at`), (`queue_id`, `position`) e (`queue_item_id`, `queue_slot_at`); além da seção 3.2: `slots` como `int[]` com CHECK de uma dimensão e sem nulos, CHECK do nome (1 a 60), `ON DELETE` das FKs para `users` e `locations` como nas outras tabelas (`RESTRICT`); `crm_system` lê só (`id`, `location_id`, `paused_at`, `filled_at`) de `content_queues`. |
 | 17/12/2026 | Spec 12, tarefa 2 (migration `20261222000000_categorias`): `post_categories`, `post_tags`, `post_tag_links` (classe Tenant), enum `category_color`, `posts.category_id` com FK composta `ON DELETE SET NULL (category_id)` e índice (`location_id`, `category_id`); únicos (`id`, `location_id`) e (`location_id`, `name_key`); além da seção 3.2: CHECK de `name_key` não vazia, `ON DELETE` das FKs para `users` e `locations` como nas outras tabelas (`RESTRICT`); `crm_system` sem acesso às três. |
 | 17/12/2026 | Spec 13, tarefa 2 (migration `20261223000000_metas`): `location_goals` e `location_alert_settings` (classe Tenant), enum `goal_metric`, `notification_kind` + `NO_POSTS_SCHEDULED`, `ENGAGEMENT_DROP`, `GOALS_BEHIND` e `notification_group` + `ALERTS` (`ADD VALUE` na transação da migration, sem usar os valores nela); CHECKs de alvo positivo, N de 1 a 14 e X de 10 a 90; FKs para `locations` e `users` com `ON DELETE RESTRICT`, como nas outras tabelas (a spec não fixava); `crm_system` sem acesso às duas. |
+| 21/12/2026 | Spec 14, tarefa 2 (migration `20261224000000_mcp`): `mcp_clients`, `mcp_authorizations` (classe Agência), `mcp_auth_codes`, `mcp_tokens` e enum `mcp_token_kind`; além da seção 3.2: `agency_id` desnormalizado em `mcp_auth_codes` e `mcp_tokens` com FK composta para a autorização (o guard acha a linha pelo HMAC e precisa da agência para ler a autorização com RLS), por isso as duas entram na lista justificada do `rls-coverage`; único (`id`, `agency_id`) em `users` e FK composta de quem autorizou; `client_id` da autorização com `ON DELETE RESTRICT`; `created_at` em `mcp_auth_codes`; índices (`agency_id`, `created_at desc`), (`client_id`), (`family_id`) e de `expires_at`; CHECKs de nome, endereços, método e segredo do cliente, escopo `crm`, desafio `S256`, validades e `used_at` só em `REFRESH`; `crm_system` sem acesso às quatro. |

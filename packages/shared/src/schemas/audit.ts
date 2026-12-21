@@ -85,6 +85,10 @@ export const AUDIT_ACTIONS = [
   'post.labels_changed',
   // Spec 13 (seção 3.3).
   'goals.updated',
+  // Spec 14 (seção 3.2).
+  'mcp.authorized',
+  'mcp.revoked',
+  'mcp.token_reuse_detected',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

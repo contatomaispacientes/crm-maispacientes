@@ -6,6 +6,8 @@ export interface TrackerInput {
   ip: string;
   userId?: string;
   locationId?: string;
+  /** Autorização do conector MCP (spec 14), posta no contexto pelo McpTokenGuard. */
+  authorizationId?: string;
   /** Corpo cru: o guard roda antes do ZodValidationPipe, então nada aqui é confiável. */
   body?: unknown;
 }
@@ -23,7 +25,13 @@ export function trackerFor(name: RateLimitName, input: TrackerInput, secret: str
   switch (name) {
     case 'anonymous':
     case 'connect_invite':
+    case 'mcp_token':
+    case 'mcp_register':
+    case 'mcp_authorize':
       return ip;
+    case 'mcp_tools':
+    case 'mcp_media':
+      return input.authorizationId ? `mcp:${input.authorizationId}` : ip;
     case 'oauth':
       return input.userId ? `${ip}:${input.userId}` : ip;
     case 'authenticated':

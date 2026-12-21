@@ -90,4 +90,13 @@ describe('[FND-07.1] rastreadores do rate limit', () => {
   it('[CON-NF3] connect_invite = só IP, mesmo variando o token ou com sessão', () => {
     expect(trackerFor('connect_invite', { ip: IP, userId: 'u1', body: { token: 'a' } }, SECRET)).toBe(IP);
   });
+
+  it('[MCP-05.3] mcp_tools e mcp_media por autorização; token, registro e authorize por IP', () => {
+    expect(trackerFor('mcp_tools', { ip: IP, userId: 'u1', authorizationId: 'a1' }, SECRET)).toBe('mcp:a1');
+    expect(trackerFor('mcp_media', { ip: IP, authorizationId: 'a1' }, SECRET)).toBe('mcp:a1');
+    expect(trackerFor('mcp_tools', { ip: IP }, SECRET)).toBe(IP);
+    for (const name of ['mcp_token', 'mcp_register', 'mcp_authorize'] as const) {
+      expect(trackerFor(name, { ip: IP, userId: 'u1', authorizationId: 'a1' }, SECRET)).toBe(IP);
+    }
+  });
 });

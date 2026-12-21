@@ -8,6 +8,10 @@ import { superClient } from '../db';
  */
 const SYSTEM_TABLES_WITHOUT_RLS: Record<string, string> = {
   users: 'o login precisa achar o usuário antes de saber a agência; services filtram por agency_id',
+  // Spec 14: achados pelo HMAC antes de saber a agência; o agency_id (FK composta com a
+  // autorização) só serve para o guard entrar no contexto da agência. Só o módulo mcp-auth lê.
+  mcp_auth_codes: 'código do OAuth achado pelo HMAC na troca por token, antes de saber a agência',
+  mcp_tokens: 'token do conector achado pelo HMAC em cada chamada, antes de saber a agência',
 };
 
 interface TableInfo {
@@ -126,6 +130,11 @@ describe('[FND-06.4] toda tabela com tenant tem RLS forçado', () => {
   it('[MTA-04.2] as tabelas de metas e alertas estão cobertas', () => {
     const covered = tables.filter((t) => t.rls && t.forced && t.policies > 0).map((t) => t.table);
     expect(covered).toEqual(expect.arrayContaining(['location_alert_settings', 'location_goals']));
+  });
+
+  it('[MCP-05.1] a autorização do conector está coberta', () => {
+    const covered = tables.filter((t) => t.rls && t.forced && t.policies > 0).map((t) => t.table);
+    expect(covered).toContain('mcp_authorizations');
   });
 
   it('[FND-06.4] a lista de exceções não esconde tabela que já tem RLS (lista sempre honesta)', () => {

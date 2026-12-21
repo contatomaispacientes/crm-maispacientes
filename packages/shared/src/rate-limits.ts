@@ -20,6 +20,12 @@ export const RATE_LIMITS = deepFreeze({
   approval_public: { limit: 60, ttlMs: 60_000, key: 'ip+token' },
   notifications_read: { limit: 120, ttlMs: 60_000, key: 'user' },
   notifications_write: { limit: 60, ttlMs: 60_000, key: 'user' },
+  // Spec 14 (MCP-05.3): `authorization` = id da autorização do conector (CLS do McpTokenGuard).
+  mcp_tools: { limit: 60, ttlMs: 60_000, key: 'authorization' },
+  mcp_media: { limit: 30, ttlMs: 3_600_000, key: 'authorization' },
+  mcp_token: { limit: 30, ttlMs: 60_000, key: 'ip' },
+  mcp_register: { limit: 10, ttlMs: 3_600_000, key: 'ip' },
+  mcp_authorize: { limit: 30, ttlMs: 60_000, key: 'ip' },
 } as const);
 
 export type RateLimitName = keyof typeof RATE_LIMITS;
