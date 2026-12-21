@@ -13,6 +13,8 @@ export const E2E = {
   labelsLocationId: 'e2e00000-0000-4000-8000-000000000015',
   /** Sub-conta do E2E de metas e alertas (spec 13): metas e ajustes de alerta apagados no db-setup. */
   goalsLocationId: 'e2e00000-0000-4000-8000-000000000016',
+  /** Sub-conta do E2E do conector MCP (spec 14): o Claude cria um rascunho nela. */
+  mcpLocationId: 'e2e00000-0000-4000-8000-000000000017',
   managerEmail: 'e2e-manager@e2e.local',
   perfEmail: 'e2e-perf@e2e.local',
   loopEmail: 'e2e-loop@e2e.local',
@@ -21,6 +23,8 @@ export const E2E = {
   /** MANAGER e VIEWER da sub-conta de metas (spec 13). */
   goalsEmail: 'e2e-metas@e2e.local',
   goalsViewerEmail: 'e2e-metas-leitura@e2e.local',
+  /** MEMBER (MANAGER) da sub-conta do conector (spec 14): vê o aviso na tela de consentimento. */
+  mcpMemberEmail: 'e2e-claude@e2e.local',
   /** EDITOR e MANAGER da sub-conta da aprovação (spec 08). */
   editorEmail: 'e2e-editor@e2e.local',
   approverEmail: 'e2e-approver@e2e.local',
