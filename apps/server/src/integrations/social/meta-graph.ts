@@ -186,8 +186,16 @@ export class MetaGraph {
     form: Record<string, string>,
     map?: MetaErrorMap,
     host: MetaHost = 'graph',
+    timeoutMs?: number,
   ): Promise<unknown> {
-    const response = await this.request(operation, path, {}, { ...form, ...this.auth(token) }, host);
+    const response = await this.request(
+      operation,
+      path,
+      {},
+      { ...form, ...this.auth(token) },
+      host,
+      timeoutMs,
+    );
     if (!response.ok) throw classify(response, map);
     return response.body;
   }
@@ -213,6 +221,7 @@ export class MetaGraph {
     query: Record<string, string>,
     form?: Record<string, string>,
     host: MetaHost = 'graph',
+    timeoutMs?: number,
   ) {
     const url = new URL(`https://${HOSTS[host]}/${this.version}/${path}`);
     url.search = new URLSearchParams(query).toString();
@@ -221,6 +230,7 @@ export class MetaGraph {
       operation,
       url,
       isRateLimit,
+      ...(timeoutMs ? { timeoutMs } : {}),
       ...(form ? { method: 'POST' as const, form } : {}),
     });
   }

@@ -25,6 +25,7 @@ import {
   type PublishState,
   type PublishTarget,
   ProviderRejectedError,
+  PublishUncertainError,
   type SocialPublisher,
   type VerifyContext,
   type VerifyResult,
@@ -56,6 +57,11 @@ const CONTAINER_REUSE_MS = 23 * 3_600_000;
 /** A lista de mídias da verificação: as últimas 25 (Regra 7b). */
 const VERIFY_MEDIA_LIMIT = '25';
 const VERIFY_SLACK_MS = 60_000;
+/**
+ * O `media_publish` costuma levar mais de 10 s (visto em produção, 21/12/2026): com o prazo padrão,
+ * o pedido caía em `TIMEOUT` enquanto a Meta terminava de publicar.
+ */
+const MEDIA_PUBLISH_TIMEOUT_MS = 60_000;
 
 const idSchema = z.object({ id: z.string().min(1) });
 const statusSchema = z.object({
@@ -164,7 +170,9 @@ export class InstagramPublisher implements SocialPublisher {
 
   async publish(context: PublishContext): Promise<PublishResult> {
     const { credentials, target } = context;
-    let state = await this.reusable(credentials, context.state);
+    const reused = await this.reusable(context);
+    if (reused && 'published' in reused) return reused.published;
+    let state = reused?.state ?? null;
     if (!state) {
       state = await this.createContainers(credentials, target);
       // A próxima tentativa (ou a verificação) acha o container mesmo se o processo cair aqui.
@@ -181,6 +189,8 @@ export class InstagramPublisher implements SocialPublisher {
         `${credentials.externalId}/media_publish`,
         { creation_id: state.containerId },
         instagramErrorMap,
+        'graph',
+        MEDIA_PUBLISH_TIMEOUT_MS,
       ),
     );
     await context.saveState({ ...state, mediaId: published.id });
@@ -270,19 +280,34 @@ export class InstagramPublisher implements SocialPublisher {
     }
   }
 
-  /** Container preparado ainda utilizável; `null` → criar outro. */
-  private async reusable(
-    credentials: PublishCredentials,
-    state: PublishState | null,
-  ): Promise<InstagramState | null> {
+  /**
+   * Container guardado ainda utilizável; `null` → criar outro. Container já `PUBLISHED` (um
+   * `media_publish` anterior que caiu em `TIMEOUT` e a Meta concluiu depois): devolve a mídia achada
+   * e nunca cria outro container, que publicaria o post duas vezes (AGE-10.2).
+   */
+  private async reusable({
+    credentials,
+    target,
+    state,
+    markSendStarted,
+  }: PublishContext): Promise<{ state: InstagramState } | { published: PublishResult } | null> {
     const saved = state as InstagramState | null;
     if (!saved?.containerId || typeof saved.createdAt !== 'number') return null;
     if (this.now() - saved.createdAt > CONTAINER_REUSE_MS) return null;
     const status = await this.containerStatus(credentials, saved.containerId);
-    if (status === 'FINISHED') return saved;
+    if (status === 'PUBLISHED') {
+      const found = await this.findPublished(credentials, target, new Date(saved.createdAt));
+      if (!found) {
+        // Publicado sem a mídia na lista: só a verificação decide, e nunca às cegas outra vez.
+        await markSendStarted();
+        throw new PublishUncertainError('container_published');
+      }
+      return { published: found };
+    }
+    if (status === 'FINISHED') return { state: saved };
     if (status === 'IN_PROGRESS') {
       await this.waitFinished(credentials, saved.containerId);
-      return saved;
+      return { state: saved };
     }
     return null;
   }

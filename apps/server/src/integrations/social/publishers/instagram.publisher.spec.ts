@@ -205,6 +205,43 @@ describe('InstagramPublisher.publish', () => {
     ]);
   });
 
+  it('[AGE-10.2] container guardado já PUBLISHED (media_publish anterior caiu em TIMEOUT) → devolve a mídia, sem criar outro', async () => {
+    const earlier: InstagramState = { containerId: CONTAINER, createdAt: Date.parse('2026-12-11T11:59:00Z') };
+    const calls = graph(status('published'), ok('publish-media-list'));
+    const { ctx } = context('PHOTO', [image('a1')], earlier);
+
+    await expect(publisher.publish(ctx)).resolves.toEqual({
+      externalId: MEDIA_ID,
+      permalink: 'https://www.instagram.com/p/C0exemplo1/',
+    });
+    expect(calls.map((c) => `${c.method} ${path(c)}`)).toEqual([`GET ${CONTAINER}`, `GET ${IG_USER}/media`]);
+    expect(ctx.markSendStarted).not.toHaveBeenCalled();
+  });
+
+  it('[AGE-10.3] container guardado PUBLISHED sem a mídia na lista → incerto, sem criar outro', async () => {
+    const earlier: InstagramState = { containerId: CONTAINER, createdAt: NOW - 60_000 };
+    const calls = graph(status('published'), { body: { data: [] } });
+    const { ctx } = context('PHOTO', [image('a1')], earlier);
+
+    await expect(publisher.publish(ctx)).rejects.toMatchObject({ name: 'PublishUncertainError' });
+    expect(ctx.markSendStarted).toHaveBeenCalledTimes(1);
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
+  it('[AGE-10.2] media_publish espera até 60 s (a Meta costuma passar de 10 s)', async () => {
+    const timeouts: number[] = [];
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
+      timeouts.push(ms);
+      return new AbortController().signal;
+    });
+    graph(ok('publish-container'), status('finished'), ok('publish-media'), ok('publish-permalink'));
+    const { ctx } = context('PHOTO', [image('a1')]);
+
+    await publisher.publish(ctx);
+    expect(timeouts).toEqual([10_000, 10_000, 60_000, 10_000]);
+    spy.mockRestore();
+  });
+
   it('[AGE-06.2] container preparado vencido ou perto de vencer → cria outro', async () => {
     const old: InstagramState = { containerId: 'velho', createdAt: NOW - 23.5 * 3_600_000 };
     const calls = graph(
