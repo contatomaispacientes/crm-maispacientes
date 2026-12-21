@@ -78,7 +78,8 @@ const ownerToken = () =>
 async function send(method: Method, path: string, { body, query, anonymous, cookie }: Send = {}) {
   // Os limites de requisição têm suíte própria: aqui eles não podem esconder a resposta.
   await redis.flushdb();
-  const req = request(app.getHttpServer())[method](`/api/v1${path}`);
+  // Rotas fora do prefixo (`/api/mcp`, spec 14) já vêm com o caminho inteiro.
+  const req = request(app.getHttpServer())[method](path.startsWith('/api/') ? path : `/api/v1${path}`);
   if (!anonymous) {
     void req.set('Authorization', `Bearer ${ownerToken()}`);
   }
@@ -1177,6 +1178,13 @@ describe('[FND-08.4] texto livre é gravado como foi digitado', () => {
  */
 const REDIRECT_ONLY = ['GET /oauth/:provider/callback'];
 
+/**
+ * Rotas com suíte de entrada própria, porque o corpo não é um schema da API: `POST /api/mcp` recebe
+ * JSON-RPC, conferido pelo SDK, e os argumentos de cada ferramenta pelo zod estrito do shared, com
+ * token do conector (`test/integration/mcp-tools.int-spec.ts`, MCP-03.5).
+ */
+const OWN_SUITE = ['POST /api/mcp'];
+
 describe('[CON-11.2] retorno do OAuth', () => {
   const callback = (provider: string, query: Record<string, string | string[]>) =>
     send('get', `/oauth/${provider}/callback`, { anonymous: true, query });
@@ -1219,7 +1227,9 @@ describe('[FND-08.1] rota que não declara query ou corpo', () => {
   };
   const without = (input: 'query' | 'body') =>
     listRoutes(app)
-      .filter((route) => !route.inputs.includes(input))
+      .filter(
+        (route) => !route.inputs.includes(input) && !OWN_SUITE.includes(`${route.method} ${route.path}`),
+      )
       .map((route) => ({
         name: `${route.method} ${route.path}`,
         method: route.method.toLowerCase() as Method,
@@ -1279,7 +1289,7 @@ describe('[FND-08] cobertura e integridade', () => {
         ...REDIRECT_ONLY,
       ]),
       query: new Set([...Object.keys(QUERY_FIELDS), ...REDIRECT_ONLY]),
-      body: new Set(Object.keys(BODIES)),
+      body: new Set([...Object.keys(BODIES), ...OWN_SUITE]),
     };
     const missing = listRoutes(app).flatMap((route) => {
       const name = `${route.method} ${route.path}`;

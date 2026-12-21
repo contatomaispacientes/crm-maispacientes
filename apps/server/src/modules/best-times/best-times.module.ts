@@ -6,5 +6,6 @@ import { BestTimesService } from './best-times.service';
 @Module({
   controllers: [BestTimesController],
   providers: [BestTimesService],
+  exports: [BestTimesService],
 })
 export class BestTimesModule {}

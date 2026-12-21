@@ -70,6 +70,7 @@ import {
   assertLabelFilterExists,
   assertTagsExist,
   labelFilterWhere,
+  resolveTagNames,
 } from '../labels/label-store';
 
 /** Regra 1.6: o destino ainda não saiu para publicação. */
@@ -197,7 +198,16 @@ export class PostsService {
    * AGE-01.1–01.4: o post nasce rascunho, sem passar pelas regras das redes. Com `schedule`, a Regra 2
    * roda na mesma transação: se não der para agendar, o post não é criado.
    */
-  async create(locationId: string, userId: string, input: CreatePostInput): Promise<PostDetail> {
+  async create(
+    locationId: string,
+    userId: string,
+    input: CreatePostInput,
+    /**
+     * `tagNames`: tags por nome, criadas se faltarem, na mesma transação (conector MCP, spec 14): a
+     * tag só fica se o post passar na conferência.
+     */
+    options: { tagNames?: readonly string[] } = {},
+  ): Promise<PostDetail> {
     if (input.schedule && !canPublish()) throw forbidden();
     assertNoDuplicateAccounts(input.targets);
 
@@ -207,9 +217,16 @@ export class PostsService {
       await this.assertAssetsReady(tx, locationId, input.mediaAssetIds);
       // CAT-03.1: o post novo nasce marcado (categoria ativa e tags da sub-conta).
       const categoryId = input.categoryId ?? null;
-      const tagIds = input.tagIds ?? [];
+      let tagIds = input.tagIds ?? [];
       if (categoryId) await assertCategoryUsable(tx, locationId, categoryId);
       await assertTagsExist(tx, locationId, tagIds);
+      if (options.tagNames && options.tagNames.length > 0) {
+        const { tags, created } = await resolveTagNames(tx, locationId, options.tagNames);
+        tagIds = [...new Set([...tagIds, ...tags.map((tag) => tag.id)])];
+        for (const tag of created) {
+          await this.audit.record({ action: 'tag.created', entity: 'tag', entityId: tag.id }, tx);
+        }
+      }
 
       const post = await tx.post.create({
         data: {
@@ -655,6 +672,44 @@ export class PostsService {
   }
 
   /**
+   * `apagar_post` do conector (MCP-03.7): rascunho ou agendado (destinos em rascunho, agendados ou
+   * retidos), numa transação só: cancela o que falta sair e apaga logicamente. Com algum destino
+   * enviado, em envio, publicado ou falho, nada muda (`POST_NOT_DELETABLE`).
+   */
+  async cancelAndRemove(locationId: string, postId: string): Promise<void> {
+    const discards = await this.prisma.tenantTransaction(async (tx) => {
+      const { targets } = await this.lockPost(tx, locationId, postId);
+      const live = targets.filter((t) => t.status !== 'CANCELED');
+      if (live.length === 0 || !live.every((t) => CANCELABLE.includes(t.status))) throw postNotDeletable();
+      if (!live.every((t) => t.status === 'DRAFT') && !canPublish()) throw forbidden();
+      const toCancel = live.filter((t) => t.status !== 'DRAFT').map((t) => t.id);
+      if (toCancel.length > 0) {
+        await tx.postTarget.updateMany({
+          where: { id: { in: toCancel }, locationId, status: { in: CANCELABLE } },
+          data: { status: 'CANCELED', statusChangedAt: new Date() },
+        });
+        await markActedBy(tx, postId);
+        await this.audit.record(
+          { action: 'post.canceled', entity: 'post', entityId: postId, data: { targets: toCancel } },
+          tx,
+        );
+      }
+      await tx.post.update({ where: { id: postId }, data: { deletedAt: new Date() } });
+      await this.audit.record(
+        {
+          action: 'post.deleted',
+          entity: 'post',
+          entityId: postId,
+          data: { targets: targets.map((t) => ({ id: t.id, status: t.status })) },
+        },
+        tx,
+      );
+      return this.dispatch.takePrepared(tx, postId);
+    });
+    await this.dispatch.discard(discards);
+  }
+
+  /**
    * Regra 3.3 da spec 03 (CMP-10.2): "Adiar" um post da ação em massa. O horário-base é o menor
    * `run_at` dos destinos que agendar alcança; o novo segue a Regra 2 como um agendamento comum.
    */
@@ -941,14 +996,18 @@ export class PostsService {
       where: { id: postId, locationId },
       select: { version: true, approvalStatus: true },
     });
+    // MCP-03.3: o conector nunca aprova nem manda ao cliente. Agenda como um EDITOR que envia para
+    // aprovação: nos modos com etapa interna o post fica `PENDING_INTERNAL`; no modo `CLIENT` fica
+    // como está (a equipe envia ao cliente) e a trava do envio segura a publicação (APR-05.3).
+    const viaConnector = !!tenantContext.get().mcpAuthorizationId;
     await applyApprovalStep(tx, this.audit, {
       locationId,
       postId,
       postVersion: post.version,
       mode,
       from: post.approvalStatus,
-      action: 'AUTO_APPROVE',
-      actor: 'MANAGER',
+      action: viaConnector ? 'SUBMIT' : 'AUTO_APPROVE',
+      actor: viaConnector ? 'EDITOR' : 'MANAGER',
       by: { kind: 'USER', userId },
     });
   }
@@ -964,7 +1023,8 @@ export class PostsService {
       mode,
       from: 'APPROVED',
       action: 'RESET',
-      actor: canPublish() ? 'MANAGER' : 'EDITOR',
+      // MCP-03.3: a edição pelo conector conta como de um EDITOR (volta à primeira etapa).
+      actor: canPublish() && !tenantContext.get().mcpAuthorizationId ? 'MANAGER' : 'EDITOR',
       // No histórico, o reinício é do sistema (APR-04.1); a auditoria guarda quem editou.
       by: { kind: 'SYSTEM' },
     });

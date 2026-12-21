@@ -46,6 +46,12 @@ export class AuditService {
     const { userId, ip } = system ? {} : context;
     const locationId = entry.locationId ?? context.locationId;
     if (!agencyId) throw new Error(`auditoria sem agência no contexto: ${action}`);
+    // MCP-03.8: o que o conector faz fica marcado "via Claude", com a autorização usada.
+    const via =
+      !system && context.mcpAuthorizationId
+        ? { via: 'mcp', mcpAuthorizationId: context.mcpAuthorizationId }
+        : undefined;
+    const merged = via ? { ...data, ...via } : data;
     const row = {
       agencyId,
       locationId: locationId ?? null,
@@ -53,7 +59,7 @@ export class AuditService {
       action,
       entity,
       entityId: entityId ?? null,
-      data: data ? (redactForAudit(data) as Prisma.InputJsonObject) : undefined,
+      data: merged ? (redactForAudit(merged) as Prisma.InputJsonObject) : undefined,
       // FND-10.3: o IP nunca fica em claro. O prefixo separa este HMAC dos outros usos da chave.
       ipHash: ip ? hmacHex(`ip:${ip}`, this.env.HASH_SECRET) : null,
     };

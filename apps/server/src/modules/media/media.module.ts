@@ -9,5 +9,7 @@ import { MEDIA_QUEUE, MediaQueue } from './media-queue';
   imports: [StorageModule, BullModule.registerQueue({ name: MEDIA_QUEUE })],
   controllers: [AssetsController],
   providers: [AssetsService, MediaQueue],
+  // O conector MCP (spec 14) grava a mídia pelo mesmo caminho do upload da tela.
+  exports: [AssetsService],
 })
 export class MediaModule {}

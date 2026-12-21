@@ -7,6 +7,7 @@ import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import { REDIS } from '../../infra/redis/redis.module';
 import { tenantContext } from '../tenant/tenant-context';
+import { isMcpToolCall } from './mcp-call';
 import { RATE_LIMIT_METADATA } from './rate-limit.decorator';
 import { rateLimitKey, RateLimitGuard } from './rate-limit.guard';
 import { RedisThrottlerStorage } from './redis-throttler.storage';
@@ -28,7 +29,13 @@ function applies(name: RateLimitName, context: ExecutionContext): boolean {
     context.getHandler(),
     context.getClass(),
   ]);
-  return route?.includes(name) ?? false;
+  if (!(route?.includes(name) ?? false)) return false;
+  // Spec 14: no `/api/mcp`, os limites do conector contam só as chamadas de ferramenta.
+  if (name === 'mcp_tools' || name === 'mcp_media') {
+    const { body } = context.switchToHttp().getRequest<LimitedRequest>();
+    return isMcpToolCall(body, name === 'mcp_media' ? 'enviar_midia' : undefined);
+  }
+  return true;
 }
 
 export function throttlerOptions(env: Env, redis: Redis): ThrottlerModuleOptions {
@@ -48,6 +55,7 @@ export function throttlerOptions(env: Env, redis: Redis): ThrottlerModuleOptions
           {
             ip: req.ip ?? '',
             userId: tenantContext.get().userId,
+            authorizationId: tenantContext.get().mcpAuthorizationId,
             locationId: req.params?.['locationId'],
             body: req.body,
           },

@@ -28,6 +28,11 @@ const DESIGN_PUBLIC_ROUTES = [
   // Spec 08 (seção 3.5): página do cliente do link de aprovação.
   'POST /approval-links/inspect',
   'POST /approval-links/decisions',
+  // Spec 14 (seção 3.5): o conector MCP, protegido pelo token do conector (McpTokenGuard), não
+  // pelo JWT da tela. GET e DELETE só respondem 405.
+  'POST /api/mcp',
+  'GET /api/mcp',
+  'DELETE /api/mcp',
 ];
 
 /** As da lista que já existem. Cada tarefa que criar uma das outras a acrescenta aqui. */
@@ -47,6 +52,9 @@ const IMPLEMENTED_PUBLIC_ROUTES = [
   'POST /connect-invites/grants/:grantId/confirm',
   'POST /approval-links/inspect',
   'POST /approval-links/decisions',
+  'POST /api/mcp',
+  'GET /api/mcp',
+  'DELETE /api/mcp',
 ];
 
 /** Lista fechada do design (Regra 1): o que o token de configuração das 2 etapas alcança. */

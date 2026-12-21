@@ -18,6 +18,11 @@ export interface SafeFetchOptions {
   maxRedirects?: number;
   /** Tipos aceitos (detectados pela assinatura). Sem a lista, vale qualquer tipo reconhecido. */
   allowedMimes?: readonly string[];
+  /**
+   * Endereços públicos recusados além dos privados (o IP público do próprio servidor, por
+   * exemplo: `MCP_BLOCKED_ADDRESSES`). IPv4 ou IPv6 literais.
+   */
+  blockedAddresses?: readonly string[];
 }
 
 export interface SafeFetchResult {
@@ -166,7 +171,33 @@ const defaultLookup: SafeFetchLookup = async (hostname) => {
   return found.map((a) => ({ address: a.address, family: a.family === 6 ? 6 : 4 }));
 };
 
-async function resolveChecked(url: URL, lookup: SafeFetchLookup): Promise<ResolvedAddress> {
+/** Lista extra de endereços recusados, comparados na forma canônica do `BlockList`. */
+function extraBlockList(addresses: readonly string[] | undefined): BlockList | null {
+  if (!addresses || addresses.length === 0) return null;
+  const list = new BlockList();
+  for (const address of addresses) {
+    const family = isIP(address);
+    if (family === 4) list.addAddress(address, 'ipv4');
+    else if (family === 6) list.addAddress(address, 'ipv6');
+  }
+  return list;
+}
+
+function isBlockedExtra(address: string, list: BlockList | null): boolean {
+  if (!list) return false;
+  const family = isIP(address);
+  if (family === 4) return list.check(address, 'ipv4');
+  if (family !== 6) return true;
+  const v4 = mappedV4(address);
+  if (v4 !== null) return list.check(v4, 'ipv4');
+  return list.check(address, 'ipv6');
+}
+
+async function resolveChecked(
+  url: URL,
+  lookup: SafeFetchLookup,
+  extra: BlockList | null = null,
+): Promise<ResolvedAddress> {
   const host = hostOf(url);
   const literal = isIP(host);
   let addresses: ResolvedAddress[];
@@ -181,7 +212,7 @@ async function resolveChecked(url: URL, lookup: SafeFetchLookup): Promise<Resolv
   }
   if (addresses.length === 0) throw new SafeFetchError('NETWORK');
   // Um endereço proibido basta para recusar o host inteiro (evita escolha do resolvedor).
-  if (addresses.some((a) => !isPublicAddress(a.address))) {
+  if (addresses.some((a) => !isPublicAddress(a.address) || isBlockedExtra(a.address, extra))) {
     throw new SafeFetchError('ADDRESS_NOT_ALLOWED');
   }
   const first = addresses[0];
@@ -311,9 +342,10 @@ async function fetchChain(
   signal: AbortSignal,
 ): Promise<SafeFetchResult> {
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
+  const extra = extraBlockList(options.blockedAddresses);
   let url = parseAllowedUrl(start);
   for (let hop = 0; ; hop++) {
-    const address = await resolveChecked(url, lookup);
+    const address = await resolveChecked(url, lookup, extra);
     signal.throwIfAborted();
     let res: TransportResponse;
     try {
