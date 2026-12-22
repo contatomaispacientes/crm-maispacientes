@@ -134,7 +134,7 @@ interface NativeContext {
   importStartedAt?: Date;
 }
 
-type PostResult = 'IMPORTED' | 'SKIPPED' | 'OWN';
+type PostResult = 'IMPORTED' | 'SKIPPED' | 'OWN' | 'STOPPED';
 
 type ImportRow = HistoryImport & {
   account: { id: string; platform: SocialPlatform; status: string };
@@ -147,6 +147,9 @@ const latestOf = (posts: readonly NativePost[]): Date | null =>
 
 /** Desfaz a transação da página quando outro job já avançou ou alguém cancelou. */
 class PageNotAdvanced extends Error {}
+
+/** Desfaz a criação de um post quando a importação deixou de rodar (cancelada) no meio da página. */
+class ImportStopped extends Error {}
 
 /** Erro que encerra a importação com um motivo, sem nova tentativa. */
 class HistoryStop extends Error {
@@ -384,6 +387,7 @@ export class HistoryRunner {
     let permissionMissing = false;
     for (const post of ready) {
       const outcome = await this.importPost(ctx, post);
+      if (outcome.result === 'STOPPED') return this.skip(job, 'not_active');
       if (outcome.result === 'SKIPPED') skipped += 1;
       permissionMissing ||= outcome.permissionMissing;
     }
@@ -620,14 +624,19 @@ export class HistoryRunner {
           );
         }
         if (ctx.importId) {
-          await tx.historyImport.update({
-            where: { id: ctx.importId },
+          // Só enquanto a importação roda: cancelada no meio da página, o post não entra (desfaz a
+          // transação). Assim uma reimportação logo depois nunca vê posts da cancelada criados
+          // depois do seu início, e encontrados = importados + ignorados (HIS-01.5, HIS-01.6).
+          const { count } = await tx.historyImport.updateMany({
+            where: { id: ctx.importId, status: 'RUNNING' },
             data: { postsImported: { increment: 1 } },
           });
+          if (count === 0) throw new ImportStopped();
         }
         return { postId: row.id };
       });
     } catch (error) {
+      if (error instanceof ImportStopped) return { result: 'STOPPED', permissionMissing: false };
       // Outro job gravou o mesmo post no meio do caminho: já existe (HIS-NF2).
       if (isUniqueViolation(error)) return { result: 'SKIPPED', permissionMissing };
       throw error;

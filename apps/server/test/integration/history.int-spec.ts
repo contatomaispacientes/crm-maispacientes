@@ -18,7 +18,7 @@ import { JwtService } from '@nestjs/jwt';
 import { type Job, type Queue, Worker } from 'bullmq';
 import Redis from 'ioredis';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { createScheduler, createWorker } from '../../src/app/bootstrap';
 import { SecretCipher } from '../../src/common/security/secret-cipher';
 import { runInTenant } from '../../src/common/tenant/tenant-context';
@@ -855,6 +855,33 @@ describe('[HIS-01.6][HIS-NF2] cancelar e retomar', () => {
     expect(again).toHaveLength(1);
     expect(again[0]!.id).toBe(historyStepJobId(view.id, stalled));
     expect(await drive(view.id)).toEqual(['PAGE', 'DONE']);
+  });
+
+  it('[HIS-01.5][HIS-01.6] cancelar com uma página em curso e reimportar: a cancelada para de criar posts, e encontrados = importados + ignorados', async () => {
+    ig.nativePosts.set(igAccount, [native(10 * DAY), native(11 * DAY), native(12 * DAY)]);
+    const first = await startedImport();
+    let second: HistoryImportView | undefined;
+    const list = ig.listNativePosts.bind(ig);
+    const spy = vi.spyOn(ig, 'listNativePosts').mockImplementationOnce(async (credentials, options) => {
+      const page = await list(credentials, options);
+      // Enquanto a página da primeira roda: cancelar e começar outra, que já está rodando.
+      expect((await cancelImport(first.id)).status).toBe(204);
+      second = await startedImport();
+      await db.historyImport.update({
+        where: { id: second.id },
+        data: { status: 'RUNNING', startedAt: new Date() },
+      });
+      return page;
+    });
+    expect(await step(first.id)).toBe('SKIPPED');
+    spy.mockRestore();
+    expect(await importRow(first.id)).toMatchObject({ status: 'CANCELED', postsImported: 0 });
+    expect(await nativeTargets(igAccount)).toHaveLength(0);
+
+    await drive(second!.id);
+    const row = await importRow(second!.id);
+    expect(row).toMatchObject({ status: 'DONE', postsFound: 3, postsImported: 3, postsSkipped: 0 });
+    expect(row.postsFound).toBe(row.postsImported + row.postsSkipped);
   });
 
   it('[HIS-NF2] página repetida depois de uma falha no meio não conta como ignorado o que ela mesma criou', async () => {
