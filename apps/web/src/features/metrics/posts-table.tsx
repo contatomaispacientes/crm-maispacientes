@@ -1,6 +1,7 @@
-import { ArrowDown, ArrowUp, ArrowUpDown, ExternalLink, FileText, Film } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ExternalLink, FileText, Film, Info } from 'lucide-react';
 import {
   METRIC_STAGE_GONE_LABEL,
+  METRIC_STAGE_IMPORT_HINT,
   METRIC_STAGE_LABELS,
   NO_CATEGORY_LABEL,
   PLATFORM_LABELS,
@@ -12,7 +13,7 @@ import {
   type SocialAccountDto,
 } from '@crmsociais/shared';
 import { PlatformIcon } from '@/features/connections/platform-icon';
-import { formatDateTimeIn } from '@/features/posts/calendar/calendar-format';
+import { formatDateIn, formatDateTimeIn } from '@/features/posts/calendar/calendar-format';
 import { ReuseInQueueButton } from '@/features/queues/reuse-in-queue';
 import { cn } from '@/lib/utils';
 import { CategoryDot } from './label-filters';
@@ -162,7 +163,15 @@ export function PostsTable({
                 </td>
               ))}
               <td className="px-3 py-2.5 text-xs whitespace-nowrap text-muted-foreground">
-                {item.stage && item.collectedAt ? (
+                {item.stage === 'IMPORT' && item.collectedAt ? (
+                  // Coleta única da importação (HIS-03.3): o dia e a dica de que não muda mais.
+                  <span title={METRIC_STAGE_IMPORT_HINT}>
+                    <span className="font-medium text-foreground">{METRIC_STAGE_LABELS.IMPORT}</span> ·{' '}
+                    {formatDateIn(item.collectedAt, timeZone)}
+                    <Info aria-hidden className="ml-1 inline size-3.5 align-[-2px]" />
+                    <span className="sr-only"> ({METRIC_STAGE_IMPORT_HINT})</span>
+                  </span>
+                ) : item.stage && item.collectedAt ? (
                   <>
                     <span className="font-medium text-foreground">{METRIC_STAGE_LABELS[item.stage]}</span> ·{' '}
                     {formatDateTimeIn(item.collectedAt, timeZone)}
@@ -175,12 +184,15 @@ export function PostsTable({
               </td>
               <td className="px-3 py-2.5 whitespace-nowrap">
                 <div className="flex items-center gap-1">
-                  <ReuseInQueueButton
-                    compact
-                    locationId={locationId}
-                    postId={item.postId}
-                    label={`Reaproveitar na fila: ${item.captionExcerpt || 'post sem legenda'}`}
-                  />
+                  {/* Publicado direto na rede não é duplicado para agendar (HIS-02.7). */}
+                  {item.origin !== 'NATIVE' && (
+                    <ReuseInQueueButton
+                      compact
+                      locationId={locationId}
+                      postId={item.postId}
+                      label={`Reaproveitar na fila: ${item.captionExcerpt || 'post sem legenda'}`}
+                    />
+                  )}
                   {item.permalink && (
                     <a
                       href={item.permalink}

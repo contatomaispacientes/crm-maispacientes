@@ -18,6 +18,7 @@ import {
 import { toast } from 'sonner';
 import {
   PLATFORM_LABELS,
+  type HistoryImportView,
   type SocialAccountDto,
   type SocialAccountStatus,
   type SocialAuthProvider,
@@ -39,6 +40,13 @@ import { agencyErrorMessage } from '@/lib/agency-errors';
 import { formatDate } from '@/lib/format';
 import { pick, useListParams } from '@/lib/list-params';
 import { useCan } from '@/lib/permissions';
+import {
+  HistoryImportLine,
+  ImportAllAccountsButton,
+  ImportHistoryButton,
+  useHistoryImports,
+} from '@/features/history/import-history';
+import { isHistoryImportActive } from '@/features/history/history-api';
 import { cn } from '@/lib/utils';
 import { connectionsApi, connectionsKeys } from './connections-api';
 import { DisconnectDialog } from './disconnect-dialog';
@@ -64,6 +72,8 @@ export function AccountsPage() {
   const archived = location?.status === 'ARCHIVED';
   // OWNER/ADMIN atuam como MANAGER; EDITOR e VIEWER só leem (CON-04.5).
   const canManage = can('SOCIAL_ACCOUNTS_MANAGE') && !archived;
+  // Importar o histórico das redes (HIS-01.7): OWNER, ADMIN e MANAGER; ver o andamento, METRICS_VIEW.
+  const history = { canImport: can('HISTORY_IMPORT') && !archived, canView: can('METRICS_VIEW') };
 
   // A aba Convites só existe para quem gerencia as conexões (CON-09); fica na URL (`?aba=convites`).
   const showInvites = can('SOCIAL_ACCOUNTS_MANAGE');
@@ -74,10 +84,18 @@ export function AccountsPage() {
     <PageHeader
       title="Contas conectadas"
       description="As redes do cliente que a equipe usa para publicar e medir os posts."
-      actions={canManage && tab === 'contas' && <ConnectMenu locationId={locationId} />}
+      actions={
+        tab === 'contas' &&
+        (canManage || history.canImport) && (
+          <div className="flex flex-wrap gap-2">
+            {history.canImport && <ImportAllAccountsButton locationId={locationId} />}
+            {canManage && <ConnectMenu locationId={locationId} />}
+          </div>
+        )
+      }
     />
   );
-  const accounts = <AccountsList locationId={locationId} canManage={canManage} />;
+  const accounts = <AccountsList locationId={locationId} canManage={canManage} history={history} />;
 
   if (!showInvites) {
     return (
@@ -123,7 +141,20 @@ function ArchivedNotice() {
   );
 }
 
-function AccountsList({ locationId, canManage }: { locationId: string; canManage: boolean }) {
+interface HistoryAccess {
+  canImport: boolean;
+  canView: boolean;
+}
+
+function AccountsList({
+  locationId,
+  canManage,
+  history,
+}: {
+  locationId: string;
+  canManage: boolean;
+  history: HistoryAccess;
+}) {
   // Aviso deixado pelo retorno da rede ou pela seleção (CON-01.5 a CON-01.9, CON-07.2).
   const notice = noticeFromState(useLocation().state);
   const query = useQuery({
@@ -131,6 +162,7 @@ function AccountsList({ locationId, canManage }: { locationId: string; canManage
     queryFn: ({ signal }) => connectionsApi.listAccounts(locationId, signal),
     enabled: Boolean(locationId),
   });
+  const imports = useHistoryImports(locationId, history.canView);
 
   return (
     <>
@@ -166,6 +198,8 @@ function AccountsList({ locationId, canManage }: { locationId: string; canManage
                   account={account}
                   locationId={locationId}
                   canManage={canManage}
+                  canImport={history.canImport}
+                  lastImport={imports.get(account.id) ?? null}
                 />
               ))}
             </ul>
@@ -231,10 +265,14 @@ function AccountRow({
   account,
   locationId,
   canManage,
+  canImport,
+  lastImport,
 }: {
   account: SocialAccountDto;
   locationId: string;
   canManage: boolean;
+  canImport: boolean;
+  lastImport: HistoryImportView | null;
 }) {
   const status = STATUS[account.status];
   const validity = validityLabel(account.validity);
@@ -308,6 +346,13 @@ function AccountRow({
             </span>
           )}
         </div>
+        {canImport && (
+          <ImportHistoryButton
+            account={account}
+            locationId={locationId}
+            running={lastImport !== null && isHistoryImportActive(lastImport)}
+          />
+        )}
         {canManage && account.needsAttention && (
           <Button
             variant="outline"
@@ -348,6 +393,14 @@ function AccountRow({
           </DropdownMenu>
         )}
       </div>
+      {lastImport && (
+        <HistoryImportLine
+          item={lastImport}
+          accountName={account.name}
+          locationId={locationId}
+          canImport={canImport}
+        />
+      )}
       {disconnecting && (
         <DisconnectDialog account={account} locationId={locationId} onClose={() => setDisconnecting(false)} />
       )}

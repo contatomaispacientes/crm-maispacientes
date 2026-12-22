@@ -186,6 +186,11 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 | `GET /api/v1/locations/:locationId/history-imports` | `METRICS_VIEW` | A última importação de cada conta |
 | `POST /api/v1/locations/:locationId/history-imports/:importId/cancel` | `HISTORY_IMPORT` | 204 |
 
+**Respostas de posts** (tarefa 5, lidas pela tarefa 6):
+- `PostSummary`, `CalendarItem` e `PostDetail` ganham `native: boolean`; a web também aceita `origin === 'NATIVE'`.
+- Os destinos de `PostSummary` e `CalendarItem` de um post nativo trazem `permalink` (texto ou nulo), para o link "Ver na rede" no calendário e na lista sem abrir o post. `PostDetail` já tem `permalink` em cada destino. Sem o campo, a web mostra só o selo.
+- O corpo de `POST /api/v1/agency/history-imports` é o mesmo `StartHistoryImportBody`; a web envia `{ months: 12 }`.
+
 ### 4.3 Dados (migration `…_historico`, com `data-model.md` no mesmo commit)
 
 - Enum `history_import_status` (`QUEUED`, `RUNNING`, `DONE`, `PARTIAL`, `FAILED`, `CANCELED`). O enum `metric_stage` ganha `IMPORT` (`ALTER TYPE metric_stage ADD VALUE 'IMPORT'`). A origem `NATIVE` é só do shared, porque a origem não é gravada (ADR-028).
@@ -284,7 +289,7 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
   - capas fora da Mídia;
   - a detecção diária (HIS-04) na coleta diária.
   _HIS-02.6–02.9, HIS-03.6, HIS-03.7, HIS-04.1–04.3_
-- [ ] 6. **Web:**
+- [x] 6. **Web:**
   - Contas (diálogo, andamento, "Importar todas");
   - Agência → Sub-contas;
   - selo e modo leitura no calendário, na lista e no composer;
@@ -321,3 +326,4 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 | 22/12/2026 | Tarefa 1: shared em `history.ts` e `schemas/history.ts`; `IMPORT` fica fora da escada de coleta (`METRIC_LADDER_STAGES`), e `dueMetricStage` ganha `collectedAt` para seguir a escada depois da importação (HIS-03.2); `NATIVE` vem primeiro em `postOriginOf`; motivos de `PARTIAL`/`FAILED` em `HISTORY_IMPORT_FAILURE_MESSAGES`. |
 | 22/12/2026 | Tarefa 3 (adapters): `listNativePosts` e `accountHistory` nas quatro redes e no falso. Ajustes da seção 2: Instagram pede alcance e visualizações na mesma chamada diária da coleta (`total_value`, uma por dia; a janela de 30 dias só do alcance seria uma chamada a mais), pula stories e anúncios, e o `postMetrics` trata a mídia anterior à conta profissional (`#100/2108006` ⚠) devolvendo só curtidas e comentários; Facebook pede também `attachments{type}` (o `media_type` às vezes falta), mapeia `video_autoplay` e `link`, e não usa o parâmetro `since` da Meta (a paginação viraria por tempo, sem cursor); YouTube pede `status` no `videos.list` e importa só vídeos públicos (sem futuras e ao vivo), a legenda junta título e descrição, e o saldo de inscritos vai até hoje (dia sem linha na Analytics conta saldo zero). Erros: permissão negada na lista ou na Analytics do YouTube vira `InsightsPermissionError` (a importação fica `PARTIAL`); relatório indisponível do YouTube devolve histórico vazio; TikTok devolve histórico vazio sem chamar a rede. `limit` vale para o total devolvido e o tamanho de cada página pedida é o que falta para ele. |
 | 22/12/2026 | Tarefa 2: migration `20261225000000_historico`, `data-model.md` e ADR-031. Além do que a seção 4.3 fixava: índice (`account_id`) em `history_imports` para a FK em cascata e padrões das colunas (`QUEUED`, `false`, 0). Com `IMPORT` no enum do Prisma, o `seed-demo.ts` passa a usar só os marcos da escada. |
+| 22/12/2026 | Tarefa 6: telas em `apps/web`. Contas: "Importar histórico" por conta (diálogo de 3, 6, 12 ou 24 meses, padrão 12, com o aviso de somente leitura), desabilitado com o motivo em `NEEDS_REAUTH`/`DISCONNECTED`, "Importar todas", linha de andamento com contadores, dias, início, fim e motivo, consulta a cada 5 s só com importação na fila ou rodando, e "Cancelar"; 409 e 429 em toast pt-BR. Agência → Sub-contas: "Importar histórico de todas as sub-contas" (OWNER/ADMIN) com confirmação e resumo. Estatísticas: "Na importação" com o dia e a dica, nota dos posts importados quando a página traz algum nativo, sem "Reaproveitar na fila" nos nativos. Calendário, lista e composer: selo "Publicado na rede", link "Ver na rede" (prévia do card, lista e composer), card nativo não arrasta, caixa de seleção em massa desabilitada (e fora de "Selecionar página"), composer em modo leitura sem aprovação nem "Reaproveitar na fila", categoria e tags editáveis, "Remover do CRM" com o texto de HIS-02.8. Seção 4.2: `native` e o `permalink` dos destinos nas respostas de posts. |

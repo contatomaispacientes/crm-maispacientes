@@ -13,6 +13,7 @@ import {
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { PlatformIcon } from '@/features/connections/platform-icon';
 import { ApprovalBadge } from '@/features/approvals/approval-badge';
+import { isNativePost, NativeBadge, NativeLink, nativePermalink } from '@/features/history/native-post';
 import { CategoryName, originLabel, TagChips } from '@/features/labels/labels-ui';
 import { QueuePostIcon } from '@/features/queues/queue-post-icon';
 import { cn } from '@/lib/utils';
@@ -144,6 +145,7 @@ export function PostCard({
                 Rascunho
               </span>
             )}
+            {isNativePost(item) && <NativeBadge compact />}
             <ApprovalBadge status={item.approvalStatus} size="compact" className="truncate" />
             {item.seriesId && <SeriesIcon className="size-3 text-muted-foreground" />}
             {item.queueId && <QueuePostIcon className="size-3 text-muted-foreground" />}
@@ -255,8 +257,17 @@ function PostPreview({
 }) {
   const status = POST_STATUS_LABEL[item.status];
   const extra = item.mediaCount - 1;
+  const native = isNativePost(item);
+  const permalink = native ? nativePermalink(item.targets) : null;
   return (
     <div className="space-y-3 text-sm">
+      {native && (
+        // Publicado direto na rede (HIS-02.9): selo e o link para o post.
+        <p className="flex flex-wrap items-center gap-2 text-xs">
+          <NativeBadge />
+          {permalink && <NativeLink href={permalink} />}
+        </p>
+      )}
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 font-medium tabular">
           <Clock aria-hidden className="size-3.5 text-muted-foreground" />

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { BULK_MAX_POSTS, type BulkBodyInput, type BulkResult, type PostSummary } from '@crmsociais/shared';
+import { isNativePost } from '@/features/history/native-post';
 import { AddTagsDialog, SetCategoryDialog } from '@/features/labels/bulk-labels-dialogs';
 import { labelsKeys } from '@/features/labels/labels-api';
 import { postsApi, postsKeys, type PostsFilters } from '../posts-api';
@@ -55,7 +56,8 @@ export function BulkListView({
   const selection = useSelection(`${locationId}:${JSON.stringify(selectionFilters)}`);
   const [dialog, setDialog] = useState<Dialog | null>(null);
 
-  const pageIds = posts.map((post) => post.id);
+  // Posts publicados direto na rede ficam fora da seleção (HIS-02.7).
+  const pageIds = posts.filter((post) => !isNativePost(post)).map((post) => post.id);
   const pageSelected = pageIds.length > 0 && pageIds.every((id) => selection.has(id));
 
   const selectAll = useMutation({

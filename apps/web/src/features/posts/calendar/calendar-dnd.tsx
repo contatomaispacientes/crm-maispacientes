@@ -36,6 +36,7 @@ import {
   type CalendarResponse,
 } from '@crmsociais/shared';
 import { connectionsApi, connectionsKeys } from '@/features/connections/connections-api';
+import { isNativePost } from '@/features/history/native-post';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { useCan } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
@@ -382,7 +383,8 @@ export function DropSlot({
  */
 export function DraggableCard(props: PostCardProps) {
   const { enabled } = useContext(DndApiContext);
-  if (!enabled || !props.item.reschedulable) return <PostCard {...props} />;
+  // Post publicado direto na rede (HIS-02.9) nunca é arrastado: é somente leitura.
+  if (!enabled || !props.item.reschedulable || isNativePost(props.item)) return <PostCard {...props} />;
   return <ActiveCard {...props} />;
 }
 

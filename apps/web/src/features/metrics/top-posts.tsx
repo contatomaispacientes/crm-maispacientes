@@ -32,12 +32,14 @@ export function TopPosts({ items, locationId }: { items: MetricsPostItem[]; loca
                 <p className="text-sm font-semibold">{formatCount(item.engagement)}</p>
                 <p className="text-xs text-muted-foreground">{formatRate(item.engagementRate)}</p>
               </div>
-              <ReuseInQueueButton
-                compact
-                locationId={locationId}
-                postId={item.postId}
-                label={`Reaproveitar na fila: ${item.captionExcerpt || 'post sem legenda'}`}
-              />
+              {item.origin !== 'NATIVE' && (
+                <ReuseInQueueButton
+                  compact
+                  locationId={locationId}
+                  postId={item.postId}
+                  label={`Reaproveitar na fila: ${item.captionExcerpt || 'post sem legenda'}`}
+                />
+              )}
             </li>
           ))}
         </ol>

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Loader, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  NATIVE_POST_REMOVE_CONFIRM,
   PLATFORM_LABELS,
   type PostCommentStatus,
   type PostDetail,
@@ -14,6 +15,7 @@ import {
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
+import { isNativePost } from '@/features/history/native-post';
 import { useCurrentLocation } from '@/features/location/location-context';
 import { ReuseInQueueButton } from '@/features/queues/reuse-in-queue';
 import { useCan } from '@/lib/permissions';
@@ -155,7 +157,7 @@ export function TargetsPanel({
       setConfirm(null);
       client.removeQueries({ queryKey: postsKeys.detail(locationId, postId), exact: true });
       await client.invalidateQueries({ queryKey: postsKeys.all(locationId) });
-      toast.success('Post apagado.');
+      toast.success(isNativePost(query.data ?? {}) ? 'Post removido do CRM.' : 'Post apagado.');
       navigate(`/l/${locationId}/calendario`, { replace: true });
     },
     onError: (error) => toast.error(postErrorMessage(error)),
@@ -176,8 +178,10 @@ export function TargetsPanel({
     post.targets.every((t) => DELETABLE.has(t.status)) &&
     (allDraft ? can('POSTS_EDIT') : can('POSTS_PUBLISH'));
   const canEndSeries = canPublish && hasActiveSeries(post);
-  // "Reaproveitar na fila" (FIL-02.2): o post já saiu em alguma rede.
-  const canReuse = canPublish && post.targets.some((t) => t.status === 'PUBLISHED');
+  // Publicado direto na rede (HIS-02.8): "Remover do CRM" esconde, nunca apaga da rede.
+  const native = isNativePost(post);
+  // "Reaproveitar na fila" (FIL-02.2): o post já saiu em alguma rede; o nativo não é duplicado (HIS-02.7).
+  const canReuse = canPublish && !native && post.targets.some((t) => t.status === 'PUBLISHED');
   const busy = retry.isPending || resolve.isPending || cancelPost.isPending || removePost.isPending;
 
   return (
@@ -201,7 +205,7 @@ export function TargetsPanel({
                 disabled={busy}
                 onClick={() => setConfirm({ kind: 'delete-post' })}
               >
-                Apagar
+                {native ? 'Remover do CRM' : 'Apagar'}
               </Button>
             )}
           </div>
@@ -230,14 +234,18 @@ export function TargetsPanel({
           <AlertDialogContent
             title={
               confirm.kind === 'delete-post'
-                ? 'Apagar este post?'
+                ? native
+                  ? 'Remover este post do CRM?'
+                  : 'Apagar este post?'
                 : confirm.kind === 'cancel-post'
                   ? 'Cancelar este post?'
                   : `Cancelar o destino ${confirm.target.accountName}?`
             }
             description={
               confirm.kind === 'delete-post'
-                ? 'O post some do calendário e das listas. Esta ação não pode ser desfeita.'
+                ? native
+                  ? `${NATIVE_POST_REMOVE_CONFIRM}.`
+                  : 'O post some do calendário e das listas. Esta ação não pode ser desfeita.'
                 : confirm.kind === 'cancel-post'
                   ? 'Os destinos agendados ou retidos não serão publicados.'
                   : 'Este destino não será publicado.'
@@ -258,7 +266,9 @@ export function TargetsPanel({
               >
                 {busy && <Loader aria-hidden className="animate-spin" />}
                 {confirm.kind === 'delete-post'
-                  ? 'Apagar post'
+                  ? native
+                    ? 'Remover do CRM'
+                    : 'Apagar post'
                   : confirm.kind === 'cancel-post'
                     ? 'Cancelar post'
                     : 'Cancelar destino'}
