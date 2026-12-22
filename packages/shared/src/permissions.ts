@@ -25,6 +25,8 @@ export const PERMISSIONS = Object.freeze({
   METRICS_VIEW: { scope: 'location', roles: ['MANAGER', 'EDITOR', 'VIEWER'] },
   // Spec 07 (REL-05.1): configurar o envio mensal e "Enviar agora". OWNER e ADMIN atuam como MANAGER.
   REPORTS_MANAGE: { scope: 'location', roles: ['MANAGER'] },
+  // Spec 15 (HIS-01.7): importar e cancelar o histórico das redes. OWNER e ADMIN atuam como MANAGER.
+  HISTORY_IMPORT: { scope: 'location', roles: ['MANAGER'] },
 } as const satisfies Record<
   string,
   { scope: 'agency'; roles: readonly AgencyRole[] } | { scope: 'location'; roles: readonly LocationRole[] }

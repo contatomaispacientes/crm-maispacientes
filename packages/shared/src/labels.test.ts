@@ -165,7 +165,7 @@ describe('[CAT-04.2] filtros', () => {
     expect(LabelFilter.safeParse({ categoryIds: [...ids(50), 'NONE'] }).success).toBe(true);
     expect(LabelFilter.safeParse({ tagIds: ids(21) }).success).toBe(false);
     expect(LabelFilter.safeParse({ origins: 'CSV,CSV' }).success).toBe(false);
-    expect(LabelFilter.safeParse({ origins: 'NATIVE' }).success).toBe(false);
+    expect(LabelFilter.safeParse({ origins: 'OUTRA' }).success).toBe(false);
     expect(LabelFilter.safeParse({ categoryIds: 'abc' }).success).toBe(false);
   });
 

@@ -91,6 +91,9 @@ class PermissionTestController {
   @Get('REPORTS_MANAGE') @Requires('REPORTS_MANAGE') p() {
     return { ok: true };
   }
+  @Get('HISTORY_IMPORT') @Requires('HISTORY_IMPORT') q() {
+    return { ok: true };
+  }
   @Get('free/:id')
   free(@Param('id') id: string) {
     return { id };
@@ -133,6 +136,8 @@ const EXPECTED: Record<Permission, Subject[]> = {
   METRICS_VIEW: ALL,
   // Spec 07 (REL-05.1).
   REPORTS_MANAGE: ['OWNER', 'ADMIN', 'MANAGER'],
+  // Spec 15 (HIS-01.7).
+  HISTORY_IMPORT: ['OWNER', 'ADMIN', 'MANAGER'],
 };
 
 const cases = (Object.keys(EXPECTED) as Permission[]).flatMap((permission) =>

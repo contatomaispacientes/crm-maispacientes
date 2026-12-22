@@ -11,7 +11,7 @@ import {
   type MetricsOverviewResponse,
   type MetricsPostItem,
   type MetricsPostsResponse,
-  type MetricStage,
+  type MetricLadderStage,
 } from '@crmsociais/shared';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -93,7 +93,7 @@ interface SeedPublished {
   platform?: SocialPlatform;
   publishedAt: Date;
   metrics?: Metrics | null;
-  stage?: MetricStage | null;
+  stage?: MetricLadderStage | null;
   done?: boolean;
   caption?: string;
   status?: 'PUBLISHED' | 'FAILED';

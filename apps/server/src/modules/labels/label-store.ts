@@ -119,6 +119,8 @@ const ORIGIN_WHERE: Record<PostOrigin, Prisma.PostWhereInput> = {
   RECURRING: { queueId: null, seriesId: { not: null } },
   CSV: { queueId: null, seriesId: null, importId: { not: null } },
   COMPOSER: { queueId: null, seriesId: null, importId: null },
+  // Spec 15: `posts.native` entra na tarefa 5 (HIS-02.6); até lá nenhum post é nativo.
+  NATIVE: { id: { in: [] } },
 };
 
 /** Os mesmos filtros no `where` do Prisma (lista e seleção em massa). */

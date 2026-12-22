@@ -92,8 +92,11 @@ export const CATEGORY_COLOR_HEX: Readonly<Record<CategoryColor, string>> = Objec
 // Origem do post (CAT-03.6, ADR-028)
 // ---------------------------------------------------------------------------------------------
 
-/** Origem deduzida das colunas do post, na precedência Fila → Recorrente → CSV → Composer. */
-export const POST_ORIGINS = ['COMPOSER', 'CSV', 'RECURRING', 'QUEUE'] as const;
+/**
+ * Origem deduzida das colunas do post, na precedência Publicado na rede → Fila → Recorrente → CSV →
+ * Composer. `NATIVE` (spec 15, HIS-02.6) é o post importado da rede (`posts.native`).
+ */
+export const POST_ORIGINS = ['COMPOSER', 'CSV', 'RECURRING', 'QUEUE', 'NATIVE'] as const;
 export type PostOrigin = (typeof POST_ORIGINS)[number];
 
 export const POST_ORIGIN_LABELS: Readonly<Record<PostOrigin, string>> = Object.freeze({
@@ -101,17 +104,21 @@ export const POST_ORIGIN_LABELS: Readonly<Record<PostOrigin, string>> = Object.f
   CSV: 'Importação CSV',
   RECURRING: 'Recorrente',
   QUEUE: 'Fila',
+  NATIVE: 'Publicado na rede',
 });
 
 /**
- * Mesma regra da expressão SQL do servidor (`postOriginSql`), para o web e os testes: `queue_id`,
- * depois `series_id`, depois `import_id`; nenhum = Composer.
+ * Mesma regra da expressão SQL do servidor (`postOriginSql`), para o web e os testes: `native`,
+ * depois `queue_id`, `series_id` e `import_id`; nenhum = Composer. Post nativo nunca tem as outras
+ * três colunas (CHECK da spec 15).
  */
 export function postOriginOf(post: {
+  native?: boolean;
   queueId: string | null;
   seriesId: string | null;
   importId: string | null;
 }): PostOrigin {
+  if (post.native === true) return 'NATIVE';
   if (post.queueId !== null) return 'QUEUE';
   if (post.seriesId !== null) return 'RECURRING';
   if (post.importId !== null) return 'CSV';

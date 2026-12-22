@@ -170,7 +170,8 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 **Shared:**
 - `HistoryImportStatus`, `HISTORY_IMPORT_MONTHS = [3, 6, 12, 24]`, `HISTORY_DAYS = 90`, `HISTORY_DAILY_DETECT_LIMIT = 50`;
 - schemas zod `strict()` `StartHistoryImportBody { months }` e `HistoryImportView`;
-- `POST_ORIGINS` + `NATIVE` (rótulo "Publicado na rede"), `METRIC_STAGES` + `IMPORT` (rótulo "Na importação");
+- `POST_ORIGINS` + `NATIVE` (rótulo "Publicado na rede"; `postOriginOf` aceita `native`, que vem antes das outras origens), `METRIC_STAGES` + `IMPORT` (rótulo "Na importação" e a dica de HIS-03.3);
+- a escada fica em `METRIC_LADDER_STAGES` (`T1H`, `T24H`, `T7D`): `METRIC_STAGE_OFFSETS`, os jobs `collect-post` e o retorno de `dueMetricStage` usam só ela. `dueMetricStage(publishedAt, now, collected, collectedAt?)` trata `IMPORT` como os marcos já alcançados em `collectedAt` (HIS-03.2); a tarefa 4 passa `post_metrics.collected_at`;
 - permissão `HISTORY_IMPORT` e limite `history_import`;
 - mensagens pt-BR dos motivos de `PARTIAL` e `FAILED`;
 - códigos de erro `HISTORY_IMPORT_RUNNING`, `HISTORY_IMPORT_NOT_FOUND`, `POST_NATIVE_READ_ONLY` e `ACCOUNT_NOT_ACTIVE`.
@@ -260,7 +261,7 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 > Regras do modo entrega: cada tarefa cabe num agente, com testes e `graphify update .`, commit `feat(historico): <resumo> [IDs]`. A **onda 1** roda em paralelo; a **onda 2**, em paralelo depois da 1; a **onda 3** fecha. Os contratos de 4.2 são o acordo entre as tarefas paralelas: quem precisar mudá-los atualiza esta spec antes.
 
 ### Onda 1 (em paralelo)
-- [ ] 1. **Shared:** tipos, schemas, constantes, origem `NATIVE`, marco `IMPORT`, permissão, limite, códigos e mensagens (4.2). _HIS-01.7, HIS-02.6, HIS-03.3, HIS-05.4_
+- [x] 1. **Shared:** tipos, schemas, constantes, origem `NATIVE`, marco `IMPORT`, permissão, limite, códigos e mensagens (4.2). _HIS-01.7, HIS-02.6, HIS-03.3, HIS-05.4_
 - [ ] 2. **Dados:** migration `…_historico` (4.3) com RLS, CHECKs, índice único verificado, grants; `data-model.md`; ADR-031. _HIS-02.2, HIS-05.2, HIS-05.3, HIS-NF2_
 - [ ] 3. **Adapters:** `listNativePosts` e `accountHistory` nas quatro redes e no falso, com testes de resposta gravada (seção 2). _HIS-02.1, HIS-03.1, HIS-03.4, HIS-03.5_
 
@@ -316,3 +317,4 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 | --- | --- |
 | 22/12/2026 | Versão inicial em modo entrega (importação do histórico das quatro redes, detecção diária de novos posts nativos, posts nativos somente leitura). |
 | 22/12/2026 | Aprovada pelo dono, com as sete decisões da seção 6. |
+| 22/12/2026 | Tarefa 1: shared em `history.ts` e `schemas/history.ts`; `IMPORT` fica fora da escada de coleta (`METRIC_LADDER_STAGES`), e `dueMetricStage` ganha `collectedAt` para seguir a escada depois da importação (HIS-03.2); `NATIVE` vem primeiro em `postOriginOf`; motivos de `PARTIAL`/`FAILED` em `HISTORY_IMPORT_FAILURE_MESSAGES`. |

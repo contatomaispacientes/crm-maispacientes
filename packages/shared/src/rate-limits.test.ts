@@ -34,7 +34,13 @@ describe('[FND-07.1] limites de entrada', () => {
       mcp_token: { limit: 30, ttlMs: 60_000, key: 'ip' },
       mcp_register: { limit: 10, ttlMs: 3_600_000, key: 'ip' },
       mcp_authorize: { limit: 30, ttlMs: 60_000, key: 'ip' },
+      // Spec 15 (HIS-05.4).
+      history_import: { limit: 10, ttlMs: 3_600_000, key: 'user' },
     });
+  });
+
+  it('[HIS-05.4] history_import: 10 importações por hora por usuário', () => {
+    expect(RATE_LIMITS.history_import).toEqual({ limit: 10, ttlMs: 3_600_000, key: 'user' });
   });
 
   it('[APR-06.3] approval_public: 60 por minuto por IP e token do link', () => {

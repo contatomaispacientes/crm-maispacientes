@@ -1,4 +1,4 @@
-import type { MetricStage } from '@crmsociais/shared';
+import type { MetricLadderStage } from '@crmsociais/shared';
 import type { JobsOptions } from 'bullmq';
 import type { TenantJobData } from '../../common/tenant/tenant-jobs';
 
@@ -11,7 +11,7 @@ export const COLLECT_ACCOUNT_JOB = 'collect-account';
 export interface CollectPostJob extends TenantJobData {
   locationId: string;
   targetId: string;
-  stage: MetricStage;
+  stage: MetricLadderStage;
 }
 
 /** Coleta diária de uma conta (MET-02.1). Só ids (MET-NF3). */
@@ -36,7 +36,7 @@ export const METRICS_JOB_OPTIONS: JobsOptions = Object.freeze({
  * Um job por destino, marco e tentativa. A tentativa é identificada por `post_metrics.next_attempt_at`
  * (o `crm_system` não lê `failures`): cada falha muda o horário e libera um novo job.
  */
-export const collectPostJobId = (targetId: string, stage: MetricStage, nextAttemptAt: Date | null) =>
+export const collectPostJobId = (targetId: string, stage: MetricLadderStage, nextAttemptAt: Date | null) =>
   `post-metrics-${targetId}-${stage}-${nextAttemptAt?.getTime() ?? 0}`;
 
 /** Um job por conta e hora UTC (`YYYYMMDDHH`). Sem `:` no `jobId`. */
