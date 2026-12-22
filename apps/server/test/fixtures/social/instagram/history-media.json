@@ -1,0 +1,96 @@
+{
+  "page1": {
+    "data": [
+      {
+        "id": "17900000000000001",
+        "caption": "Reel sobre refluxo",
+        "media_type": "VIDEO",
+        "media_product_type": "REELS",
+        "permalink": "https://www.instagram.com/reel/AAA111/",
+        "timestamp": "2026-12-20T14:30:00+0000",
+        "thumbnail_url": "https://scontent.cdninstagram.com/v/reel-thumb.jpg?sig=x",
+        "media_url": "https://scontent.cdninstagram.com/v/reel.mp4?sig=x",
+        "like_count": 120,
+        "comments_count": 8
+      },
+      {
+        "id": "17900000000000002",
+        "caption": "Carrossel: 5 sinais de alerta",
+        "media_type": "CAROUSEL_ALBUM",
+        "media_product_type": "FEED",
+        "permalink": "https://www.instagram.com/p/AAA222/",
+        "timestamp": "2026-12-10T12:00:00+0000",
+        "media_url": "https://scontent.cdninstagram.com/v/carousel-1.jpg?sig=x",
+        "like_count": 64,
+        "comments_count": 3
+      },
+      {
+        "id": "17900000000000003",
+        "media_type": "IMAGE",
+        "media_product_type": "FEED",
+        "permalink": "https://www.instagram.com/p/AAA333/",
+        "timestamp": "2026-11-30T09:15:00+0000",
+        "comments_count": 0
+      }
+    ],
+    "paging": {
+      "cursors": { "before": "QVFIUbefore1", "after": "QVFIUafter1" },
+      "next": "https://graph.facebook.com/v27.0/17841400000000001/media?after=QVFIUafter1"
+    }
+  },
+  "page2": {
+    "data": [
+      {
+        "id": "17900000000000004",
+        "caption": "Vídeo de feed antigo",
+        "media_type": "VIDEO",
+        "media_product_type": "FEED",
+        "permalink": "https://www.instagram.com/p/AAA444/",
+        "timestamp": "2026-10-05T18:00:00+0000",
+        "thumbnail_url": "https://scontent.cdninstagram.com/v/video-thumb.jpg?sig=x",
+        "like_count": 30,
+        "comments_count": 1
+      },
+      {
+        "id": "17900000000000005",
+        "caption": "Foto de antes do período",
+        "media_type": "IMAGE",
+        "media_product_type": "FEED",
+        "permalink": "https://www.instagram.com/p/AAA555/",
+        "timestamp": "2025-12-15T10:00:00+0000",
+        "media_url": "https://scontent.cdninstagram.com/v/old.jpg?sig=x",
+        "like_count": 12,
+        "comments_count": 0
+      }
+    ],
+    "paging": {
+      "cursors": { "before": "QVFIUbefore2", "after": "QVFIUafter2" },
+      "next": "https://graph.facebook.com/v27.0/17841400000000001/media?after=QVFIUafter2"
+    }
+  },
+  "last": {
+    "data": [
+      {
+        "id": "17900000000000006",
+        "caption": "Primeiro post do perfil",
+        "media_type": "IMAGE",
+        "media_product_type": "FEED",
+        "permalink": "https://www.instagram.com/p/AAA666/",
+        "timestamp": "2026-03-01T10:00:00+0000",
+        "media_url": "https://scontent.cdninstagram.com/v/first.jpg?sig=x",
+        "like_count": 5,
+        "comments_count": 0
+      }
+    ],
+    "paging": { "cursors": { "before": "QVFIUbefore3", "after": "QVFIUafter3" } }
+  },
+  "mediaBeforeBusiness": {
+    "error": {
+      "message": "(#100) Media Posted Before Business Account Conversion",
+      "type": "OAuthException",
+      "code": 100,
+      "error_subcode": 2108006
+    }
+  },
+  "counts": { "like_count": 41, "comments_count": 2, "id": "17900000000000003" }
+}

@@ -9,7 +9,9 @@ import {
   InsightsPermissionError,
   InsightsTargetGoneError,
   lastCompleteMetaDays,
+  metaDayStart,
   type PublishCredentials,
+  unixSeconds,
 } from './social-insights';
 
 const SECRET = 'segredo-do-app';
@@ -167,5 +169,114 @@ describe('FacebookInsights.accountMetrics', () => {
       followers: 8721,
       days: [],
     });
+  });
+});
+
+describe('FacebookInsights.listNativePosts (spec 15)', () => {
+  const history = fixture('history-posts');
+  const since = new Date('2026-01-01T00:00:00Z');
+
+  it('[HIS-02.1] pagina pelo cursor after, mapeia o formato pelo anexo e para ao passar de since', async () => {
+    const calls = graph(ok(history.page1), ok(history.page2));
+
+    const result = await insights.listNativePosts(credentials, { since, cursor: null, limit: 100 });
+
+    expect(result.nextCursor).toBeNull();
+    expect(result.posts.map((post) => post.format)).toEqual(['PHOTO', 'VIDEO', 'CAROUSEL', 'LINK', 'TEXT']);
+    expect(result.posts[0]).toEqual({
+      externalId: '100000000000001_200000000000001',
+      publishedAt: new Date('2026-12-18T13:00:00Z'),
+      caption: 'Foto da equipe',
+      format: 'PHOTO',
+      permalink: 'https://www.facebook.com/100000000000001/posts/200000000000001',
+      coverUrl: 'https://scontent.xx.fbcdn.net/v/photo.jpg?sig=x',
+      // As métricas vêm do `postMetrics` na importação.
+      metrics: null,
+    });
+    // Post sem anexo: texto, sem capa.
+    expect(result.posts[4]).toMatchObject({ format: 'TEXT', coverUrl: null });
+
+    expect(calls).toHaveLength(2);
+    expect(path(calls[0]!)).toBe(`${PAGE}/published_posts`);
+    expect(calls[0]!.searchParams.get('fields')).toBe(
+      'id,message,created_time,permalink_url,full_picture,attachments{media_type,type}',
+    );
+    expect(calls[1]!.searchParams.get('after')).toBe('Q2after1');
+    expect(calls[0]!.searchParams.get('appsecret_proof')).toBe(appSecretProof(TOKEN, SECRET));
+  });
+
+  it('[HIS-02.1] video_inline sem media_type vira VIDEO; sem legenda nem capa, vazio e nulo', async () => {
+    graph(ok(history.videoInline));
+
+    const result = await insights.listNativePosts(credentials, { since, cursor: null, limit: 10 });
+
+    expect(result).toEqual({
+      posts: [
+        {
+          externalId: '100000000000001_200000000000007',
+          publishedAt: new Date('2026-12-19T13:00:00Z'),
+          caption: '',
+          format: 'VIDEO',
+          permalink: null,
+          coverUrl: null,
+          metrics: null,
+        },
+      ],
+      nextCursor: null,
+    });
+  });
+
+  it('[HIS-02.1] limit devolve o cursor da página para continuar', async () => {
+    const calls = graph(ok(history.page1));
+
+    const result = await insights.listNativePosts(credentials, { since, cursor: null, limit: 3 });
+
+    expect(result.posts).toHaveLength(3);
+    expect(result.nextCursor).toBe('Q2after1');
+    expect(calls[0]!.searchParams.get('limit')).toBe('3');
+  });
+
+  it('[HIS-02.1] permissão negada vira InsightsPermissionError; token vencido pede reconexão', async () => {
+    graph(fail('permission', 403));
+    await expect(
+      insights.listNativePosts(credentials, { since, cursor: null, limit: 10 }),
+    ).rejects.toBeInstanceOf(InsightsPermissionError);
+
+    graph(fail('tokenExpired'));
+    await expect(
+      insights.listNativePosts(credentials, { since, cursor: null, limit: 10 }),
+    ).rejects.toBeInstanceOf(ProviderAuthError);
+  });
+});
+
+describe('FacebookInsights.accountHistory (spec 15)', () => {
+  it('[HIS-03.4] métricas diárias em janelas de 30 dias da Meta; seguidores nulos', async () => {
+    const since = metaDayStart('2026-10-13');
+    const until = metaDayStart('2026-12-13');
+    const calls = graph(ok({ data: [] }), ok({ data: [] }), ok(page.insights));
+
+    const result = await insights.accountHistory(credentials, { since, until });
+
+    expect(result).toEqual([
+      { date: '2026-12-11', reach: 3100, views: 6400, followers: null },
+      { date: '2026-12-12', reach: 2750, views: 5900, followers: null },
+    ]);
+    expect(calls).toHaveLength(3);
+    const windows = calls.map((call) => [call.searchParams.get('since'), call.searchParams.get('until')]);
+    expect(windows).toEqual([
+      [unixSeconds(since), unixSeconds(metaDayStart('2026-11-12'))],
+      [unixSeconds(metaDayStart('2026-11-12')), unixSeconds(metaDayStart('2026-12-12'))],
+      [unixSeconds(metaDayStart('2026-12-12')), unixSeconds(until)],
+    ]);
+    for (const call of calls) expect(path(call)).toBe(`${PAGE}/insights`);
+  });
+
+  it('[HIS-03.4] métrica recusada devolve vazio; permissão negada propaga', async () => {
+    const range = { since: metaDayStart('2026-12-10'), until: metaDayStart('2026-12-13') };
+    graph(fail('metricRejected'));
+    await expect(insights.accountHistory(credentials, range)).resolves.toEqual([]);
+
+    graph(fail('permission', 403));
+    await expect(insights.accountHistory(credentials, range)).rejects.toBeInstanceOf(InsightsPermissionError);
   });
 });

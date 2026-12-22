@@ -22,3 +22,11 @@ Também montadas a partir da documentação do Google (`videos.list`, `channels.
 - `insights-channel.json`: `channels?part=statistics` (inscritos visíveis e ocultos) e o relatório
   diário `reports?metrics=views&dimensions=day` (completo e com dias ainda não processados).
 - `insights-errors.json`: um corpo de erro por `error.errors[].reason` das chamadas de métricas.
+
+## Histórico (spec 15, tarefa 3)
+
+`history.json`: `channels?part=contentDetails` (playlist de envios), duas páginas de `playlistItems`,
+os lotes de `videos?part=snippet,statistics,status` e o relatório diário
+`reports?metrics=views,subscribersGained,subscribersLost&dimensions=day`. Montados a partir da
+documentação do Google (22/12/2026) com ids fictícios; conferidos no roteiro
+`docs/testes/historico-sandbox.md` (tarefa 7).

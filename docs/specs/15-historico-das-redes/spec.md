@@ -41,10 +41,10 @@ Tudo passa pelos adapters de `apps/server/src/integrations/social/insights/*`, c
 
 | Rede | Lista de posts | Métricas do post | Histórico diário da conta (90 dias) |
 | --- | --- | --- | --- |
-| Instagram | `GET /{ig-user-id}/media`, paginado. Campos: `id`, `caption`, `media_type`, `media_product_type`, `permalink`, `timestamp`, `thumbnail_url`/`media_url`, `like_count`, `comments_count` | `postMetrics` atual (insights por mídia). Mídia anterior à conta profissional recusa insights: ficam curtidas e comentários dos campos, e o resto fica nulo | `reach` em janelas de 30 dias; `views` (total_value) um dia por chamada |
-| Facebook | `GET /{page-id}/published_posts`, paginado. Campos: `id`, `message`, `created_time`, `permalink_url`, `full_picture`, `attachments{media_type}` | `postMetrics` atual | Métricas diárias atuais do adapter, em janelas de 30 dias |
+| Instagram | `GET /{ig-user-id}/media`, paginado. Campos: `id`, `caption`, `media_type`, `media_product_type`, `permalink`, `timestamp`, `thumbnail_url`/`media_url`, `like_count`, `comments_count`. Stories e anúncios ficam fora | `postMetrics` atual (insights por mídia). Mídia anterior à conta profissional recusa insights (`#100`, subcódigo `2108006` ⚠): ficam curtidas e comentários dos campos, e o resto fica nulo | `reach` e `views` (total_value) um dia por chamada, a mesma chamada da coleta diária |
+| Facebook | `GET /{page-id}/published_posts`, paginado (sem o parâmetro `since`, que troca o cursor por paginação por tempo). Campos: `id`, `message`, `created_time`, `permalink_url`, `full_picture`, `attachments{media_type,type}` | `postMetrics` atual | Métricas diárias atuais do adapter, em janelas de 30 dias |
 | TikTok | `POST /v2/video/list/` (escopo `video.list`), por cursor, 20 por página. Campos: `id`, `create_time`, `video_description`, `title`, `share_url`, `cover_image_url`, `view_count`, `like_count`, `comment_count`, `share_count` | Os contadores da própria lista (sem chamada extra) | Não há (seguidores só na foto atual, spec 10) |
-| YouTube | `channels.list` (`contentDetails`) para achar a playlist de envios; `playlistItems.list` (50 por página); `videos.list` (`snippet,statistics`, 50 por chamada) | `statistics` do `videos.list` | `views`, `subscribersGained` e `subscribersLost` por dia (Analytics) |
+| YouTube | `channels.list` (`contentDetails`) para achar a playlist de envios; `playlistItems.list` (50 por página); `videos.list` (`snippet,statistics,status`, 50 por chamada). Só vídeos públicos; transmissões futuras e ao vivo ficam fora. Legenda = título + descrição | `statistics` do `videos.list` | `views`, `subscribersGained` e `subscribersLost` por dia (Analytics), com o saldo pedido até hoje para reconstruir os inscritos |
 
 **Mapa de formato:**
 
@@ -55,10 +55,10 @@ Tudo passa pelos adapters de `apps/server/src/integrations/social/insights/*`, c
 | Instagram | `IMAGE` | `PHOTO` |
 | Instagram | `VIDEO` de feed | `VIDEO` |
 | Facebook | `photo` | `PHOTO` |
-| Facebook | `video` / `video_inline` | `VIDEO` |
+| Facebook | `video` / `video_inline` / `video_autoplay` | `VIDEO` |
 | Facebook | `album` | `CAROUSEL` |
-| Facebook | `share` | `LINK` |
-| Facebook | sem anexo | `TEXT` |
+| Facebook | `share` / `link` | `LINK` |
+| Facebook | sem anexo ou anexo desconhecido | `TEXT` |
 | TikTok | qualquer vídeo | `VIDEO` |
 | YouTube | qualquer vídeo | `VIDEO` |
 
@@ -262,7 +262,7 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 ### Onda 1 (em paralelo)
 - [ ] 1. **Shared:** tipos, schemas, constantes, origem `NATIVE`, marco `IMPORT`, permissão, limite, códigos e mensagens (4.2). _HIS-01.7, HIS-02.6, HIS-03.3, HIS-05.4_
 - [ ] 2. **Dados:** migration `…_historico` (4.3) com RLS, CHECKs, índice único verificado, grants; `data-model.md`; ADR-031. _HIS-02.2, HIS-05.2, HIS-05.3, HIS-NF2_
-- [ ] 3. **Adapters:** `listNativePosts` e `accountHistory` nas quatro redes e no falso, com testes de resposta gravada (seção 2). _HIS-02.1, HIS-03.1, HIS-03.4, HIS-03.5_
+- [x] 3. **Adapters:** `listNativePosts` e `accountHistory` nas quatro redes e no falso, com testes de resposta gravada (seção 2). _HIS-02.1, HIS-03.1, HIS-03.4, HIS-03.5_
 
 ### Onda 2 (em paralelo, depois da 1)
 - [ ] 4. **Importação no servidor:**
@@ -316,3 +316,4 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 | --- | --- |
 | 22/12/2026 | Versão inicial em modo entrega (importação do histórico das quatro redes, detecção diária de novos posts nativos, posts nativos somente leitura). |
 | 22/12/2026 | Aprovada pelo dono, com as sete decisões da seção 6. |
+| 22/12/2026 | Tarefa 3 (adapters): `listNativePosts` e `accountHistory` nas quatro redes e no falso. Ajustes da seção 2: Instagram pede alcance e visualizações na mesma chamada diária da coleta (`total_value`, uma por dia; a janela de 30 dias só do alcance seria uma chamada a mais), pula stories e anúncios, e o `postMetrics` trata a mídia anterior à conta profissional (`#100/2108006` ⚠) devolvendo só curtidas e comentários; Facebook pede também `attachments{type}` (o `media_type` às vezes falta), mapeia `video_autoplay` e `link`, e não usa o parâmetro `since` da Meta (a paginação viraria por tempo, sem cursor); YouTube pede `status` no `videos.list` e importa só vídeos públicos (sem futuras e ao vivo), a legenda junta título e descrição, e o saldo de inscritos vai até hoje (dia sem linha na Analytics conta saldo zero). Erros: permissão negada na lista ou na Analytics do YouTube vira `InsightsPermissionError` (a importação fica `PARTIAL`); relatório indisponível do YouTube devolve histórico vazio; TikTok devolve histórico vazio sem chamar a rede. `limit` vale para o total devolvido e o tamanho de cada página pedida é o que falta para ele. |

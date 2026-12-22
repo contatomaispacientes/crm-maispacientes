@@ -18,3 +18,9 @@ conferência em sandbox (`docs/testes/publicacao-sandbox.md`) troca o que diverg
 da resposta: apagado ou de outro perfil), `insights-user.json` (`GET /v2/user/info/?fields=follower_count`)
 e `insights-errors.json` (um corpo por `error.code`), montados a partir da documentação da Display
 API (consultada em 15/12/2026). Fictícios: a conferência em sandbox (tarefa 7 da spec 10) troca o que divergir.
+
+## Histórico (spec 15, tarefa 3)
+
+`history-videos.json`: páginas de `POST /v2/video/list/` (com `cursor` e `has_more`), montadas a partir
+da documentação do TikTok (22/12/2026) com ids fictícios. Conferidas no roteiro
+`docs/testes/historico-sandbox.md` (tarefa 7).

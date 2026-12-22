@@ -1,0 +1,126 @@
+{
+  "channelUploads": {
+    "kind": "youtube#channelListResponse",
+    "items": [
+      {
+        "kind": "youtube#channel",
+        "id": "UC0000000000000000000001",
+        "contentDetails": { "relatedPlaylists": { "likes": "", "uploads": "UU0000000000000000000001" } }
+      }
+    ]
+  },
+  "playlistPage1": {
+    "kind": "youtube#playlistItemListResponse",
+    "nextPageToken": "EAAaBlBUOkNESQ",
+    "items": [
+      { "contentDetails": { "videoId": "vid00000001", "videoPublishedAt": "2026-12-15T15:00:00Z" } },
+      { "contentDetails": { "videoId": "vid00000002" } },
+      { "contentDetails": { "videoId": "vid00000003", "videoPublishedAt": "2026-11-02T15:00:00Z" } }
+    ]
+  },
+  "videosPage1": {
+    "kind": "youtube#videoListResponse",
+    "items": [
+      {
+        "id": "vid00000001",
+        "snippet": {
+          "publishedAt": "2026-12-15T15:00:00Z",
+          "title": "Como se preparar para a endoscopia",
+          "description": "Passo a passo do preparo.",
+          "liveBroadcastContent": "none",
+          "thumbnails": {
+            "default": {
+              "url": "https://i.ytimg.com/vi/vid00000001/default.jpg",
+              "width": 120,
+              "height": 90
+            },
+            "maxres": {
+              "url": "https://i.ytimg.com/vi/vid00000001/maxresdefault.jpg",
+              "width": 1280,
+              "height": 720
+            },
+            "high": { "url": "https://i.ytimg.com/vi/vid00000001/hqdefault.jpg", "width": 480, "height": 360 }
+          }
+        },
+        "statistics": { "viewCount": "2300", "likeCount": "140", "commentCount": "12" },
+        "status": { "privacyStatus": "public" }
+      },
+      {
+        "id": "vid00000002",
+        "snippet": {
+          "publishedAt": "2026-12-01T15:00:00Z",
+          "title": "Rascunho privado",
+          "description": "",
+          "liveBroadcastContent": "none",
+          "thumbnails": {}
+        },
+        "statistics": { "viewCount": "0" },
+        "status": { "privacyStatus": "private" }
+      },
+      {
+        "id": "vid00000003",
+        "snippet": {
+          "publishedAt": "2026-11-02T15:00:00Z",
+          "title": "Short: dica do dia",
+          "description": "",
+          "liveBroadcastContent": "none"
+        },
+        "statistics": { "viewCount": "910" },
+        "status": { "privacyStatus": "public" }
+      }
+    ]
+  },
+  "playlistPage2": {
+    "kind": "youtube#playlistItemListResponse",
+    "nextPageToken": "EAAaBlBUOkNESR",
+    "items": [
+      { "contentDetails": { "videoId": "vid00000004", "videoPublishedAt": "2026-03-10T15:00:00Z" } },
+      { "contentDetails": { "videoId": "vid00000005", "videoPublishedAt": "2025-10-10T15:00:00Z" } }
+    ]
+  },
+  "videosPage2": {
+    "kind": "youtube#videoListResponse",
+    "items": [
+      {
+        "id": "vid00000004",
+        "snippet": {
+          "publishedAt": "2026-03-10T15:00:00Z",
+          "title": "Vídeo de março",
+          "description": "Descrição de março",
+          "liveBroadcastContent": "none",
+          "thumbnails": {
+            "high": { "url": "https://i.ytimg.com/vi/vid00000004/hqdefault.jpg", "width": 480 }
+          }
+        },
+        "statistics": { "viewCount": "500", "likeCount": "20", "commentCount": "1" },
+        "status": { "privacyStatus": "public" }
+      },
+      {
+        "id": "vid00000005",
+        "snippet": {
+          "publishedAt": "2025-10-10T15:00:00Z",
+          "title": "Antes do período",
+          "liveBroadcastContent": "none"
+        },
+        "statistics": { "viewCount": "100" },
+        "status": { "privacyStatus": "public" }
+      }
+    ]
+  },
+  "analyticsHistory": {
+    "kind": "youtubeAnalytics#resultTable",
+    "columnHeaders": [
+      { "name": "day", "columnType": "DIMENSION", "dataType": "STRING" },
+      { "name": "views", "columnType": "METRIC", "dataType": "INTEGER" },
+      { "name": "subscribersGained", "columnType": "METRIC", "dataType": "INTEGER" },
+      { "name": "subscribersLost", "columnType": "METRIC", "dataType": "INTEGER" }
+    ],
+    "rows": [
+      ["2026-12-10", 1320, 12, 2],
+      ["2026-12-11", 1180, 8, 3],
+      ["2026-12-12", 1405, 20, 0],
+      ["2026-12-13", 990, 5, 1],
+      ["2026-12-14", 1010, 4, 4]
+    ]
+  }
+}

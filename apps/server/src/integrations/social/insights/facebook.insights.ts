@@ -1,23 +1,33 @@
 /**
  * Métricas da Página do Facebook pela Graph API (spec 04, seção 2), com o token da Página. A Meta
  * desativou `post_impressions*` e `page_impressions*` em 15/11/2025; as substitutas (`*_media_view*`)
- * são itens ⚠ conferidos no roteiro `docs/testes/metricas-sandbox.md` (tarefa 9).
+ * são itens ⚠ conferidos no roteiro `docs/testes/metricas-sandbox.md` (tarefa 9). Lista de posts
+ * publicados e histórico diário pela spec 15 (seção 2).
  */
 import { Logger } from '@nestjs/common';
 import type { PostFormat } from '@crmsociais/shared';
 import { z } from '@crmsociais/shared';
-import { type MetaAppConfig, MetaGraph, parse } from '../meta-graph';
+import { type MetaAppConfig, MetaGraph, pagingSchema, parse } from '../meta-graph';
 import { parseMetaTime } from '../publishers/meta-comment';
+import { ProviderTemporaryError } from '../social-provider';
 import {
   type AccountDay,
+  type AccountHistoryDay,
   type AccountMetrics,
   count,
+  httpsUrl,
   insightsErrorMap,
   InsightsMetricRejectedError,
   insightsSchema,
   lifetimeValue,
-  type MetricValues,
+  listErrorMap,
+  type ListNativePostsOptions,
   metaDate,
+  metaRangeWindows,
+  type MetricValues,
+  type NativePost,
+  type NativePostPage,
+  pageSize,
   type PublishCredentials,
   type SocialInsights,
   unixSeconds,
@@ -40,6 +50,53 @@ const postSchema = z.object({
 });
 
 const followersSchema = z.object({ followers_count: z.number().optional() });
+
+/** Campos da lista de posts publicados (spec 15, seção 2); `type` ajuda quando `media_type` falta. */
+export const FB_POST_LIST_FIELDS =
+  'id,message,created_time,permalink_url,full_picture,attachments{media_type,type}';
+/** Itens por página de `/{page-id}/published_posts`. */
+const FB_POST_PAGE_MAX = 50;
+/** Janela máxima por chamada do histórico diário da Página. */
+const FB_HISTORY_WINDOW_DAYS = 30;
+
+const postListSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      message: z.string().optional(),
+      created_time: z.string(),
+      permalink_url: z.string().optional(),
+      full_picture: z.string().optional(),
+      attachments: z
+        .object({
+          data: z.array(z.object({ media_type: z.string().optional(), type: z.string().optional() })),
+        })
+        .optional(),
+    }),
+  ),
+  paging: pagingSchema,
+});
+
+type FbPost = z.output<typeof postListSchema>['data'][number];
+
+const FB_FORMATS: Record<string, PostFormat> = {
+  photo: 'PHOTO',
+  cover_photo: 'PHOTO',
+  profile_media: 'PHOTO',
+  video: 'VIDEO',
+  video_inline: 'VIDEO',
+  video_autoplay: 'VIDEO',
+  album: 'CAROUSEL',
+  share: 'LINK',
+  link: 'LINK',
+};
+
+/** Mapa de formato da seção 2 da spec 15: pelo primeiro anexo; sem anexo (ou desconhecido) é texto. */
+export const fbFormat = (post: Pick<FbPost, 'attachments'>): PostFormat => {
+  const attachment = post.attachments?.data[0];
+  if (!attachment) return 'TEXT';
+  return FB_FORMATS[attachment.media_type ?? ''] ?? FB_FORMATS[attachment.type ?? ''] ?? 'TEXT';
+};
 
 const logger = new Logger('FacebookInsights');
 
@@ -110,6 +167,77 @@ export class FacebookInsights implements SocialInsights {
     );
     const followers = count(page.followers_count);
 
+    const days = await this.pageDays(token, pageId, since, until);
+    return { followers, days: days ?? [] };
+  }
+
+  /**
+   * Histórico diário (HIS-03.4): as métricas diárias da coleta em janelas de 30 dias. Seguidores do
+   * passado não existem na API (decisão 4 da spec 15): sempre `null`.
+   */
+  async accountHistory(
+    credentials: PublishCredentials,
+    range: { since: Date; until: Date },
+  ): Promise<AccountHistoryDay[]> {
+    const days: AccountHistoryDay[] = [];
+    for (const window of metaRangeWindows(range.since, range.until, FB_HISTORY_WINDOW_DAYS)) {
+      const part = await this.pageDays(
+        credentials.accessToken,
+        credentials.externalId,
+        window.since,
+        window.until,
+      );
+      // Métrica recusada vale para todas as janelas: sem histórico.
+      if (!part) return [];
+      for (const day of part) days.push({ ...day, followers: null });
+    }
+    return days;
+  }
+
+  /** Posts publicados pela Página, do mais novo ao mais velho (HIS-02.1). Métricas pelo `postMetrics`. */
+  async listNativePosts(
+    credentials: PublishCredentials,
+    { since, cursor, limit }: ListNativePostsOptions,
+  ): Promise<NativePostPage> {
+    const posts: NativePost[] = [];
+    let after = cursor;
+    // Sem o parâmetro `since` da Meta: com ele a paginação vira por tempo e some o cursor `after`.
+    while (posts.length < limit) {
+      const query: Record<string, string> = {
+        fields: FB_POST_LIST_FIELDS,
+        limit: String(pageSize(limit, posts.length, FB_POST_PAGE_MAX)),
+      };
+      if (after) query.after = after;
+      const page = parse(
+        postListSchema,
+        await this.graph.getAs(
+          credentials.accessToken,
+          'fb_published_posts',
+          `${credentials.externalId}/published_posts`,
+          query,
+          listErrorMap,
+        ),
+      );
+      for (const post of page.data) {
+        const publishedAt = parseMetaTime(post.created_time);
+        if (!Number.isFinite(publishedAt)) throw new ProviderTemporaryError('BAD_RESPONSE');
+        // A lista vem do mais novo ao mais velho: passou de `since`, acabou.
+        if (publishedAt < since.getTime()) return { posts, nextCursor: null };
+        posts.push(toNativePost(post, publishedAt));
+      }
+      after = page.paging?.next ? (page.paging.cursors?.after ?? null) : null;
+      if (!after) return { posts, nextCursor: null };
+    }
+    return { posts, nextCursor: after };
+  }
+
+  /** Alcance e visualizações por dia da Meta em `[since, until)`; `null` se a Meta recusou as métricas. */
+  private async pageDays(
+    token: string,
+    pageId: string,
+    since: Date,
+    until: Date,
+  ): Promise<AccountDay[] | null> {
     let body: unknown;
     try {
       body = await this.graph.getAs(
@@ -131,7 +259,7 @@ export class FacebookInsights implements SocialInsights {
         operation: 'fb_page_insights',
         metrics: FB_PAGE_METRICS,
       });
-      return { followers, days: [] };
+      return null;
     }
 
     // Série com `end_time` no fim de cada dia (meia-noite do Pacífico): o dia é o anterior a ele.
@@ -153,6 +281,17 @@ export class FacebookInsights implements SocialInsights {
         byDate.set(date, day);
       }
     }
-    return { followers, days: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)) };
+    return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   }
 }
+
+const toNativePost = (post: FbPost, publishedAt: number): NativePost => ({
+  externalId: post.id,
+  publishedAt: new Date(publishedAt),
+  caption: post.message ?? '',
+  format: fbFormat(post),
+  permalink: httpsUrl(post.permalink_url),
+  coverUrl: httpsUrl(post.full_picture),
+  // As contagens vêm do `postMetrics` na importação.
+  metrics: null,
+});
