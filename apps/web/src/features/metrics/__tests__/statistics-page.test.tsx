@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import {
   KPIS,
+  METRIC_STAGE_IMPORT_HINT,
+  NATIVE_POSTS_METRICS_NOTE,
   type CategoryListResponse,
   type GoalsProgressResponse,
   type Kpi,
@@ -863,5 +865,59 @@ describe('Estatísticas: estados', () => {
     expect(violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.html.slice(0, 120)) }))).toEqual(
       [],
     );
+  });
+});
+
+describe('Estatísticas: posts publicados na rede (spec 15)', () => {
+  const native = item({
+    targetId: 't9',
+    postId: 'p9',
+    captionExcerpt: 'Post antigo do perfil',
+    origin: 'NATIVE',
+    stage: 'IMPORT',
+    collectedAt: '2026-12-10T13:05:00.000Z',
+  });
+  const withNative = (): Response =>
+    json({ ...postsResponse, items: [...items, native], total: 3 } satisfies MetricsPostsResponse);
+
+  it('[HIS-03.3] o marco IMPORT aparece como "Na importação" com o dia e a dica', async () => {
+    setup({ postsHandler: withNative });
+    renderApp(PAGE);
+    const table = await screen.findByRole('table', { name: 'Posts publicados no período' });
+    const row = within(table).getByText('Post antigo do perfil').closest('tr') as HTMLElement;
+
+    expect(within(row).getByText('Na importação')).toBeInTheDocument();
+    expect(row).toHaveTextContent('10/12/2026');
+    expect(row).toHaveTextContent(METRIC_STAGE_IMPORT_HINT);
+    expect(row).toHaveTextContent('Publicado na rede');
+    // Post nativo não é reaproveitado para agendar (HIS-02.7); o link na rede continua.
+    expect(within(row).queryByRole('button', { name: /Reaproveitar na fila/ })).not.toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: /Ver na rede/ })).toBeInTheDocument();
+  });
+
+  it('[HIS-03.3] a nota dos posts importados aparece só com posts nativos no período', async () => {
+    setup({ postsHandler: withNative });
+    renderApp(PAGE);
+    expect(await screen.findByText(`${NATIVE_POSTS_METRICS_NOTE}.`)).toBeInTheDocument();
+  });
+
+  it('[HIS-03.3] sem posts nativos, nenhuma nota', async () => {
+    setup();
+    renderApp(PAGE);
+    await screen.findByRole('table', { name: 'Posts publicados no período' });
+    expect(screen.queryByText(`${NATIVE_POSTS_METRICS_NOTE}.`)).not.toBeInTheDocument();
+  });
+
+  it('[HIS-02.6] o filtro Origem oferece "Publicado na rede"', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
+    const { router } = renderApp(PAGE);
+    await screen.findByTestId('kpi-reach-value');
+
+    await user.click(screen.getByRole('button', { name: 'Origem' }));
+    await user.click(screen.getByRole('checkbox', { name: /Publicado na rede/ }));
+
+    expect(search(router).origens).toBe('NATIVE');
+    await waitFor(() => expect(lastQuery(calls, 'posts').origins).toBe('NATIVE'));
   });
 });

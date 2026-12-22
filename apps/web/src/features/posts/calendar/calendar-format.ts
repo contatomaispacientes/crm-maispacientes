@@ -44,6 +44,12 @@ export function formatDateTimeIn(iso: string, timeZone: string): string {
   return `${pad(p.day)}/${pad(p.month)}/${p.year} ${pad(p.hour)}:${pad(p.minute)}`;
 }
 
+/** Instante → `dd/mm/aaaa` no fuso. */
+export function formatDateIn(iso: string, timeZone: string): string {
+  const p = zonedParts(new Date(iso), timeZone);
+  return `${pad(p.day)}/${pad(p.month)}/${p.year}`;
+}
+
 /** Instante → `HH:mm` no fuso. */
 export function formatTimeIn(iso: string, timeZone: string): string {
   const p = zonedParts(new Date(iso), timeZone);

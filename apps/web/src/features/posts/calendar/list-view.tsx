@@ -8,6 +8,7 @@ import {
 import { Table, TBody, Td, Th, THead } from '@/components/ui/table';
 import { PlatformIcon } from '@/features/connections/platform-icon';
 import { ApprovalBadge } from '@/features/approvals/approval-badge';
+import { isNativePost, NativeBadge, NativeLink, nativePermalink } from '@/features/history/native-post';
 import { CategoryName, EMPTY_LABELS, originLabel, TagChips } from '@/features/labels/labels-ui';
 import { QueuePostIcon } from '@/features/queues/queue-post-icon';
 import { useMediaQuery } from '@/lib/use-media-query';
@@ -137,16 +138,20 @@ function SelectBox({
   className?: string;
 }) {
   const caption = post.captionPreview.trim();
-  const label = caption
-    ? `Selecionar o post “${caption.length > 60 ? `${caption.slice(0, 60)}…` : caption}”`
-    : 'Selecionar o post sem legenda';
+  // Post publicado direto na rede fica fora das ações em massa (HIS-02.7).
+  const native = isNativePost(post);
+  const label = native
+    ? 'Publicado na rede: fica fora das ações em massa'
+    : caption
+      ? `Selecionar o post “${caption.length > 60 ? `${caption.slice(0, 60)}…` : caption}”`
+      : 'Selecionar o post sem legenda';
   return (
     <input
       type="checkbox"
       aria-label={label}
       className={cn('size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed', className)}
-      checked={selection.has(post.id)}
-      disabled={selection.disabled}
+      checked={!native && selection.has(post.id)}
+      disabled={selection.disabled || native}
       onChange={(event) => selection.toggle(post.id, event.target.checked)}
     />
   );
@@ -173,10 +178,19 @@ function When({ post, timeZone }: { post: PostSummary; timeZone: string }) {
 }
 
 function Caption({ post, className }: { post: PostSummary; className?: string }) {
-  return post.captionPreview ? (
+  const text = post.captionPreview ? (
     <p className={cn('min-w-0 break-words', className)}>{post.captionPreview}</p>
   ) : (
     <p className={cn('text-muted-foreground italic', className)}>Sem legenda</p>
+  );
+  if (!isNativePost(post)) return text;
+  // Publicado direto na rede (HIS-02.9): o link para o post, quando a API o traz.
+  const permalink = nativePermalink(post.targets);
+  return (
+    <div className="min-w-0 space-y-0.5">
+      {text}
+      {permalink && <NativeLink href={permalink} className="text-sm" />}
+    </div>
   );
 }
 
@@ -193,6 +207,7 @@ function StatusBadge({ post }: { post: PostSummary }) {
       >
         {status.label}
       </span>
+      {isNativePost(post) && <NativeBadge />}
       <ApprovalBadge status={post.approvalStatus} />
     </span>
   );

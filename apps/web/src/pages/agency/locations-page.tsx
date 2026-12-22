@@ -27,6 +27,8 @@ import { Select } from '@/components/ui/select';
 import { Table, TBody, Td, Th, THead } from '@/components/ui/table';
 import { agencyApi } from '@/lib/agency-api';
 import { agencyErrorMessage } from '@/lib/agency-errors';
+import { useSession } from '@/lib/auth';
+import { ImportAgencyHistoryButton } from '@/features/history/import-history';
 import { hasCode } from '@/lib/auth-errors';
 import { formatDate } from '@/lib/format';
 import { pick, useListParams } from '@/lib/list-params';
@@ -47,6 +49,9 @@ export function LocationsPage() {
   const filter = pick(params.get('situacao'), FILTERS, 'ativas');
   const [editing, setEditing] = useState<LocationDto | 'new' | null>(null);
   const [toggling, setToggling] = useState<LocationDto | null>(null);
+  // Importação do histórico em todas as sub-contas: só OWNER e ADMIN (HIS-01.2).
+  const role = useSession().user?.agencyRole;
+  const canImportAll = role === 'OWNER' || role === 'ADMIN';
 
   const query = useQuery({
     queryKey: ['locations', 'agency', { page, search, filter }],
@@ -61,10 +66,13 @@ export function LocationsPage() {
         title="Sub-contas"
         description="Cada cliente é uma sub-conta, com mídia, redes e posts separados dos demais."
         actions={
-          <Button onClick={() => setEditing('new')}>
-            <Plus aria-hidden />
-            Nova sub-conta
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {canImportAll && <ImportAgencyHistoryButton />}
+            <Button onClick={() => setEditing('new')}>
+              <Plus aria-hidden />
+              Nova sub-conta
+            </Button>
+          </div>
         }
       />
       <div className="rounded-lg border bg-card">

@@ -6,9 +6,11 @@ import {
   DEFAULT_TIMEZONE,
   localDate,
   METRIC_PLATFORMS,
+  NATIVE_POSTS_METRICS_NOTE,
   type MetricPlatform,
   type MetricsSort,
 } from '@crmsociais/shared';
+import { Notice } from '@/components/auth/form-parts';
 import { PageHeader } from '@/components/page-header';
 import { Pagination } from '@/components/pagination';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
@@ -141,6 +143,11 @@ export function StatisticsPage() {
     placeholderData: (previous) => previous,
   });
 
+  // Nota dos posts importados da rede (HIS-03.3, seção 4.5) quando aparecem no período.
+  const hasNative = [...(top.data?.items ?? []), ...(posts.data?.items ?? [])].some(
+    (item) => item.origin === 'NATIVE',
+  );
+
   const onSort = (sort: MetricsSort) =>
     update({ sort, order: sort === state.sort && state.order === 'desc' ? 'asc' : 'desc' });
 
@@ -221,6 +228,8 @@ export function StatisticsPage() {
             <span className="sr-only">Carregando série diária…</span>
           </div>
         )}
+
+        {hasNative && <Notice>{NATIVE_POSTS_METRICS_NOTE}.</Notice>}
 
         <PerformanceBreakdown locationId={locationId} filters={filters} enabled={enabled} />
 
