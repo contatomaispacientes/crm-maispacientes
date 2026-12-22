@@ -4,12 +4,19 @@
 export const METRIC_PLATFORMS = ['INSTAGRAM', 'FACEBOOK', 'TIKTOK', 'YOUTUBE'] as const;
 export type MetricPlatform = (typeof METRIC_PLATFORMS)[number];
 
-/** Marcos de coleta do post (MET-01.1), contados de `published_at`. */
-export const METRIC_STAGES = ['T1H', 'T24H', 'T7D'] as const;
+/** Escada de coleta do post (MET-01.1), contada de `published_at`. */
+export const METRIC_LADDER_STAGES = ['T1H', 'T24H', 'T7D'] as const;
+export type MetricLadderStage = (typeof METRIC_LADDER_STAGES)[number];
+
+/**
+ * Todos os marcos gravados em `post_metrics.stage` e nos snapshots: a escada e `IMPORT`, a coleta
+ * única do post importado da rede (HIS-03.1), que fica fora da escada.
+ */
+export const METRIC_STAGES = [...METRIC_LADDER_STAGES, 'IMPORT'] as const;
 export type MetricStage = (typeof METRIC_STAGES)[number];
 
 const HOUR_MS = 3_600_000;
-export const METRIC_STAGE_OFFSETS: Readonly<Record<MetricStage, number>> = Object.freeze({
+export const METRIC_STAGE_OFFSETS: Readonly<Record<MetricLadderStage, number>> = Object.freeze({
   T1H: HOUR_MS,
   T24H: 24 * HOUR_MS,
   T7D: 7 * 24 * HOUR_MS,
@@ -18,7 +25,12 @@ export const METRIC_STAGE_LABELS: Readonly<Record<MetricStage, string>> = Object
   T1H: '1h',
   T24H: '24h',
   T7D: '7d',
+  IMPORT: 'Na importação',
 });
+
+/** Dica do marco `IMPORT` na tabela de posts (HIS-03.3). */
+export const METRIC_STAGE_IMPORT_HINT =
+  'Valor acumulado até o dia da importação; posts antigos não são atualizados.';
 
 /** Destino encerrado sem nenhuma coleta (post sumido ou TikTok privado, MTY-01.4). */
 export const METRIC_STAGE_GONE_LABEL = 'Sem métricas na rede';
@@ -32,23 +44,37 @@ export const METRIC_NETWORK_DAY_LABEL = 'Dia da rede (horário do Pacífico)';
 /** Coleta atrasada só acontece com `published_at` de até 8 dias (MET-01.3). */
 export const METRIC_COLLECT_MAX_AGE_DAYS = 8;
 
+/** Maior marco da escada já alcançado com esta idade (índice em `METRIC_LADDER_STAGES`), ou -1. */
+function ladderIndexAt(age: number): number {
+  for (let i = METRIC_LADDER_STAGES.length - 1; i >= 0; i--) {
+    if (age >= METRIC_STAGE_OFFSETS[METRIC_LADDER_STAGES[i]!]) return i;
+  }
+  return -1;
+}
+
 /**
  * Marco devido (MET-01.1, MET-01.3): o maior marco já alcançado e ainda não coletado,
  * ou `null`. Atraso coleta só o mais recente; nada depois de 8 dias.
+ *
+ * `IMPORT` (HIS-03.2): a coleta da importação vale pelos marcos que o post já tinha alcançado em
+ * `collectedAt`; a escada segue dali (post com menos de 7 dias). Sem `collectedAt`, conta como
+ * nenhum marco coletado.
  */
 export function dueMetricStage(
   publishedAt: Date,
   now: Date,
   collected: MetricStage | null,
-): MetricStage | null {
+  collectedAt: Date | null = null,
+): MetricLadderStage | null {
   const age = now.getTime() - publishedAt.getTime();
   if (age > METRIC_COLLECT_MAX_AGE_DAYS * 24 * HOUR_MS) return null;
-  const done = collected === null ? -1 : METRIC_STAGES.indexOf(collected);
-  for (let i = METRIC_STAGES.length - 1; i > done; i--) {
-    const stage = METRIC_STAGES[i]!;
-    if (age >= METRIC_STAGE_OFFSETS[stage]) return stage;
-  }
-  return null;
+  let done: number;
+  if (collected === null) done = -1;
+  else if (collected === 'IMPORT')
+    done = collectedAt === null ? -1 : ladderIndexAt(collectedAt.getTime() - publishedAt.getTime());
+  else done = METRIC_LADDER_STAGES.indexOf(collected);
+  const reached = ladderIndexAt(age);
+  return reached > done ? METRIC_LADDER_STAGES[reached]! : null;
 }
 
 /** Escada de espera entre tentativas (MET-01.4): 15 min, 30 min, 1 h, 2 h; 5ª falha encerra o marco. */

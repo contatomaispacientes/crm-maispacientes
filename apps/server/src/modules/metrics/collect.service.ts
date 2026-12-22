@@ -4,7 +4,7 @@ import {
   fromZonedParts,
   localDate,
   METRIC_MAX_FAILURES,
-  type MetricStage,
+  type MetricLadderStage,
   type MetricSyncError,
   metricRetryDelayMin,
 } from '@crmsociais/shared';
@@ -230,7 +230,7 @@ export class MetricsCollectService {
 
   private async savePost(
     target: PostRef,
-    stage: MetricStage,
+    stage: MetricLadderStage,
     values: MetricValues,
     now: Date,
     resolved?: { from: string; externalId: string; permalink: string | null },
@@ -464,7 +464,7 @@ interface AccountRef {
 }
 
 type PostMetricData = Partial<MetricValues> & {
-  stage?: MetricStage;
+  stage?: MetricLadderStage;
   collectedAt?: Date;
   failures?: number;
   nextAttemptAt?: Date | null;

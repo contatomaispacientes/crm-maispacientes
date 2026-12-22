@@ -15,3 +15,4 @@ export * from './queues.js';
 export * from './labels.js';
 export * from './goals.js';
 export * from './mcp.js';
+export * from './history.js';

@@ -24,6 +24,8 @@ const MATRIX: Record<Permission, [boolean, boolean, boolean, boolean, boolean]> 
   METRICS_VIEW: [true, true, true, true, true],
   // Spec 07 (REL-05.1).
   REPORTS_MANAGE: [true, true, true, false, false],
+  // Spec 15 (HIS-01.7).
+  HISTORY_IMPORT: [true, true, true, false, false],
 };
 
 describe('[AGE-03.5] permissões de posts', () => {
@@ -105,5 +107,15 @@ describe('[REL-05.1] permissões dos relatórios', () => {
 
   it('[REL-05.1] MEMBER sem vínculo não configura o relatório', () => {
     expect(can({ agencyRole: 'MEMBER' }, 'REPORTS_MANAGE')).toBe(false);
+  });
+});
+
+describe('[HIS-01.7] permissões da importação do histórico', () => {
+  it('[HIS-01.7] só OWNER, ADMIN e MANAGER importam e cancelam; todos veem o andamento', () => {
+    for (const { name, subject } of SUBJECTS) {
+      expect(can(subject, 'HISTORY_IMPORT'), name).toBe(['OWNER', 'ADMIN', 'MANAGER'].includes(name));
+      expect(can(subject, 'METRICS_VIEW'), name).toBe(true);
+    }
+    expect(can({ agencyRole: 'MEMBER' }, 'HISTORY_IMPORT')).toBe(false);
   });
 });

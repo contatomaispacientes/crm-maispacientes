@@ -3,7 +3,7 @@
  * O banco é compartilhado entre os arquivos: as conferências filtram pelos ids criados aqui.
  */
 import { randomUUID } from 'node:crypto';
-import type { MetricStage, SocialPlatform } from '@crmsociais/shared';
+import type { MetricLadderStage, SocialPlatform } from '@crmsociais/shared';
 import { getQueueToken } from '@nestjs/bullmq';
 import type { INestApplicationContext } from '@nestjs/common';
 import type { Job, Queue } from 'bullmq';
@@ -86,7 +86,12 @@ async function seedAccount(
 async function seedPublished(
   account: { id: string; locationId: string; platform: SocialPlatform },
   publishedAt: Date,
-  metrics?: { stage?: MetricStage | null; nextAttemptAt?: Date | null; done?: boolean; failures?: number },
+  metrics?: {
+    stage?: MetricLadderStage | null;
+    nextAttemptAt?: Date | null;
+    done?: boolean;
+    failures?: number;
+  },
 ) {
   const post = await db.post.create({
     data: {
