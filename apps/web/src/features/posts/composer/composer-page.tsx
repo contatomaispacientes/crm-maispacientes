@@ -24,6 +24,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/
 import { Input } from '@/components/ui/input';
 import { ApprovalBar } from '@/features/approvals/approval-bar';
 import { connectionsApi, connectionsKeys } from '@/features/connections/connections-api';
+import { isNativePost, NativeBadge, NativeLink, nativePermalink } from '@/features/history/native-post';
 import { labelsApi, labelsKeys } from '@/features/labels/labels-api';
 import { EMPTY_LABELS, labelErrorMessage } from '@/features/labels/labels-ui';
 import { PostLabelsField } from '@/features/labels/post-labels-field';
@@ -200,7 +201,8 @@ export function EditPostPage() {
           />
         )}
       />
-      <ApprovalBar locationId={locationId} post={post.data} />
+      {/* Post publicado direto na rede não vai à aprovação (HIS-02.7). */}
+      {!isNativePost(post.data) && <ApprovalBar locationId={locationId} post={post.data} />}
       <TargetsPanel locationId={locationId} postId={postId} timeZone={location.timezone} />
     </>
   );
@@ -268,7 +270,9 @@ export function Composer({
   const locked = Boolean(post?.targets.some((target) => LOCKED.includes(target.status)));
   // Item da fila: criar, editar e remover itens exigem `POSTS_PUBLISH` (FIL-05.1).
   const canEdit = can(queueItem ? 'POSTS_PUBLISH' : 'POSTS_EDIT') && !archived;
-  const readOnly = !canEdit || locked;
+  // Publicado direto na rede (HIS-02.9): só leitura, menos categoria e tags.
+  const native = Boolean(post && isNativePost(post));
+  const readOnly = !canEdit || locked || native;
   const isDraft = !post || post.status === 'DRAFT';
 
   const initialTargets = useMemo(() => initial.accountIds, [initial.accountIds]);
@@ -488,7 +492,10 @@ export function Composer({
   const formBody = (
     <div className="space-y-8">
       {!canEdit && <Notice>Você tem acesso só de leitura.</Notice>}
-      {canEdit && locked && <Notice>Parte do post já saiu para publicação. Ele fica só para leitura.</Notice>}
+      {native && post && <NativeNotice post={post} />}
+      {canEdit && locked && !native && (
+        <Notice>Parte do post já saiu para publicação. Ele fica só para leitura.</Notice>
+      )}
       {notice}
 
       {total > 0 && (
@@ -634,7 +641,13 @@ export function Composer({
     </div>
   );
 
-  const title = queueItem ? 'Editar item da fila' : post ? 'Editar post' : 'Novo post';
+  const title = queueItem
+    ? 'Editar item da fila'
+    : native
+      ? 'Post publicado na rede'
+      : post
+        ? 'Editar post'
+        : 'Novo post';
   return (
     <FormProvider {...form}>
       <PageHeader
@@ -697,6 +710,24 @@ export function Composer({
         />
       )}
     </FormProvider>
+  );
+}
+
+/** Aviso do post importado da rede (HIS-02.9): selo, link e o que ainda dá para mudar. */
+function NativeNotice({ post }: { post: PostDetail }) {
+  const permalink = nativePermalink(post.targets);
+  return (
+    <section
+      aria-label="Publicado na rede"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-secondary px-3 py-2.5"
+    >
+      <NativeBadge />
+      <p className="min-w-0 flex-1">
+        Este post foi publicado direto na rede e é somente leitura aqui. Só dá para mudar a categoria e as
+        tags.
+      </p>
+      {permalink && <NativeLink href={permalink} />}
+    </section>
   );
 }
 
