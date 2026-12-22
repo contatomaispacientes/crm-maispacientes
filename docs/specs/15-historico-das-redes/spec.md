@@ -174,7 +174,10 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 - a escada fica em `METRIC_LADDER_STAGES` (`T1H`, `T24H`, `T7D`): `METRIC_STAGE_OFFSETS`, os jobs `collect-post` e o retorno de `dueMetricStage` usam só ela. `dueMetricStage(publishedAt, now, collected, collectedAt?)` trata `IMPORT` como os marcos já alcançados em `collectedAt` (HIS-03.2); a tarefa 4 passa `post_metrics.collected_at`;
 - permissão `HISTORY_IMPORT` e limite `history_import`;
 - mensagens pt-BR dos motivos de `PARTIAL` e `FAILED`;
-- códigos de erro `HISTORY_IMPORT_RUNNING`, `HISTORY_IMPORT_NOT_FOUND`, `POST_NATIVE_READ_ONLY` e `ACCOUNT_NOT_ACTIVE`.
+- códigos de erro `HISTORY_IMPORT_RUNNING`, `HISTORY_IMPORT_NOT_FOUND`, `POST_NATIVE_READ_ONLY` e `ACCOUNT_NOT_ACTIVE`;
+- `POST_NATIVE_READ_ONLY` também em `BULK_FAILURE_CODES` (falha por item da ação em massa);
+- `native?: boolean` em `PostSummary`/`PostDetail`, `CalendarItem` e `MetricsPostItem` (selo e modo leitura da web; o servidor sempre preenche);
+- `ReportTopPost.origin` (coluna Origem nos top posts do PDF mensal, HIS-03.7).
 
 **Rotas:**
 
@@ -227,7 +230,15 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 
 - `metrics.service.ts`, `metrics-csv.ts`, PDF, `best-times.service.ts`, metas e visão da agência: a CTE base já filtra destinos `PUBLISHED`; os nativos entram sem mudança. A origem `NATIVE` é deduzida de `posts.native` na expressão de origem da spec 12.
 - **Calendário e lista:** os nativos entram por `coalesce(scheduled_at, planned_at)`, porque `run_at` = `published_at`. Ganham o selo e o filtro de origem.
-- **Pontos de escrita que chamam `assertNotNative`:** `PostsService` (editar, reagendar, publicar agora, duplicar para agendar, aprovar e enviar à aprovação, ações em massa) e `McpToolsService` (`editar_post`, `apagar_post`). Os rótulos (categoria e tags) não passam por ele.
+- **Pontos de escrita que chamam `assertNotNative`** (em `posts.errors.ts`):
+  - o `lockPost` do `PostsService`, por onde passam editar (e o `updateWithin` da fila), agendar, reagendar, mover, publicar agora, cancelar, nova tentativa, decidir vencido, adiar e o `cancelAndRemove`;
+  - a ação em massa (adiar, cancelar e apagar), que devolve `POST_NATIVE_READ_ONLY` por item; definir categoria e adicionar tags seguem permitidos;
+  - a aprovação (`lockForApproval`: enviar, aprovar, pedir ajustes, enviar ao cliente e as decisões do cliente);
+  - "Reaproveitar na fila" (`QueuesService.addItem`);
+  - `McpToolsService` (`editar_post`, `apagar_post`), antes da conferência de status.
+  Os rótulos (categoria e tags) não passam por ele. "Duplicar" não existe no servidor: a web abre um post novo pelo `POST /posts`, que nunca é nativo e recusa a capa importada (`ASSET_NOT_FOUND`).
+- **"Remover do CRM"** é o `DELETE` do post: no nativo, só `deleted_at` (auditoria com `native: true`), sem preparo a descartar nem chamada à rede. Exige `POSTS_PUBLISH`, como apagar qualquer post publicado. Na ação em massa, apagar um nativo é recusado (HIS-02.7).
+- **Capas importadas:** a lista de Mídia (e com ela o `listar_midia`) filtra `imported = false`; `assertAssetsReady` do composer (criar e editar, inclusive pela fila, CSV e MCP) trata a capa importada como inexistente (404 `ASSET_NOT_FOUND`); apagar a capa de um nativo ainda no CRM responde `ASSET_IN_USE`.
 
 ### 4.5 Web
 
@@ -282,13 +293,14 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
   - retomada pelo scheduler;
   - prioridade baixa na fila.
   _HIS-01.1–01.7, HIS-02.1–02.5, HIS-03.1–03.5, HIS-05.1–05.6, HIS-NF1, HIS-NF2_
-- [ ] 5. **Somente leitura e consultas:**
-  - `assertNotNative` em todos os pontos de escrita, inclusive no MCP;
+- [x] 5. **Somente leitura e consultas:**
+  - `assertNotNative` em todos os pontos de escrita, inclusive no MCP e na fila;
   - "Remover do CRM";
   - origem `NATIVE` nas consultas, no CSV e no PDF;
-  - capas fora da Mídia;
-  - a detecção diária (HIS-04) na coleta diária.
-  _HIS-02.6–02.9, HIS-03.6, HIS-03.7, HIS-04.1–04.3_
+  - `native` nas respostas de post, calendário e métricas;
+  - capas fora da Mídia e recusadas em post novo.
+  A detecção diária (HIS-04) foi para a tarefa 4, junto da coleta diária.
+  _HIS-02.5–02.9, HIS-03.6, HIS-03.7_
 - [x] 6. **Web:**
   - Contas (diálogo, andamento, "Importar todas");
   - Agência → Sub-contas;
@@ -326,4 +338,5 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 | 22/12/2026 | Tarefa 1: shared em `history.ts` e `schemas/history.ts`; `IMPORT` fica fora da escada de coleta (`METRIC_LADDER_STAGES`), e `dueMetricStage` ganha `collectedAt` para seguir a escada depois da importação (HIS-03.2); `NATIVE` vem primeiro em `postOriginOf`; motivos de `PARTIAL`/`FAILED` em `HISTORY_IMPORT_FAILURE_MESSAGES`. |
 | 22/12/2026 | Tarefa 3 (adapters): `listNativePosts` e `accountHistory` nas quatro redes e no falso. Ajustes da seção 2: Instagram pede alcance e visualizações na mesma chamada diária da coleta (`total_value`, uma por dia; a janela de 30 dias só do alcance seria uma chamada a mais), pula stories e anúncios, e o `postMetrics` trata a mídia anterior à conta profissional (`#100/2108006` ⚠) devolvendo só curtidas e comentários; Facebook pede também `attachments{type}` (o `media_type` às vezes falta), mapeia `video_autoplay` e `link`, e não usa o parâmetro `since` da Meta (a paginação viraria por tempo, sem cursor); YouTube pede `status` no `videos.list` e importa só vídeos públicos (sem futuras e ao vivo), a legenda junta título e descrição, e o saldo de inscritos vai até hoje (dia sem linha na Analytics conta saldo zero). Erros: permissão negada na lista ou na Analytics do YouTube vira `InsightsPermissionError` (a importação fica `PARTIAL`); relatório indisponível do YouTube devolve histórico vazio; TikTok devolve histórico vazio sem chamar a rede. `limit` vale para o total devolvido e o tamanho de cada página pedida é o que falta para ele. |
 | 22/12/2026 | Tarefa 2: migration `20261225000000_historico`, `data-model.md` e ADR-031. Além do que a seção 4.3 fixava: índice (`account_id`) em `history_imports` para a FK em cascata e padrões das colunas (`QUEUED`, `false`, 0). Com `IMPORT` no enum do Prisma, o `seed-demo.ts` passa a usar só os marcos da escada. |
+| 22/12/2026 | Tarefa 5: `assertNotNative` em `posts.errors.ts`, chamado no `lockPost` do `PostsService` (toda escrita de conteúdo e agenda), na aprovação, no "Reaproveitar na fila" e no `editar_post`/`apagar_post` do MCP; a ação em massa devolve `POST_NATIVE_READ_ONLY` por item (novo em `BULK_FAILURE_CODES`), inclusive em apagar; "Remover do CRM" só grava `deleted_at`, sem preparo nem rede; origem `NATIVE` por `posts.native` em `postOriginSql`, `originOf` e no filtro do Prisma; `native` nas respostas de post, calendário e métricas e `permalink` nos destinos de `PostSummary` e `CalendarItem` (de todos os posts; opcionais no tipo para os dados de teste da web); coluna Origem nos top posts do PDF; capas importadas fora da Mídia e do `listar_midia`, 404 `ASSET_NOT_FOUND` em post novo e `ASSET_IN_USE` ao apagar. A detecção diária (HIS-04) passou para a tarefa 4. |
 | 22/12/2026 | Tarefa 6: telas em `apps/web`. Contas: "Importar histórico" por conta (diálogo de 3, 6, 12 ou 24 meses, padrão 12, com o aviso de somente leitura), desabilitado com o motivo em `NEEDS_REAUTH`/`DISCONNECTED`, "Importar todas", linha de andamento com contadores, dias, início, fim e motivo, consulta a cada 5 s só com importação na fila ou rodando, e "Cancelar"; 409 e 429 em toast pt-BR. Agência → Sub-contas: "Importar histórico de todas as sub-contas" (OWNER/ADMIN) com confirmação e resumo. Estatísticas: "Na importação" com o dia e a dica, nota dos posts importados quando a página traz algum nativo, sem "Reaproveitar na fila" nos nativos. Calendário, lista e composer: selo "Publicado na rede", link "Ver na rede" (prévia do card, lista e composer), card nativo não arrasta, caixa de seleção em massa desabilitada (e fora de "Selecionar página"), composer em modo leitura sem aprovação nem "Reaproveitar na fila", categoria e tags editáveis, "Remover do CRM" com o texto de HIS-02.8. Seção 4.2: `native` e o `permalink` dos destinos nas respostas de posts. |

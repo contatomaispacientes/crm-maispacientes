@@ -12,7 +12,7 @@ import { tenantContext } from '../../common/tenant/tenant-context';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PostDispatcher } from '../posts/post-dispatcher';
-import { forbidden, postNotFound } from '../posts/posts.errors';
+import { assertNotNative, forbidden, postNotFound } from '../posts/posts.errors';
 import { ApprovalNotifier } from './approval-notifier';
 import {
   type ApprovalActorRef,
@@ -225,10 +225,13 @@ async function lockForApproval(tx: TenantTx, locationId: string, postId: string)
     FOR UPDATE`;
   if (rows.length === 0) throw postNotFound();
   await tx.$queryRaw`SELECT id FROM post_targets WHERE post_id = ${postId}::uuid FOR UPDATE`;
-  return tx.post.findFirstOrThrow({
+  const post = await tx.post.findFirstOrThrow({
     where: { id: postId, locationId },
-    select: { version: true, approvalStatus: true },
+    select: { version: true, approvalStatus: true, native: true },
   });
+  // HIS-02.7: post importado da rede não entra na aprovação (nenhuma ação, nem do cliente).
+  assertNotNative(post);
+  return post;
 }
 
 /**

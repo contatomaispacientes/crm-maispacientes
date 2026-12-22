@@ -106,6 +106,7 @@ export class ReportsService {
         publishedAt: item.publishedAt,
         platform: item.platform,
         captionExcerpt: item.captionExcerpt,
+        origin: item.origin ?? 'COMPOSER',
         reach: item.reach,
         engagement: item.engagement,
       })),

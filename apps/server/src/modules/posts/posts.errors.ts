@@ -1,4 +1,4 @@
-import type { PostIssue, PostTargetStatus } from '@crmsociais/shared';
+import { HISTORY_ERROR_MESSAGES, type PostIssue, type PostTargetStatus } from '@crmsociais/shared';
 import { HttpStatus } from '@nestjs/common';
 import { DEFAULT_ERRORS, DomainException } from '../../common/filters/domain-exception.filter';
 
@@ -59,6 +59,24 @@ export const postLocked = (targets: LockedTarget[]) =>
     HttpStatus.CONFLICT,
     { targets },
   );
+
+/**
+ * HIS-02.7 (spec 15, ADR-031): post importado da rede é somente leitura; só categoria e tags mudam.
+ */
+export const postNativeReadOnly = () =>
+  new DomainException(
+    'POST_NATIVE_READ_ONLY',
+    HISTORY_ERROR_MESSAGES.POST_NATIVE_READ_ONLY,
+    HttpStatus.CONFLICT,
+  );
+
+/**
+ * HIS-02.7 (ADR-031): ponto único da regra. O `lockPost` do `PostsService` (toda escrita de conteúdo
+ * e agenda), a aprovação, a fila ("Reaproveitar na fila") e o conector MCP chamam este helper.
+ */
+export function assertNotNative(post: { native: boolean }): void {
+  if (post.native) throw postNativeReadOnly();
+}
 
 /** AGE-04.5 */
 export const postNotDeletable = () =>

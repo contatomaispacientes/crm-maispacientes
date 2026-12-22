@@ -51,6 +51,7 @@ import {
   notRetryable,
   postAssetNotFound,
   postLocked,
+  assertNotNative,
   postNotDeletable,
   postNotFound,
   postAlreadyInSeries,
@@ -647,10 +648,14 @@ export class PostsService {
     await this.dispatch.discard(discards);
   }
 
-  /** Regra 4 (AGE-04.5): apagar é lógico e não tira o post da rede. */
+  /**
+   * Regra 4 (AGE-04.5): apagar é lógico e não tira o post da rede. No post nativo é o "Remover do
+   * CRM" (HIS-02.8): só `deleted_at`, sem nada a descartar na rede. Na ação em massa (`bulkId`) o
+   * nativo é recusado como as outras ações (HIS-02.7).
+   */
   async remove(locationId: string, postId: string, bulkId?: string): Promise<void> {
     const discards = await this.prisma.tenantTransaction(async (tx) => {
-      const { targets } = await this.lockPost(tx, locationId, postId);
+      const { post, targets } = await this.lockPost(tx, locationId, postId, false, !bulkId);
       if (!targets.every((t) => t.status === 'DRAFT') && !canPublish()) throw forbidden();
       if (!targets.every((t) => DELETABLE.has(t.status))) throw postNotDeletable();
       await tx.post.update({ where: { id: postId }, data: { deletedAt: new Date() } });
@@ -662,11 +667,12 @@ export class PostsService {
           data: {
             targets: targets.map((t) => ({ id: t.id, status: t.status })),
             ...(bulkId && { bulkId }),
+            ...(post.native && { native: true }),
           },
         },
         tx,
       );
-      return this.dispatch.takePrepared(tx, postId);
+      return post.native ? [] : this.dispatch.takePrepared(tx, postId);
     });
     await this.dispatch.discard(discards);
   }
@@ -1158,9 +1164,17 @@ export class PostsService {
 
   /**
    * Trava o post e depois os destinos (a ordem do gatilho de agregação), e os relê. A reserva do
-   * dispatcher espera esta trava e reavalia o horário (Regra 5.2).
+   * dispatcher espera esta trava e reavalia o horário (Regra 5.2). Todo ponto de escrita de conteúdo
+   * ou agenda passa por aqui: o post nativo é recusado (`assertNotNative`, HIS-02.7), menos no
+   * "Remover do CRM" (`allowNative`, HIS-02.8).
    */
-  private async lockPost(tx: TenantTx, locationId: string, postId: string, template = false) {
+  private async lockPost(
+    tx: TenantTx,
+    locationId: string,
+    postId: string,
+    template = false,
+    allowNative = false,
+  ) {
     const rows = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM posts
       WHERE id = ${postId}::uuid AND location_id = ${locationId}::uuid AND deleted_at IS NULL
@@ -1169,6 +1183,7 @@ export class PostsService {
     if (rows.length === 0) throw postNotFound();
     await tx.$queryRaw`SELECT id FROM post_targets WHERE post_id = ${postId}::uuid FOR UPDATE`;
     const post = await tx.post.findFirstOrThrow({ where: { id: postId, locationId } });
+    if (!allowNative) assertNotNative(post);
     const targets: LockedRow[] = await tx.postTarget.findMany({
       where: { postId, locationId },
       select: LOCKED_SELECT,
@@ -1208,7 +1223,8 @@ export class PostsService {
     if (new Set(assetIds).size !== assetIds.length)
       throw validationError('A mesma mídia aparece mais de uma vez');
     const assets = await tx.asset.findMany({
-      where: { id: { in: assetIds }, locationId },
+      // HIS-02.5: a capa importada da rede não entra em post novo (a mesma resposta da inexistente).
+      where: { id: { in: assetIds }, locationId, imported: false },
       select: { status: true },
     });
     if (assets.length !== assetIds.length) throw postAssetNotFound();

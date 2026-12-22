@@ -138,6 +138,7 @@ export class CalendarService {
         seriesId: true,
         queueId: true,
         importId: true,
+        native: true,
         approvalStatus: true,
         // Cor da categoria no cartão e tags (CAT-04.1).
         ...LABELS_SELECT,
@@ -156,6 +157,7 @@ export class CalendarService {
             status: true,
             holdReason: true,
             failureReason: true,
+            permalink: true,
           },
         },
       },
@@ -181,6 +183,7 @@ export class CalendarService {
         approvalStatus: post.approvalStatus,
         labels: labelsOf(post),
         origin: originOf(post),
+        native: post.native,
         // Regra 2.6 (Regra 2.1 da spec 02): há o que mover e nada saiu para publicação.
         reschedulable:
           post.targets.some((t) => RESCHEDULABLE.has(t.status)) &&

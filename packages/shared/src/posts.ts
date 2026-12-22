@@ -163,6 +163,8 @@ export const BULK_FAILURE_CODES = [
   'POST_VALIDATION_FAILED',
   // Spec 12 (CAT-03.5): "Adicionar tags" deixaria o post com mais de 10.
   'POST_TAG_LIMIT',
+  // Spec 15 (HIS-02.7): post importado da rede é somente leitura (só a marcação vale).
+  'POST_NATIVE_READ_ONLY',
 ] as const;
 export type BulkFailureCode = (typeof BULK_FAILURE_CODES)[number];
 
@@ -176,4 +178,5 @@ export const BULK_FAILURE_MESSAGES: Readonly<Record<BulkFailureCode, string>> = 
   ACCOUNT_NOT_ACTIVE: 'Alguma conta de destino precisa ser reconectada.',
   POST_VALIDATION_FAILED: 'O post não atende às regras de alguma rede.',
   POST_TAG_LIMIT: 'O post ficaria com mais de 10 tags.',
+  POST_NATIVE_READ_ONLY: 'Foi publicado direto na rede e é somente leitura aqui.',
 });

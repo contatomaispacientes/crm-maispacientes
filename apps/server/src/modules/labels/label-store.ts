@@ -34,6 +34,7 @@ import {
 
 /** Origem de um post lido pelo Prisma. */
 export const originOf = (post: {
+  native: boolean;
   queueId: string | null;
   seriesId: string | null;
   importId: string | null;
@@ -115,12 +116,12 @@ export function labelFilterSql(filter: LabelFilterInput): Prisma.Sql[] {
 
 /** Condição de cada origem nas colunas do post (a precedência de `postOriginSql`). */
 const ORIGIN_WHERE: Record<PostOrigin, Prisma.PostWhereInput> = {
-  QUEUE: { queueId: { not: null } },
-  RECURRING: { queueId: null, seriesId: { not: null } },
-  CSV: { queueId: null, seriesId: null, importId: { not: null } },
-  COMPOSER: { queueId: null, seriesId: null, importId: null },
-  // Spec 15: `posts.native` entra na tarefa 5 (HIS-02.6); até lá nenhum post é nativo.
-  NATIVE: { id: { in: [] } },
+  // Spec 15 (HIS-02.6): o post importado da rede vem antes das outras origens.
+  NATIVE: { native: true },
+  QUEUE: { native: false, queueId: { not: null } },
+  RECURRING: { native: false, queueId: null, seriesId: { not: null } },
+  CSV: { native: false, queueId: null, seriesId: null, importId: { not: null } },
+  COMPOSER: { native: false, queueId: null, seriesId: null, importId: null },
 };
 
 /** Os mesmos filtros no `where` do Prisma (lista e seleção em massa). */

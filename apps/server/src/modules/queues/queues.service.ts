@@ -32,7 +32,7 @@ import { AuditService } from '../audit/audit.service';
 import { DispatchService, type PreparedToDiscard } from '../posts/dispatch.service';
 import { isUniqueViolation } from '../posts/occurrences';
 import { captionPreview, POST_DETAIL_INCLUDE, thumbnailOf, toPostDetail } from '../posts/post-view';
-import { postNotFound, validationError } from '../posts/posts.errors';
+import { assertNotNative, postNotFound, validationError } from '../posts/posts.errors';
 import { PostsService } from '../posts/posts.service';
 import { createFromContent, readContent } from '../posts/series-store';
 import { labelsAuditData, readPostLabels, writePostLabels } from '../labels/label-store';
@@ -368,12 +368,14 @@ export class QueuesService {
     const replanned = await this.write(locationId, queueId, async (tx) => {
       const count = await tx.contentQueueItem.count({ where: { queueId, locationId } });
       if (count >= QUEUE_ITEMS_MAX) throw queueItemLimitReached();
-      const source = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM posts
+      const source = await tx.$queryRaw<{ id: string; native: boolean }[]>`
+        SELECT id, native FROM posts
         WHERE id = ${input.fromPostId}::uuid AND location_id = ${locationId}::uuid AND deleted_at IS NULL
           AND NOT is_series_template
         FOR UPDATE`;
       if (source.length === 0) throw postNotFound();
+      // HIS-02.7, HIS-02.5: o post importado da rede não vira item (a capa importada não entra em post novo).
+      assertNotNative(source[0]!);
       const targets = await tx.$queryRaw<{ id: string; status: string }[]>`
         SELECT id, status::text AS status FROM post_targets WHERE post_id = ${input.fromPostId}::uuid FOR UPDATE`;
       if (input.removeSource && !targets.every((t) => t.status === 'DRAFT')) throw queueSourceNotDraft();

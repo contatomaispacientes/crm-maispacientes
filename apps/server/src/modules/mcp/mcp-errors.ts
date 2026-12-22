@@ -67,6 +67,7 @@ const CODE_FIELDS: Readonly<Record<string, string>> = {
   SCHEDULE_TOO_FAR: 'data',
   POST_VERSION_CONFLICT: 'versao',
   POST_NOT_FOUND: 'post_id',
+  POST_NATIVE_READ_ONLY: 'post_id',
 };
 
 export interface McpErrorContext {

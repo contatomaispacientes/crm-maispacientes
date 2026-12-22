@@ -366,6 +366,8 @@ export class MetricsService {
         category: categoryOf(row),
         tags: row.tags,
         origin: row.origin,
+        // HIS-02.9: o selo "Publicado na rede" na tabela e no ranking.
+        native: row.origin === 'NATIVE',
       }));
       return { items, total: totals.posts, totals };
     });
