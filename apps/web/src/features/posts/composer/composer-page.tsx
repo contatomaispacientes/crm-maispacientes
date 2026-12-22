@@ -278,18 +278,21 @@ export function Composer({
   const initialTargets = useMemo(() => initial.accountIds, [initial.accountIds]);
   const pickable = useMemo(() => pickableAccounts(accounts, initialTargets), [accounts, initialTargets]);
   const targets = useMemo(() => buildTargets(deferred, accounts), [deferred, accounts]);
+  // O post nativo já saiu na rede e nada nele é agendado: a validação de envio não vale (HIS-02.9).
   const issues = useMemo(
     () =>
-      mergeIssues(
-        liveIssues(
-          targets,
-          { caption: deferred.caption, firstComment: deferred.firstComment, media: deferred.media },
-          accounts,
-        ),
-        serverIssues,
-        accounts,
-      ),
-    [targets, deferred, accounts, serverIssues],
+      native
+        ? []
+        : mergeIssues(
+            liveIssues(
+              targets,
+              { caption: deferred.caption, firstComment: deferred.firstComment, media: deferred.media },
+              accounts,
+            ),
+            serverIssues,
+            accounts,
+          ),
+    [native, targets, deferred, accounts, serverIssues],
   );
   const platforms = [...new Set(targets.map((target) => target.platform))];
 

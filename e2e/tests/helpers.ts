@@ -50,13 +50,30 @@ export function totpCode(secretBase32: string, now = Date.now()): string {
   return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
 
+/** Último passo TOTP (30 s) usado pelo OWNER neste processo (os arquivos rodam em série, num worker). */
+let lastOwnerStep = -1;
+
+/**
+ * Código do OWNER num passo ainda não usado: a api recusa repetir o passo (`totp_last_step`), e dois
+ * arquivos que entram como OWNER com menos de 30 s de distância caíam em "Código inválido ou já usado".
+ */
+export async function freshOwnerCode(): Promise<string> {
+  const stepOf = (now: number) => Math.floor(now / 30_000);
+  if (stepOf(Date.now()) <= lastOwnerStep) {
+    await new Promise((resolve) => setTimeout(resolve, (lastOwnerStep + 1) * 30_000 - Date.now() + 250));
+  }
+  const now = Date.now();
+  lastOwnerStep = stepOf(now);
+  return totpCode(E2E.ownerTotpSecret, now);
+}
+
 /** Entra como o OWNER do E2E: senha e depois o código de 6 números (2 etapas obrigatórias). */
 export async function loginOwner(page: Page, redirect: string): Promise<void> {
   await page.goto(`/login?redirect=${encodeURIComponent(redirect)}`);
   await page.getByLabel('E-mail').fill(E2E.ownerEmail);
   await page.getByLabel('Senha', { exact: true }).fill(E2E.password);
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await page.getByLabel('Código de 6 números').fill(totpCode(E2E.ownerTotpSecret));
+  await page.getByLabel('Código de 6 números').fill(await freshOwnerCode());
   await page.getByRole('button', { name: 'Confirmar' }).click();
   await expect(page).not.toHaveURL(/\/login/);
 }

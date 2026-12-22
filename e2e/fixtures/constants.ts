@@ -15,6 +15,8 @@ export const E2E = {
   goalsLocationId: 'e2e00000-0000-4000-8000-000000000016',
   /** Sub-conta do E2E do conector MCP (spec 14): o Claude cria um rascunho nela. */
   mcpLocationId: 'e2e00000-0000-4000-8000-000000000017',
+  /** Sub-conta do E2E do histórico das redes (spec 15): só o Instagram falso, com grant. */
+  historyLocationId: 'e2e00000-0000-4000-8000-000000000018',
   managerEmail: 'e2e-manager@e2e.local',
   perfEmail: 'e2e-perf@e2e.local',
   loopEmail: 'e2e-loop@e2e.local',
@@ -25,6 +27,8 @@ export const E2E = {
   goalsViewerEmail: 'e2e-metas-leitura@e2e.local',
   /** MEMBER (MANAGER) da sub-conta do conector (spec 14): vê o aviso na tela de consentimento. */
   mcpMemberEmail: 'e2e-claude@e2e.local',
+  /** MANAGER da sub-conta do histórico (spec 15): importa e vê o andamento. */
+  historyEmail: 'e2e-historico@e2e.local',
   /** EDITOR e MANAGER da sub-conta da aprovação (spec 08). */
   editorEmail: 'e2e-editor@e2e.local',
   approverEmail: 'e2e-approver@e2e.local',
