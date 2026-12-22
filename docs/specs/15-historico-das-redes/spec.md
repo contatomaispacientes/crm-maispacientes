@@ -1,6 +1,6 @@
 # 15 — Histórico das redes (posts feitos fora da plataforma) (modo entrega) · Spec
 
-> Status: **Em revisão** (22/12/2026, modo entrega) · Prefixo: `HIS` · Depende de: 01 (Conexões), 04 (Métricas), 10 (Métricas TikTok/YouTube), 12 (Origem) · Afeta: 03 (calendário e lista), 06 (melhor horário), 07 (relatórios e visão da agência), 13 (metas), 14 (conector MCP) · Marco: O2 (estatísticas confiáveis) e O5 (loop inteligente)
+> Status: **Aprovado** (22/12/2026, modo entrega) · Prefixo: `HIS` · Depende de: 01 (Conexões), 04 (Métricas), 10 (Métricas TikTok/YouTube), 12 (Origem) · Afeta: 03 (calendário e lista), 06 (melhor horário), 07 (relatórios e visão da agência), 13 (metas), 14 (conector MCP) · Marco: O2 (estatísticas confiáveis) e O5 (loop inteligente)
 > Modo entrega: um documento só (requisitos, design e tarefas), aprovado uma vez. Pedida pelo dono em 22/12/2026, depois de ver a Vila Gastro com "2 publicações" num perfil de 20 posts: "importar os dados de antes da plataforma de todos os perfis de redes sociais". É exceção à regra de não abrir specs antes do piloto, como a spec 14.
 
 ## 1. Contexto e escopo
@@ -315,3 +315,4 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 | Data | Mudança |
 | --- | --- |
 | 22/12/2026 | Versão inicial em modo entrega (importação do histórico das quatro redes, detecção diária de novos posts nativos, posts nativos somente leitura). |
+| 22/12/2026 | Aprovada pelo dono, com as sete decisões da seção 6. |
