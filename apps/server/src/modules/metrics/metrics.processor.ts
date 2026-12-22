@@ -6,8 +6,7 @@ import { z } from 'zod';
 import { processInTenant } from '../../common/tenant/tenant-jobs';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
-import { HISTORY_ACCOUNT_DAYS_JOB, HISTORY_PAGE_JOB, type HistoryJob } from '../history/history-queue';
-import { type HistoryOutcome, HistoryRunner } from '../history/history-runner.service';
+import { HistoryRunner } from '../history/history-runner.service';
 import { type CollectOutcome, MetricsCollectService } from './collect.service';
 import { COLLECT_ACCOUNT_JOB, COLLECT_POST_JOB, METRICS_QUEUE, type MetricsJob } from './metrics-queue';
 
@@ -22,13 +21,6 @@ export const CollectAccountJobSchema = z.strictObject({
   agencyId: UuidSchema,
   locationId: UuidSchema,
   accountId: UuidSchema,
-});
-
-/** Passos da importação do histórico (spec 15): só ids, o resto fica no banco (HIS-05.3). */
-export const HistoryJobSchema = z.strictObject({
-  agencyId: UuidSchema,
-  locationId: UuidSchema,
-  importId: UuidSchema,
 });
 
 /** Janela do limitador da fila (`METRICS_QUEUE_RATE` coletas por minuto). */
@@ -62,26 +54,25 @@ export class MetricsProcessor extends WorkerHost implements OnApplicationBootstr
     });
   }
 
-  process(job: Job<MetricsJob | HistoryJob>): Promise<CollectOutcome | HistoryOutcome> {
+  process(job: Job<MetricsJob>): Promise<CollectOutcome> {
     return processInTenant(job, async () => {
       if (job.name === COLLECT_POST_JOB)
         return this.collect.collectPost(CollectPostJobSchema.parse(job.data));
       if (job.name === COLLECT_ACCOUNT_JOB) {
         const data = CollectAccountJobSchema.parse(job.data);
         const outcome = await this.collect.collectAccount(data);
-        // HIS-04.1: novos posts nativos junto com a coleta diária que deu certo.
-        if (outcome === 'COLLECTED' || outcome === 'PERMISSION_MISSING') await this.history.detectNew(data);
+        // HIS-04.1: novos posts nativos depois da coleta diária que deu certo, em jobs da fila
+        // `history` (HIS-05.5): aqui só a elegibilidade e o enfileiramento, sem chamar a rede.
+        if (outcome === 'COLLECTED' || outcome === 'PERMISSION_MISSING')
+          await this.history.scheduleDetect(data);
         return outcome;
-      }
-      if (job.name === HISTORY_PAGE_JOB || job.name === HISTORY_ACCOUNT_DAYS_JOB) {
-        return this.history.step(HistoryJobSchema.parse(job.data));
       }
       throw new Error(`job de métricas desconhecido: ${job.name}`);
     });
   }
 
   @OnWorkerEvent('failed')
-  onFailed(job: Job<MetricsJob | HistoryJob> | undefined, error: Error) {
+  onFailed(job: Job<MetricsJob> | undefined, error: Error) {
     this.logger.warn({
       msg: 'metrics_job_failed',
       jobId: job?.id,

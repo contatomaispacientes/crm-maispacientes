@@ -137,16 +137,19 @@ Tudo passa pelos adapters de `apps/server/src/integrations/social/insights/*`, c
 
 ```
 web ── POST /locations/:id/social-accounts/:accountId/history-imports {months} ─► api
-api ── cria history_imports(QUEUED) ─► fila metrics, job history-page {importId, locationId, agencyId, cursor: null}
-worker ── history-page: lista 1 página da rede (adapter.listNativePosts)
-        ├─ para cada post: pula se existe (conta, external_id) → senão cria post + destino PUBLISHED + capa + métricas
-        ├─ grava contadores e cursor em history_imports
-        └─ próxima página? enfileira history-page {cursor} : enfileira history-account-days
-worker ── history-account-days: adapter.accountHistory(90 dias) → account_metrics_daily (sem sobrescrever) → DONE/PARTIAL
-coleta diária (spec 04) ── se a conta tem importação concluída → adapter.listNativePosts(since = mais recente conhecido, limit 50)
+api ── cria history_imports(QUEUED) ─► fila history, job history-page {importId, locationId, agencyId}
+worker ── history-page: lista 1 página de 5 posts da rede (adapter.listNativePosts)
+        ├─ para cada post: pula se existe (conta, external_id ou id alternativo) → senão cria post + destino PUBLISHED + capa + métricas
+        ├─ grava contadores, cursor e o mais recente visto numa transação
+        └─ próxima página? enfileira history-page : enfileira history-account-days
+worker ── history-account-days: adapter.accountHistory(janela de 10 dias) → account_metrics_daily (sem sobrescrever);
+        9 janelas cobrem os 90 dias; a última fecha DONE/PARTIAL
+coleta diária (spec 04) ── se a conta tem importação concluída → enfileira history-detect na fila history
+worker ── history-detect: 1 página de 5 posts desde o mais recente conhecido; até 50 importados por dia;
+        o mais recente conhecido só avança quando a lista acaba
 ```
 
-Cada página é um job curto. Cancelar, retomar e limitar a taxa funcionam por página. A importação reaproveita os adapters de métricas (`postMetrics`) e a gravação de `post_metrics` da coleta (`collect.service.ts`). Não existe um segundo caminho de gravação de métricas.
+A fila `history` é própria (concorrência 1, limitador `HISTORY_QUEUE_RATE`, padrão 12 jobs/min) e roda no worker: a importação nunca ocupa a vez da coleta (fila `metrics`) nem da publicação (HIS-05.5). Cada job faz poucas chamadas (até 1 lista + 5 métricas + 5 capas, ou até 10 dias do histórico diário), então o limite por job vale ~por chamada. Cada página é um job curto. Cancelar, retomar e limitar a taxa funcionam por página. A importação reaproveita os adapters de métricas (`postMetrics`) e a gravação de `post_metrics` da coleta (`collect.service.ts`). Não existe um segundo caminho de gravação de métricas.
 
 **ADR-031** (tarefa 2): o post nativo vira `posts` + `post_targets` comuns, marcados com `posts.native`, em vez de uma tabela paralela. Assim, todas as consultas de Estatísticas, PDF, melhor horário e metas incluem os nativos pela mesma CTE, e a consistência da spec 04 continua de graça. O custo é bloquear a edição em todos os pontos de escrita (HIS-02.7), o que fica centralizado num único `assertNotNative` em `PostsService`.
 
@@ -166,6 +169,8 @@ interface NativePost {
 interface AccountHistoryDay { date: string; reach: number | null; views: number | null; followers: number | null }
 ```
 O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurável por conta, com paginação, para os testes.
+
+**Fila `history`** (`history-queue.ts`): jobs `history-page` e `history-account-days` com `{agencyId, locationId, importId}` (o cursor e a fase ficam em `history_imports`: `crm:pages-done` = 1ª janela diária, `crm:days:N` = N janelas gravadas) e `jobId` `history-{importId}-{updated_at}` para qualquer passo e para a retomada; `history-detect` com `{agencyId, locationId, accountId, since, cursor, imported, latest}` (o cursor da rede não é segredo, seção 4.3).
 
 **Shared:**
 - `HistoryImportStatus`, `HISTORY_IMPORT_MONTHS = [3, 6, 12, 24]`, `HISTORY_DAYS = 90`, `HISTORY_DAILY_DETECT_LIMIT = 50`;
@@ -342,3 +347,4 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 | 22/12/2026 | Tarefa 5: `assertNotNative` em `posts.errors.ts`, chamado no `lockPost` do `PostsService` (toda escrita de conteúdo e agenda), na aprovação, no "Reaproveitar na fila" e no `editar_post`/`apagar_post` do MCP; a ação em massa devolve `POST_NATIVE_READ_ONLY` por item (novo em `BULK_FAILURE_CODES`), inclusive em apagar; "Remover do CRM" só grava `deleted_at`, sem preparo nem rede; origem `NATIVE` por `posts.native` em `postOriginSql`, `originOf` e no filtro do Prisma; `native` nas respostas de post, calendário e métricas e `permalink` nos destinos de `PostSummary` e `CalendarItem` (de todos os posts; opcionais no tipo para os dados de teste da web); coluna Origem nos top posts do PDF; capas importadas fora da Mídia e do `listar_midia`, 404 `ASSET_NOT_FOUND` em post novo e `ASSET_IN_USE` ao apagar. A detecção diária (HIS-04) passou para a tarefa 4. |
 | 22/12/2026 | Tarefa 6: telas em `apps/web`. Contas: "Importar histórico" por conta (diálogo de 3, 6, 12 ou 24 meses, padrão 12, com o aviso de somente leitura), desabilitado com o motivo em `NEEDS_REAUTH`/`DISCONNECTED`, "Importar todas", linha de andamento com contadores, dias, início, fim e motivo, consulta a cada 5 s só com importação na fila ou rodando, e "Cancelar"; 409 e 429 em toast pt-BR. Agência → Sub-contas: "Importar histórico de todas as sub-contas" (OWNER/ADMIN) com confirmação e resumo. Estatísticas: "Na importação" com o dia e a dica, nota dos posts importados quando a página traz algum nativo, sem "Reaproveitar na fila" nos nativos. Calendário, lista e composer: selo "Publicado na rede", link "Ver na rede" (prévia do card, lista e composer), card nativo não arrasta, caixa de seleção em massa desabilitada (e fora de "Selecionar página"), composer em modo leitura sem aprovação nem "Reaproveitar na fila", categoria e tags editáveis, "Remover do CRM" com o texto de HIS-02.8. Seção 4.2: `native` e o `permalink` dos destinos nas respostas de posts. |
 | 22/12/2026 | Tarefa 4: módulo `history` (rotas da 4.2, `HistoryRunner` no worker) e a detecção diária (HIS-04), que saiu da tarefa 5 porque reaproveita a criação do post nativo. Detalhes além da seção 4: o job leva só `{agencyId, locationId, importId}` (o cursor fica em `history_imports`, e a fase "páginas acabaram" é a marca `crm:pages-done` no cursor), então os dois nomes de job caem no mesmo passo e a retomada só precisa das colunas que o `crm_system` lê; prioridade 10 no BullMQ (a coleta, sem prioridade, passa na frente); páginas de 25 posts; espera entre tentativas de 1, 2, 4 e 8 min (abaixo dos 15 min da retomada); a retomada roda na varredura das métricas (`metrics-sweep`), com `jobId` derivado do `updated_at`; Instagram e Facebook pedem `postMetrics` mesmo com as contagens da lista (seção 2), que ficam só como reserva sem permissão de métricas; post importado com menos de 7 dias ganha `next_attempt_at` no próximo marco da escada, e a coleta passa `collected_at` a `dueMetricStage`; "Importar todas as sub-contas" usa a permissão `LOCATIONS_MANAGE` (OWNER e ADMIN); a importação automática não ganha linha de auditoria própria (a conexão já tem); ações de auditoria `history_import.started` e `history_import.canceled` (com o rótulo no `audit-page` do web). |
+| 22/12/2026 | Revisão de código: fila própria `history` no worker (concorrência 1, limitador `HISTORY_QUEUE_RATE`, padrão 12 jobs/min), sem prioridade na `metrics`; páginas de 5 posts e histórico diário em 9 janelas de 10 dias contadas do dia de início da importação, para cada job ter poucas chamadas (HIS-05.5); a detecção diária (HIS-04) virou jobs `history-detect` de uma página cada, que a coleta diária só enfileira, e o mais recente conhecido (`native_seen_at`) só avança quando a lista acaba: com mais de 50 novos, o dia seguinte recomeça do mesmo ponto e a deduplicação pula os já importados; `native_seen_at` nasce por `INSERT … ON CONFLICT DO NOTHING` e nunca recua, gravado na mesma transação do cursor da página, antes de enfileirar o passo seguinte; a retomada (HIS-NF2) usa o mesmo `jobId` do passo (`history-{importId}-{updated_at}`) e não recoloca a importação cujo passo ainda está na fila, só a que perdeu o job ou terminou sem avançar. |

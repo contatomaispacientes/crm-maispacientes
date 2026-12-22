@@ -348,7 +348,7 @@ export class SelectionService {
         .enqueue(
           HISTORY_PAGE_JOB,
           { agencyId, locationId, importId: row.id },
-          historyStepJobId(HISTORY_PAGE_JOB, row.id, row.updatedAt),
+          historyStepJobId(row.id, row.updatedAt),
         )
         .catch((error: unknown) => {
           this.logger.warn({

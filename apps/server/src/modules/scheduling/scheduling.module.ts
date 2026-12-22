@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { ALERTS_QUEUE } from '../alerts/alerts-queue';
 import { SOCIAL_AUTH_QUEUE, SocialAuthQueue } from '../connections/social-auth-queue';
 import { MEDIA_QUEUE, MediaQueue } from '../media/media-queue';
+import { HISTORY_QUEUE } from '../history/history-queue';
 import { METRICS_QUEUE } from '../metrics/metrics-queue';
 import { NOTIFICATIONS_QUEUE, NotificationsQueue } from '../notifications/notifications-queue';
 import { PostsDispatchModule } from '../posts/posts-dispatch.module';
@@ -32,6 +33,7 @@ import { SeriesSweepService } from './series-sweep';
       { name: MEDIA_QUEUE },
       { name: SOCIAL_AUTH_QUEUE },
       { name: METRICS_QUEUE },
+      { name: HISTORY_QUEUE },
       { name: SERIES_QUEUE },
       { name: QUEUES_QUEUE },
       { name: REPORTS_QUEUE },

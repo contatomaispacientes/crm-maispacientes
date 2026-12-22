@@ -17,15 +17,14 @@ import { ScheduledPostsCounter } from './scheduled-posts-counter';
 import { SelectionService } from './selection.service';
 import { SOCIAL_AUTH_QUEUE, SocialAuthQueue } from './social-auth-queue';
 import { MAIL_QUEUE, MailQueue } from '../users/mail-queue';
-import { HistoryQueue } from '../history/history-queue';
-import { METRICS_QUEUE } from '../metrics/metrics-queue';
+import { HISTORY_QUEUE, HistoryQueue } from '../history/history-queue';
 
 /** Conexões com as redes sociais (spec 01). */
 @Module({
   imports: [
     SocialModule,
     StorageModule,
-    BullModule.registerQueue({ name: SOCIAL_AUTH_QUEUE }, { name: MAIL_QUEUE }, { name: METRICS_QUEUE }),
+    BullModule.registerQueue({ name: SOCIAL_AUTH_QUEUE }, { name: MAIL_QUEUE }, { name: HISTORY_QUEUE }),
   ],
   controllers: [
     AccountsController,

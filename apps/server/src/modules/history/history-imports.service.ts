@@ -186,7 +186,7 @@ export class HistoryImportsService {
       await this.queue.enqueue(
         HISTORY_PAGE_JOB,
         { agencyId, locationId: row.locationId, importId: row.id },
-        historyStepJobId(HISTORY_PAGE_JOB, row.id, row.updatedAt),
+        historyStepJobId(row.id, row.updatedAt),
       );
     } catch (error) {
       this.logger.warn({
