@@ -67,6 +67,7 @@ const snapshot = async (locationId: string) => ({
   categories: await db.postCategory.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   tags: await db.postTag.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   tagLinks: await db.postTagLink.findMany({ where: { locationId }, orderBy: { tagId: 'asc' } }),
+  historyImports: await db.historyImport.findMany({ where: { locationId }, orderBy: { id: 'asc' } }),
   oauthFlows: await redis.keys('oauth:flow:*'),
 });
 

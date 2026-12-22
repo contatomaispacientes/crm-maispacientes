@@ -5,6 +5,7 @@ import {
   localDate,
   METRIC_MAX_FAILURES,
   type MetricLadderStage,
+  type MetricStage,
   type MetricSyncError,
   metricRetryDelayMin,
 } from '@crmsociais/shared';
@@ -99,7 +100,9 @@ export class MetricsCollectService {
         externalId: true,
         options: true,
         post: { select: { deletedAt: true } },
-        metrics: { select: { stage: true, failures: true, nextAttemptAt: true, done: true } },
+        metrics: {
+          select: { stage: true, collectedAt: true, failures: true, nextAttemptAt: true, done: true },
+        },
       },
     });
     // Outra sub-conta (RLS), destino sumido ou fora do escopo da coleta: nada a fazer.
@@ -120,8 +123,10 @@ export class MetricsCollectService {
       return this.skip(job, 'post_deleted');
     }
     if (metric?.nextAttemptAt && metric.nextAttemptAt > now) return this.skip(job, 'waiting');
-    // Marco ainda devido (MET-01.1, MET-01.3): job atrasado de um marco já superado é ignorado.
-    if (dueMetricStage(target.publishedAt, now, metric?.stage ?? null) !== job.stage) {
+    // Marco ainda devido (MET-01.1, MET-01.3): job atrasado de um marco já superado é ignorado. A
+    // coleta da importação (`IMPORT`) vale pelos marcos já alcançados no dia dela (HIS-03.2).
+    const due = dueMetricStage(target.publishedAt, now, metric?.stage ?? null, metric?.collectedAt ?? null);
+    if (due !== job.stage) {
       return this.skip(job, 'stage_not_due');
     }
 
@@ -224,6 +229,42 @@ export class MetricsCollectService {
     } catch (error) {
       return this.onAccountError(job, account, timeZone, error, now);
     }
+  }
+
+  /**
+   * Métricas de um post importado da rede (spec 15, HIS-03.1, HIS-03.2), na transação que cria o
+   * destino: o mesmo caminho de gravação da coleta, com o marco `IMPORT`. Post com menos de 7 dias
+   * segue a escada (`done = false`, `nextAttemptAt` no próximo marco); com 7 dias ou mais, o valor é
+   * o final (`done = true`).
+   */
+  async recordImport(
+    tx: TenantTx,
+    target: PostRef,
+    values: MetricValues,
+    now: Date,
+    next: { done: boolean; nextAttemptAt: Date | null },
+  ): Promise<void> {
+    const snapshot = { collectedAt: now, ...values };
+    await tx.postMetricSnapshot.upsert({
+      where: { targetId_stage: { targetId: target.id, stage: 'IMPORT' } },
+      create: { targetId: target.id, locationId: target.locationId, stage: 'IMPORT', ...snapshot },
+      update: snapshot,
+    });
+    await this.upsertPostMetric(tx, target, {
+      ...values,
+      stage: 'IMPORT',
+      collectedAt: now,
+      failures: 0,
+      nextAttemptAt: next.nextAttemptAt,
+      lastError: null,
+      done: next.done,
+    });
+    await this.upsertSync(
+      tx,
+      { id: target.accountId, locationId: target.locationId },
+      { lastSuccessAt: now, lastError: null, lastErrorAt: null },
+      now,
+    );
   }
 
   // ── Post ──────────────────────────────────────────────────────────────────────────────────────
@@ -464,7 +505,7 @@ interface AccountRef {
 }
 
 type PostMetricData = Partial<MetricValues> & {
-  stage?: MetricLadderStage;
+  stage?: MetricStage;
   collectedAt?: Date;
   failures?: number;
   nextAttemptAt?: Date | null;

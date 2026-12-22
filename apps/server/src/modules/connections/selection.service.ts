@@ -18,6 +18,9 @@ import { ACCOUNT_DTO_SELECT, toAccountDto } from './account-dto';
 import { AccountStatusListener } from './account-status-listener';
 import { type PendingCandidate, openCandidates } from './pending-candidates';
 import { MailQueue } from '../users/mail-queue';
+import { HISTORY_PAGE_JOB, HistoryQueue, historyStepJobId } from '../history/history-queue';
+import { createHistoryImport, hasActiveImport, oldestOwnerId } from '../history/history-store';
+import { HISTORY_IMPORT_MONTHS_DEFAULT } from '@crmsociais/shared';
 import { inviteInvalid } from './connections.errors';
 import { SocialAuthQueue, accountAvatarKey } from './social-auth-queue';
 
@@ -53,6 +56,7 @@ export class SelectionService {
     private readonly queue: SocialAuthQueue,
     private readonly mailQueue: MailQueue,
     private readonly statusListener: AccountStatusListener,
+    private readonly historyQueue: HistoryQueue,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -166,7 +170,8 @@ export class SelectionService {
       await this.discard(outcome.grant);
       throw this.grantExpired();
     }
-    const { accountIds, chosen, pending } = outcome;
+    const { accountIds, chosen, pending, historyImports } = outcome;
+    await this.kickHistoryImports(locationId, historyImports);
     if (isInvite(actor)) await this.notifyInviteCreator(locationId, actor.inviteId, grantId, accountIds);
     await this.copyPictures(locationId, chosen, accountIds);
     // As fotos que ninguém escolheu não servem mais.
@@ -216,6 +221,7 @@ export class SelectionService {
     const previousGrantIds = new Set<string>();
     const accountIds: string[] = [];
     const reactivated: string[] = [];
+    const historyImports: { id: string; updatedAt: Date }[] = [];
     for (const candidate of chosen) {
       const existing = await tx.socialAccount.findUnique({
         where: {
@@ -256,6 +262,11 @@ export class SelectionService {
             data: { locationId, platform: candidate.platform, externalId: candidate.externalId, ...access },
           });
       if (existing && existing.status !== 'ACTIVE') reactivated.push(account.id);
+      // HIS-01.3: primeira conexão na sub-conta ou volta depois de DISCONNECTED → 12 meses.
+      if (!existing || reused) {
+        const created = await this.startHistoryImport(tx, locationId, agencyId, actor, account.id);
+        if (created) historyImports.push(created);
+      }
       await this.claim(tx, agencyId, locationId, account.id, candidate);
       await this.audit.record(
         {
@@ -299,7 +310,55 @@ export class SelectionService {
         await tx.socialGrant.delete({ where: { id } });
       }
     }
-    return { kind: 'done', accountIds, chosen, pending } as const;
+    return { kind: 'done', accountIds, chosen, pending, historyImports } as const;
+  }
+
+  /**
+   * Importação automática do histórico (spec 15, HIS-01.3), na transação da conexão. Autor: quem
+   * conectou; pelo convite do cliente, o OWNER ativo mais antigo da agência (HIS-02.1).
+   */
+  private async startHistoryImport(
+    tx: TenantTx,
+    locationId: string,
+    agencyId: string,
+    actor: SelectionActor,
+    accountId: string,
+  ): Promise<{ id: string; updatedAt: Date } | null> {
+    if (await hasActiveImport(tx, accountId)) return null;
+    const requestedBy = isInvite(actor) ? await oldestOwnerId(tx, agencyId) : actor.userId;
+    if (!requestedBy) return null;
+    const location = await tx.location.findFirst({ where: { id: locationId }, select: { timezone: true } });
+    const row = await createHistoryImport(tx, {
+      locationId,
+      accountId,
+      months: HISTORY_IMPORT_MONTHS_DEFAULT,
+      auto: true,
+      requestedBy,
+      timeZone: location?.timezone ?? 'America/Sao_Paulo',
+      now: new Date(),
+    });
+    return { id: row.id, updatedAt: row.updatedAt };
+  }
+
+  /** Depois da conexão gravada. Redis fora não desfaz a conexão: o scheduler retoma (HIS-NF2). */
+  private async kickHistoryImports(locationId: string, rows: { id: string; updatedAt: Date }[]) {
+    const agencyId = tenantContext.get().agencyId!;
+    for (const row of rows) {
+      await this.historyQueue
+        .enqueue(
+          HISTORY_PAGE_JOB,
+          { agencyId, locationId, importId: row.id },
+          historyStepJobId(HISTORY_PAGE_JOB, row.id, row.updatedAt),
+        )
+        .catch((error: unknown) => {
+          this.logger.warn({
+            msg: 'history_import_not_enqueued',
+            locationId,
+            importId: row.id,
+            error: error instanceof Error ? error.name : 'UNKNOWN',
+          });
+        });
+    }
   }
 
   /** Passo 1 da Regra 3: bloqueia o grant; inexistente, não pendente ou de outra pessoa → 404. */

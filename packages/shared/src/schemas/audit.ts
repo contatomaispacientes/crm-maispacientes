@@ -89,6 +89,9 @@ export const AUDIT_ACTIONS = [
   'mcp.authorized',
   'mcp.revoked',
   'mcp.token_reuse_detected',
+  // Spec 15 (HIS-01): importação do histórico das redes.
+  'history_import.started',
+  'history_import.canceled',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

@@ -97,6 +97,8 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   'mcp.authorized': 'Claude conectado',
   'mcp.revoked': 'Conexão do Claude revogada',
   'mcp.token_reuse_detected': 'Conexão do Claude derrubada por reuso de token',
+  'history_import.started': 'Importação do histórico iniciada',
+  'history_import.canceled': 'Importação do histórico cancelada',
 };
 const actionLabel = (action: string) => ACTION_LABEL[action as AuditAction] ?? action;
 /** Ação feita pelo conector do Claude (spec 14): o servidor grava `data.via = 'mcp'`. */

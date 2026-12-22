@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { processInTenant } from '../../common/tenant/tenant-jobs';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
+import { HISTORY_ACCOUNT_DAYS_JOB, HISTORY_PAGE_JOB, type HistoryJob } from '../history/history-queue';
+import { type HistoryOutcome, HistoryRunner } from '../history/history-runner.service';
 import { type CollectOutcome, MetricsCollectService } from './collect.service';
 import { COLLECT_ACCOUNT_JOB, COLLECT_POST_JOB, METRICS_QUEUE, type MetricsJob } from './metrics-queue';
 
@@ -22,6 +24,13 @@ export const CollectAccountJobSchema = z.strictObject({
   accountId: UuidSchema,
 });
 
+/** Passos da importação do histórico (spec 15): só ids, o resto fica no banco (HIS-05.3). */
+export const HistoryJobSchema = z.strictObject({
+  agencyId: UuidSchema,
+  locationId: UuidSchema,
+  importId: UuidSchema,
+});
+
 /** Janela do limitador da fila (`METRICS_QUEUE_RATE` coletas por minuto). */
 export const METRICS_RATE_WINDOW_MS = 60_000;
 
@@ -36,6 +45,7 @@ export class MetricsProcessor extends WorkerHost implements OnApplicationBootstr
 
   constructor(
     private readonly collect: MetricsCollectService,
+    private readonly history: HistoryRunner,
     @Inject(ENV) private readonly env: Env,
   ) {
     super();
@@ -52,19 +62,26 @@ export class MetricsProcessor extends WorkerHost implements OnApplicationBootstr
     });
   }
 
-  process(job: Job<MetricsJob>): Promise<CollectOutcome> {
-    return processInTenant(job, () => {
+  process(job: Job<MetricsJob | HistoryJob>): Promise<CollectOutcome | HistoryOutcome> {
+    return processInTenant(job, async () => {
       if (job.name === COLLECT_POST_JOB)
         return this.collect.collectPost(CollectPostJobSchema.parse(job.data));
       if (job.name === COLLECT_ACCOUNT_JOB) {
-        return this.collect.collectAccount(CollectAccountJobSchema.parse(job.data));
+        const data = CollectAccountJobSchema.parse(job.data);
+        const outcome = await this.collect.collectAccount(data);
+        // HIS-04.1: novos posts nativos junto com a coleta diária que deu certo.
+        if (outcome === 'COLLECTED' || outcome === 'PERMISSION_MISSING') await this.history.detectNew(data);
+        return outcome;
       }
-      return Promise.reject(new Error(`job de métricas desconhecido: ${job.name}`));
+      if (job.name === HISTORY_PAGE_JOB || job.name === HISTORY_ACCOUNT_DAYS_JOB) {
+        return this.history.step(HistoryJobSchema.parse(job.data));
+      }
+      throw new Error(`job de métricas desconhecido: ${job.name}`);
     });
   }
 
   @OnWorkerEvent('failed')
-  onFailed(job: Job<MetricsJob> | undefined, error: Error) {
+  onFailed(job: Job<MetricsJob | HistoryJob> | undefined, error: Error) {
     this.logger.warn({
       msg: 'metrics_job_failed',
       jobId: job?.id,

@@ -574,6 +574,18 @@ const ID_PARAMS: Array<{ route: string; method: Method; path: (bad: string) => s
     path: (bad) => `/locations/${ids.locationA1}/queues/${randomUUID()}/items/${bad}/labels`,
     body: { categoryId: null, tagIds: [] },
   },
+  // Spec 15: importação do histórico (id da conta e da importação).
+  {
+    route: 'POST /locations/:locationId/social-accounts/:accountId/history-imports',
+    method: 'post',
+    path: (bad) => `/locations/${ids.locationA1}/social-accounts/${bad}/history-imports`,
+    body: { months: 12 },
+  },
+  {
+    route: 'POST /locations/:locationId/history-imports/:importId/cancel',
+    method: 'post',
+    path: (bad) => `/locations/${ids.locationA1}/history-imports/${bad}/cancel`,
+  },
   { route: 'PATCH /users/:id', method: 'patch', path: (bad) => `/users/${bad}`, body: { name: 'Nome' } },
   ...['resend-invite', 'deactivate', 'activate', 'reset-totp'].map((action) => ({
     route: `POST /users/:id/${action}`,
@@ -621,6 +633,8 @@ const LOCATION_ONLY: Array<[Method, string]> = [
   ['get', '/goals'],
   ['put', '/goals'],
   ['get', '/goals/progress'],
+  ['get', '/history-imports'],
+  ['post', '/history-imports'],
   ['put', '/approval-mode'],
   ['get', '/queues'],
   ['post', '/queues'],
@@ -1007,6 +1021,25 @@ const BODIES: Record<string, BodyCase> = {
     path: () => `/locations/${ids.locationA1}/social-accounts/${randomUUID()}/reconnect`,
     valid: () => ({ provider: 'META_INSTAGRAM' }),
     strict: ['provider'],
+  },
+  // Spec 15: período da importação do histórico (3, 6, 12 ou 24).
+  'POST /locations/:locationId/social-accounts/:accountId/history-imports': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/social-accounts/${randomUUID()}/history-imports`,
+    valid: () => ({ months: 12 }),
+    strict: ['months'],
+  },
+  'POST /locations/:locationId/history-imports': {
+    method: 'post',
+    path: () => `/locations/${ids.locationA1}/history-imports`,
+    valid: () => ({ months: 12 }),
+    strict: ['months'],
+  },
+  'POST /agency/history-imports': {
+    method: 'post',
+    path: () => '/agency/history-imports',
+    valid: () => ({ months: 12 }),
+    strict: ['months'],
   },
   'POST /locations/:locationId/social-grants/:grantId/confirm': {
     method: 'post',
