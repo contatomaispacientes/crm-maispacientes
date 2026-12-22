@@ -19,7 +19,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { MCP_MEMBER_FORBIDDEN_MESSAGE } from '@crmsociais/shared';
 import { E2E, WEB_URL } from '../fixtures/constants';
 import { readData, type E2EData } from '../fixtures/data';
-import { calendarPath, dayCell, dayOf, login, newClient, spaGoto, totpCode } from './helpers';
+import { calendarPath, dayCell, dayOf, freshOwnerCode, login, newClient, spaGoto } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -114,7 +114,7 @@ test('[MCP-01.3] o OWNER entra com 2 etapas, autoriza o Claude e o código vira 
   await page.getByLabel('E-mail').fill(E2E.ownerEmail);
   await page.getByLabel('Senha', { exact: true }).fill(E2E.password);
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await page.getByLabel('Código de 6 números').fill(totpCode(E2E.ownerTotpSecret));
+  await page.getByLabel('Código de 6 números').fill(await freshOwnerCode());
   await page.getByRole('button', { name: 'Confirmar' }).click();
 
   await expect(page).toHaveURL(/\/mcp\/autorizar\?pedido=/);
