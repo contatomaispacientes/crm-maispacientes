@@ -68,9 +68,11 @@ describe('estatísticas: URL ⇄ estado', () => {
       origins: ['QUEUE', 'CSV'],
     });
     expect(metricsSearch(state).toString()).toBe(params.toString());
-    expect(readMetricsUrl(new URLSearchParams('categorias=x&tags=NONE&origens=OUTRA'), TODAY)).toMatchObject(
-      { categoryIds: [], tagIds: [], origins: [] },
-    );
+    expect(readMetricsUrl(new URLSearchParams('categorias=x&tags=NONE&origens=OUTRA'), TODAY)).toMatchObject({
+      categoryIds: [],
+      tagIds: [],
+      origins: [],
+    });
   });
 });
 

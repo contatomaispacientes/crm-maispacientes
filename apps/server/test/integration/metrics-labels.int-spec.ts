@@ -320,7 +320,7 @@ describe('[CAT-05.1] filtros de categoria, tag e origem', () => {
     const api = await as();
     const dica = await newCategory('Dica');
     for (const q of [
-      { ...RANGE, origins: 'NATIVE' },
+      { ...RANGE, origins: 'OUTRA' },
       { ...RANGE, categoryIds: `${dica},${dica}` },
       { ...RANGE, tagIds: 'NONE' },
       { ...RANGE, categoryIds: 'nao-e-uuid' },

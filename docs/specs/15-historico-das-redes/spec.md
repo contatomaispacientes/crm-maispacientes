@@ -208,7 +208,8 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 
   Índices:
   - único parcial (`account_id`) onde `status IN ('QUEUED','RUNNING')`, que garante HIS-01.4;
-  - (`location_id`, `created_at desc`).
+  - (`location_id`, `created_at desc`);
+  - (`account_id`), para a FK em cascata.
 - **`posts`** ganha `native boolean not null default false`, com CHECK: post nativo não tem `series_id`, `queue_id`, `import_id` nem `is_series_template`.
 - **`post_targets`** ganha um índice único parcial (`account_id`, `external_id`) onde `external_id IS NOT NULL`. Ele garante HIS-02.2 e HIS-NF2. Antes de criar o índice, a migration confere se já existem duplicados e falha com uma mensagem clara se houver. Ela não apaga nada.
 - **`assets`** ganha `imported boolean not null default false`. As listas de Mídia, o `listar_midia` e a escolha de mídia no composer filtram `imported = false`.
@@ -262,7 +263,7 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 
 ### Onda 1 (em paralelo)
 - [x] 1. **Shared:** tipos, schemas, constantes, origem `NATIVE`, marco `IMPORT`, permissão, limite, códigos e mensagens (4.2). _HIS-01.7, HIS-02.6, HIS-03.3, HIS-05.4_
-- [ ] 2. **Dados:** migration `…_historico` (4.3) com RLS, CHECKs, índice único verificado, grants; `data-model.md`; ADR-031. _HIS-02.2, HIS-05.2, HIS-05.3, HIS-NF2_
+- [x] 2. **Dados:** migration `…_historico` (4.3) com RLS, CHECKs, índice único verificado, grants; `data-model.md`; ADR-031. _HIS-02.2, HIS-05.2, HIS-05.3, HIS-NF2_
 - [x] 3. **Adapters:** `listNativePosts` e `accountHistory` nas quatro redes e no falso, com testes de resposta gravada (seção 2). _HIS-02.1, HIS-03.1, HIS-03.4, HIS-03.5_
 
 ### Onda 2 (em paralelo, depois da 1)
@@ -319,3 +320,4 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 | 22/12/2026 | Aprovada pelo dono, com as sete decisões da seção 6. |
 | 22/12/2026 | Tarefa 1: shared em `history.ts` e `schemas/history.ts`; `IMPORT` fica fora da escada de coleta (`METRIC_LADDER_STAGES`), e `dueMetricStage` ganha `collectedAt` para seguir a escada depois da importação (HIS-03.2); `NATIVE` vem primeiro em `postOriginOf`; motivos de `PARTIAL`/`FAILED` em `HISTORY_IMPORT_FAILURE_MESSAGES`. |
 | 22/12/2026 | Tarefa 3 (adapters): `listNativePosts` e `accountHistory` nas quatro redes e no falso. Ajustes da seção 2: Instagram pede alcance e visualizações na mesma chamada diária da coleta (`total_value`, uma por dia; a janela de 30 dias só do alcance seria uma chamada a mais), pula stories e anúncios, e o `postMetrics` trata a mídia anterior à conta profissional (`#100/2108006` ⚠) devolvendo só curtidas e comentários; Facebook pede também `attachments{type}` (o `media_type` às vezes falta), mapeia `video_autoplay` e `link`, e não usa o parâmetro `since` da Meta (a paginação viraria por tempo, sem cursor); YouTube pede `status` no `videos.list` e importa só vídeos públicos (sem futuras e ao vivo), a legenda junta título e descrição, e o saldo de inscritos vai até hoje (dia sem linha na Analytics conta saldo zero). Erros: permissão negada na lista ou na Analytics do YouTube vira `InsightsPermissionError` (a importação fica `PARTIAL`); relatório indisponível do YouTube devolve histórico vazio; TikTok devolve histórico vazio sem chamar a rede. `limit` vale para o total devolvido e o tamanho de cada página pedida é o que falta para ele. |
+| 22/12/2026 | Tarefa 2: migration `20261225000000_historico`, `data-model.md` e ADR-031. Além do que a seção 4.3 fixava: índice (`account_id`) em `history_imports` para a FK em cascata e padrões das colunas (`QUEUED`, `false`, 0). Com `IMPORT` no enum do Prisma, o `seed-demo.ts` passa a usar só os marcos da escada. |

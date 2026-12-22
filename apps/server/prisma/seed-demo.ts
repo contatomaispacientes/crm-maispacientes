@@ -163,9 +163,12 @@ const FAILURES: Array<{ reason: PostFailureReason; message: string }> = [
   { reason: 'PLATFORM_UNAVAILABLE', message: POST_FAILURE_MESSAGES.PLATFORM_UNAVAILABLE },
 ];
 
-const STAGE_OFFSET_MS: Record<MetricStage, number> = { T1H: HOUR_MS, T24H: DAY_MS, T7D: 7 * DAY_MS };
+/** Marcos da escada (spec 04); a foto da importação (`IMPORT`, spec 15) não entra na demonstração. */
+type LadderStage = Exclude<MetricStage, 'IMPORT'>;
+
+const STAGE_OFFSET_MS: Record<LadderStage, number> = { T1H: HOUR_MS, T24H: DAY_MS, T7D: 7 * DAY_MS };
 /** Parte do valor final (7 dias) já vista em cada marco. */
-const STAGE_SHARE: Record<MetricStage, number> = { T1H: 0.3, T24H: 0.85, T7D: 1 };
+const STAGE_SHARE: Record<LadderStage, number> = { T1H: 0.3, T24H: 0.85, T7D: 1 };
 
 /** Gerador determinístico (mulberry32): o mesmo formato de dados a cada execução. */
 function prng(seed: number) {
@@ -443,7 +446,7 @@ async function createDemo(tx: TenantTx, now: Date): Promise<DemoSummary> {
           shares: reach * rand.between(0.004, 0.02),
           saves: ig ? reach * rand.between(0.01, 0.035) : null,
         };
-        const valuesAt = (stage: MetricStage) => {
+        const valuesAt = (stage: LadderStage) => {
           const share = STAGE_SHARE[stage];
           const v = (x: number) => Math.round(x * share);
           return {
@@ -455,7 +458,7 @@ async function createDemo(tx: TenantTx, now: Date): Promise<DemoSummary> {
             saves: final.saves === null ? null : v(final.saves),
           };
         };
-        const collectedAt = (stage: MetricStage) =>
+        const collectedAt = (stage: LadderStage) =>
           new Date(
             Math.min(now.getTime(), publishedAt.getTime() + STAGE_OFFSET_MS[stage] + rand.int(1, 9) * 60_000),
           );

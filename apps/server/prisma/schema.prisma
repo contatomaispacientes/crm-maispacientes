@@ -85,6 +85,8 @@ model Location {
   goals         LocationGoal[]
   alertSettings LocationAlertSettings?
 
+  historyImports HistoryImport[]
+
   // Alvo da FK composta de location_users: garante que o vínculo é da mesma agência.
   @@unique([id, agencyId])
   @@index([agencyId, status])
@@ -158,6 +160,8 @@ model User {
   alertSettingsUpdated LocationAlertSettings[]
 
   mcpAuthorizations McpAuthorization[]
+
+  historyImportsRequested HistoryImport[]
 
   /// Alvo da FK composta de `mcp_authorizations` (quem autoriza é da mesma agência).
   @@unique([id, agencyId])
@@ -269,6 +273,8 @@ model Asset {
   height     Int?
   durationMs Int?        @map("duration_ms")
   status     AssetStatus @default(PENDING)
+  /// Capa de post nativo importado (spec 15): fora da Mídia e da escolha no composer.
+  imported   Boolean     @default(false)
   createdBy  String      @map("created_by") @db.Uuid
   createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz
@@ -420,6 +426,7 @@ model SocialAccount {
   postTargets        PostTarget[]
   dailyMetrics       AccountMetricsDaily[]
   metricSync         MetricSync?
+  historyImports     HistoryImport[]
 
   @@unique([id, locationId])
   @@unique([locationId, platform, externalId])
@@ -583,6 +590,9 @@ model Post {
   queueSlotAt      DateTime?      @map("queue_slot_at") @db.Timestamptz
   /// Categoria (spec 12): marcação fora da versão do post (ADR-028).
   categoryId       String?        @map("category_id") @db.Uuid
+  /// Publicado direto na rede e importado (spec 15, ADR-031): somente leitura no CRM. CHECK: sem
+  /// série, fila, importação CSV nem post-modelo.
+  native           Boolean        @default(false)
   createdBy        String         @map("created_by") @db.Uuid
   updatedBy        String?        @map("updated_by") @db.Uuid
   deletedAt        DateTime?      @map("deleted_at") @db.Timestamptz
@@ -711,6 +721,8 @@ enum MetricStage {
   T1H
   T24H
   T7D
+  /// Métricas congeladas no dia da importação do histórico (spec 15).
+  IMPORT
 
   @@map("metric_stage")
 }
@@ -798,6 +810,8 @@ model MetricSync {
   failures      Int              @default(0)
   lastError     MetricSyncError? @map("last_error")
   lastErrorAt   DateTime?        @map("last_error_at") @db.Timestamptz
+  /// `published_at` do post nativo mais recente conhecido (spec 15, HIS-04.1).
+  nativeSeenAt  DateTime?        @map("native_seen_at") @db.Timestamptz
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
   location Location      @relation(fields: [locationId], references: [id])
@@ -1373,4 +1387,55 @@ model McpToken {
   @@index([familyId])
   @@index([expiresAt])
   @@map("mcp_tokens")
+}
+
+// ───────── Histórico das redes (spec 15) ─────────
+// Único parcial das importações ativas, único parcial (account_id, external_id) em post_targets,
+// CHECKs, RLS e permissões na migration (Prisma não expressa). Post nativo = post comum (ADR-031).
+
+enum HistoryImportStatus {
+  QUEUED
+  RUNNING
+  DONE
+  PARTIAL
+  FAILED
+  CANCELED
+
+  @@map("history_import_status")
+}
+
+/// Classe Tenant. Importação do histórico de uma conta (HIS-01); uma ativa por conta (HIS-01.4).
+model HistoryImport {
+  id             String              @id @default(uuid()) @db.Uuid
+  locationId     String              @map("location_id") @db.Uuid
+  accountId      String              @map("account_id") @db.Uuid
+  status         HistoryImportStatus @default(QUEUED)
+  /// Primeiro dia local do período pedido.
+  since          DateTime            @db.Date
+  /// Iniciada pela conexão da conta (importação automática).
+  auto           Boolean             @default(false)
+  /// Cursor da rede (não é segredo): a retomada continua da última página gravada (HIS-NF2).
+  cursor         String?
+  /// Contadores ≥ 0 (CHECK).
+  postsFound     Int                 @default(0) @map("posts_found")
+  postsImported  Int                 @default(0) @map("posts_imported")
+  postsSkipped   Int                 @default(0) @map("posts_skipped")
+  daysImported   Int                 @default(0) @map("days_imported")
+  /// 0 a 5 (CHECK).
+  attempts       Int                 @default(0)
+  /// pt-BR, do shared; nunca o texto cru da rede.
+  failureMessage String?             @map("failure_message")
+  requestedBy    String              @map("requested_by") @db.Uuid
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  startedAt      DateTime?           @map("started_at") @db.Timestamptz
+  finishedAt     DateTime?           @map("finished_at") @db.Timestamptz
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  location  Location      @relation(fields: [locationId], references: [id])
+  account   SocialAccount @relation(fields: [accountId, locationId], references: [id, locationId], onDelete: Cascade)
+  requester User          @relation(fields: [requestedBy], references: [id])
+
+  @@index([locationId, createdAt(sort: Desc)])
+  @@index([accountId])
+  @@map("history_imports")
 }
