@@ -385,6 +385,27 @@ describe('[MET-04] período, fuso e comparação', () => {
     expect(body.kpis.followers.previous).toBe(1000);
   });
 
+  it('[MET-04.2][MET-05.1] conta desconectada fica fora de seguidores e da série diária, salvo pedida pelo id', async () => {
+    const gone = await newAccount(ids.locationA1, 'INSTAGRAM', {
+      name: 'Desconectada',
+      status: 'DISCONNECTED',
+    });
+    await accountDay(ig, '2027-03-01', { followers: 16, reach: 9 });
+    await accountDay(gone, '2027-03-01', { followers: 10621, reach: 7532 });
+    const api = await as();
+    const overview = (await api.overview()).body as MetricsOverviewResponse;
+    expect(overview.kpis.followers.value).toBe(16);
+    const daily = (await api.daily({ from: '2027-03-01', to: '2027-03-01' })).body as MetricsDailyResponse;
+    expect(daily.days[0]).toMatchObject({ followers: 16, accountReach: 9 });
+
+    // Pedida pelo id, a desconectada volta (histórico da conta).
+    const only = (await api.overview({ ...RANGE, accountIds: gone })).body as MetricsOverviewResponse;
+    expect(only.kpis.followers.value).toBe(10621);
+    const onlyDaily = (await api.daily({ from: '2027-03-01', to: '2027-03-01', accountIds: gone }))
+      .body as MetricsDailyResponse;
+    expect(onlyDaily.days[0]).toMatchObject({ followers: 10621, accountReach: 7532 });
+  });
+
   it('[MET-01.8] post apagado e destino não publicado ficam de fora', async () => {
     const at = new Date('2027-03-10T15:00:00Z');
     await seedPublished({ accountId: ig, publishedAt: at, metrics: { likes: 1 }, deleted: true });

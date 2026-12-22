@@ -677,6 +677,15 @@ function totalsFromRow(r: TotalsRow): MetricTotals {
 }
 
 /** Filtro das contas nas tabelas por conta (`alias.account_id`). */
+/**
+ * Números de conta (seguidores, alcance e visualizações do dia): sem filtro de contas, as
+ * desconectadas ficam de fora (a foto antiga delas inflaria o total); pedidas pelo id, entram,
+ * como no frescor.
+ */
+function accountStatusFilter(scope: Scope, alias: Prisma.Sql): Prisma.Sql {
+  return scope.accountIds ? Prisma.empty : Prisma.sql`AND ${alias}.status <> 'DISCONNECTED'`;
+}
+
 function accountMetricsWhere(scope: Scope, alias: Prisma.Sql): Prisma.Sql {
   const accounts = scope.accountIds
     ? Prisma.sql`AND ${alias}.account_id IN (${Prisma.join(scope.accountIds.map((id) => Prisma.sql`${id}::uuid`))})`
@@ -686,6 +695,7 @@ function accountMetricsWhere(scope: Scope, alias: Prisma.Sql): Prisma.Sql {
       SELECT 1 FROM social_accounts s
       WHERE s.id = ${alias}.account_id AND s.location_id = ${alias}.location_id
         AND s.platform::text IN (${Prisma.join([...scope.platforms])})
+        ${accountStatusFilter(scope, Prisma.sql`s`)}
     )
     ${accounts}`;
 }
@@ -718,6 +728,7 @@ async function followersOf(tx: TenantTx, scope: Scope, window: Window): Promise<
     ) st ON true
     WHERE s.location_id = ${scope.locationId}::uuid
       AND s.platform::text IN (${Prisma.join([...scope.platforms])})
+      ${accountStatusFilter(scope, Prisma.sql`s`)}
       ${accounts}`;
   return { followers: num(row!.followers), growth: num(row!.growth) };
 }
