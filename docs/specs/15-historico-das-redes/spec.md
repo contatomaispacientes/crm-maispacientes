@@ -207,7 +207,8 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 
   Índices:
   - único parcial (`account_id`) onde `status IN ('QUEUED','RUNNING')`, que garante HIS-01.4;
-  - (`location_id`, `created_at desc`).
+  - (`location_id`, `created_at desc`);
+  - (`account_id`), para a FK em cascata.
 - **`posts`** ganha `native boolean not null default false`, com CHECK: post nativo não tem `series_id`, `queue_id`, `import_id` nem `is_series_template`.
 - **`post_targets`** ganha um índice único parcial (`account_id`, `external_id`) onde `external_id IS NOT NULL`. Ele garante HIS-02.2 e HIS-NF2. Antes de criar o índice, a migration confere se já existem duplicados e falha com uma mensagem clara se houver. Ela não apaga nada.
 - **`assets`** ganha `imported boolean not null default false`. As listas de Mídia, o `listar_midia` e a escolha de mídia no composer filtram `imported = false`.
@@ -261,7 +262,7 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 
 ### Onda 1 (em paralelo)
 - [ ] 1. **Shared:** tipos, schemas, constantes, origem `NATIVE`, marco `IMPORT`, permissão, limite, códigos e mensagens (4.2). _HIS-01.7, HIS-02.6, HIS-03.3, HIS-05.4_
-- [ ] 2. **Dados:** migration `…_historico` (4.3) com RLS, CHECKs, índice único verificado, grants; `data-model.md`; ADR-031. _HIS-02.2, HIS-05.2, HIS-05.3, HIS-NF2_
+- [x] 2. **Dados:** migration `…_historico` (4.3) com RLS, CHECKs, índice único verificado, grants; `data-model.md`; ADR-031. _HIS-02.2, HIS-05.2, HIS-05.3, HIS-NF2_
 - [ ] 3. **Adapters:** `listNativePosts` e `accountHistory` nas quatro redes e no falso, com testes de resposta gravada (seção 2). _HIS-02.1, HIS-03.1, HIS-03.4, HIS-03.5_
 
 ### Onda 2 (em paralelo, depois da 1)
@@ -316,3 +317,4 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 | --- | --- |
 | 22/12/2026 | Versão inicial em modo entrega (importação do histórico das quatro redes, detecção diária de novos posts nativos, posts nativos somente leitura). |
 | 22/12/2026 | Aprovada pelo dono, com as sete decisões da seção 6. |
+| 22/12/2026 | Tarefa 2: migration `20261225000000_historico`, `data-model.md` e ADR-031. Além do que a seção 4.3 fixava: índice (`account_id`) em `history_imports` para a FK em cascata e padrões das colunas (`QUEUED`, `false`, 0). Com `IMPORT` no enum do Prisma, o `seed-demo.ts` passa a usar só os marcos da escada. |

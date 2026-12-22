@@ -698,6 +698,48 @@ RLS: `ENABLE` + `FORCE` em `mcp_authorizations` com política por `app.agency_id
 
 Roles: `crm_app` com DML nas quatro; `crm_system` sem acesso (`REVOKE ALL` do privilégio padrão). A limpeza diária roda no worker.
 
+## Tabelas da spec 15 (Histórico das redes) — spec aprovada
+
+Enum novo: `history_import_status` (`QUEUED`, `RUNNING`, `DONE`, `PARTIAL`, `FAILED`, `CANCELED`). `metric_stage` ganha `IMPORT` (`ALTER TYPE … ADD VALUE`): a foto das métricas no dia da importação; não é marco da escada (post com menos de 7 dias segue até T+7d, HIS-03.2).
+
+Post nativo (publicado direto na rede e importado) é um post comum com a marca `native` (ADR-031); a origem `NATIVE` é deduzida, não gravada (ADR-028).
+
+### history_imports — classe Tenant
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| id | uuid PK | |
+| location_id | uuid FK → locations | |
+| account_id | uuid | FK composta (`account_id`, `location_id`) → social_accounts (`id`, `location_id`), `ON DELETE CASCADE`; índice (`account_id`) |
+| status | `history_import_status` | Padrão `QUEUED`; único parcial (`account_id`) onde `status IN ('QUEUED','RUNNING')` (`history_imports_account_active_key`, HIS-01.4) |
+| since | date | Primeiro dia local do período pedido |
+| auto | boolean | Padrão `false`; `true` na importação automática ao conectar |
+| cursor | text nulo | Cursor da rede (não é segredo); a retomada continua dele (HIS-NF2) |
+| posts_found, posts_imported, posts_skipped, days_imported | int | Padrão 0; CHECK `>= 0` |
+| attempts | int | Padrão 0; 0 a 5 (CHECK) |
+| failure_message | text nulo | pt-BR, do shared; nunca o texto cru da rede |
+| requested_by | uuid FK → users | |
+| created_at, started_at, finished_at, updated_at | timestamptz | `started_at` e `finished_at` nulos; índice (`location_id`, `created_at desc`) |
+
+### posts — coluna nova
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| native | boolean | Padrão `false`; CHECK `posts_native_check`: nativo não tem `series_id`, `queue_id`, `import_id` nem `is_series_template`. Somente leitura no service (`assertNotNative`, 409 `POST_NATIVE_READ_ONLY`) |
+
+### post_targets — índice novo
+Único parcial (`account_id`, `external_id`) onde `external_id IS NOT NULL` (`post_targets_account_external_key`, HIS-02.2, HIS-NF2): um post da rede entra uma vez por conta, seja publicado pelo sistema ou importado. A migration confere duplicados antes de criar o índice e falha com mensagem clara, sem apagar nada.
+
+### assets — coluna nova
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| imported | boolean | Padrão `false`; `true` na capa de post nativo (até 2 MB). As listas de Mídia, o `listar_midia` e a escolha de mídia no composer filtram `imported = false` |
+
+### metric_syncs — coluna nova
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| native_seen_at | timestamptz nulo | `published_at` do post nativo mais recente conhecido (detecção diária, HIS-04.1) |
+
+Roles: `crm_app` com DML em `history_imports` e nas colunas novas (privilégios padrão); `crm_system` lê só `history_imports` (`id`, `location_id`, `status`, `updated_at`), para reenfileirar importações `RUNNING` paradas há mais de 15 min (HIS-NF2), com `REVOKE ALL` do privilégio padrão. As colunas novas de `posts`, `post_targets` e `metric_syncs` ficam fora dos grants por coluna do `crm_system`; `assets` segue legível pelo privilégio padrão da fundação.
+
 ## Changelog
 
 | Data | Mudança |
@@ -721,3 +763,4 @@ Roles: `crm_app` com DML nas quatro; `crm_system` sem acesso (`REVOKE ALL` do pr
 | 17/12/2026 | Spec 12, tarefa 2 (migration `20261222000000_categorias`): `post_categories`, `post_tags`, `post_tag_links` (classe Tenant), enum `category_color`, `posts.category_id` com FK composta `ON DELETE SET NULL (category_id)` e índice (`location_id`, `category_id`); únicos (`id`, `location_id`) e (`location_id`, `name_key`); além da seção 3.2: CHECK de `name_key` não vazia, `ON DELETE` das FKs para `users` e `locations` como nas outras tabelas (`RESTRICT`); `crm_system` sem acesso às três. |
 | 17/12/2026 | Spec 13, tarefa 2 (migration `20261223000000_metas`): `location_goals` e `location_alert_settings` (classe Tenant), enum `goal_metric`, `notification_kind` + `NO_POSTS_SCHEDULED`, `ENGAGEMENT_DROP`, `GOALS_BEHIND` e `notification_group` + `ALERTS` (`ADD VALUE` na transação da migration, sem usar os valores nela); CHECKs de alvo positivo, N de 1 a 14 e X de 10 a 90; FKs para `locations` e `users` com `ON DELETE RESTRICT`, como nas outras tabelas (a spec não fixava); `crm_system` sem acesso às duas. |
 | 21/12/2026 | Spec 14, tarefa 2 (migration `20261224000000_mcp`): `mcp_clients`, `mcp_authorizations` (classe Agência), `mcp_auth_codes`, `mcp_tokens` e enum `mcp_token_kind`; além da seção 3.2: `agency_id` desnormalizado em `mcp_auth_codes` e `mcp_tokens` com FK composta para a autorização (o guard acha a linha pelo HMAC e precisa da agência para ler a autorização com RLS), por isso as duas entram na lista justificada do `rls-coverage`; único (`id`, `agency_id`) em `users` e FK composta de quem autorizou; `client_id` da autorização com `ON DELETE RESTRICT`; `created_at` em `mcp_auth_codes`; índices (`agency_id`, `created_at desc`), (`client_id`), (`family_id`) e de `expires_at`; CHECKs de nome, endereços, método e segredo do cliente, escopo `crm`, desafio `S256`, validades e `used_at` só em `REFRESH`; `crm_system` sem acesso às quatro. |
+| 22/12/2026 | Spec 15, tarefa 2 (migration `20261225000000_historico`): `history_imports` (classe Tenant), enum `history_import_status`, `metric_stage` + `IMPORT` (sem usar o valor na migration), `posts.native` com CHECK `posts_native_check`, único parcial `post_targets (account_id, external_id)` precedido de conferência de duplicados (`RAISE EXCEPTION`, nada é apagado), `assets.imported`, `metric_syncs.native_seen_at`; além da seção 4.3: padrões (`status` `QUEUED`, `auto` `false`, contadores e tentativas 0), índice (`account_id`) para a FK em cascata, `requested_by` e `location_id` com `ON DELETE RESTRICT`, como nas outras tabelas; `crm_system` lê só (`id`, `location_id`, `status`, `updated_at`) de `history_imports`. ADR-031. |
