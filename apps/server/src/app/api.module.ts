@@ -13,6 +13,7 @@ import { BestTimesModule } from '../modules/best-times/best-times.module';
 import { ConnectionsModule } from '../modules/connections/connections.module';
 import { GoalsModule } from '../modules/goals/goals.module';
 import { HealthModule } from '../modules/health/health.module';
+import { HistoryModule } from '../modules/history/history.module';
 import { ImportsModule } from '../modules/imports/imports.module';
 import { LabelsModule } from '../modules/labels/labels.module';
 import { McpModule } from '../modules/mcp/mcp.module';
@@ -50,6 +51,7 @@ import { CoreModule } from './core.module';
     ConnectionsModule,
     GoalsModule,
     HealthModule,
+    HistoryModule,
     ImportsModule,
     LabelsModule,
     McpAuthModule,

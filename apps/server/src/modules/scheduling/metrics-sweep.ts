@@ -1,4 +1,5 @@
 import {
+  HISTORY_IMPORT_ACTIVE_STATUSES,
   METRIC_COLLECT_MAX_AGE_DAYS,
   METRIC_PLATFORMS,
   METRIC_STAGE_OFFSETS,
@@ -6,12 +7,18 @@ import {
 } from '@crmsociais/shared';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { Queue } from 'bullmq';
+import type { JobsOptions, Queue } from 'bullmq';
 import type Redis from 'ioredis';
 import { enqueueForTenant } from '../../common/tenant/tenant-jobs';
 import { REDIS } from '../../infra/redis/redis.module';
 // Cliente de sistema (permitido em modules/scheduling): lê só ids, marcos e horários, entre sub-contas.
 import { SystemPrismaService } from '../../prisma/system-prisma.service';
+import {
+  HISTORY_PAGE_JOB,
+  type HistoryJob,
+  historyJobOptions,
+  historyResumeJobId,
+} from '../history/history-queue';
 import {
   COLLECT_ACCOUNT_JOB,
   COLLECT_POST_JOB,
@@ -29,6 +36,8 @@ const BATCH_SIZE = 500;
 const SWEEP_DONE_TTL_SECONDS = 2 * 60 * 60;
 const ENQUEUE_TIMEOUT_MS = 3_000;
 const DAY_MS = 86_400_000;
+/** Importação sem movimento há mais que isto é retomada (HIS-NF2). */
+export const HISTORY_STALE_MS = 15 * 60_000;
 
 const tenant = (row: { locationId: string; location: { agencyId: string } }) => ({
   agencyId: row.location.agencyId,
@@ -63,7 +72,7 @@ export class MetricsSweepService {
 
   constructor(
     private readonly system: SystemPrismaService,
-    @InjectQueue(METRICS_QUEUE) private readonly queue: Queue<MetricsJob>,
+    @InjectQueue(METRICS_QUEUE) private readonly queue: Queue<MetricsJob | HistoryJob>,
     @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
@@ -89,8 +98,9 @@ export class MetricsSweepService {
     if (await this.redis.exists(metricsSweepKey(bucket))) return;
     const posts = await this.sweepPosts(now);
     const accounts = await this.sweepAccounts(now);
+    const historyImports = await this.sweepHistoryImports(now);
     await this.redis.set(metricsSweepKey(bucket), now.toISOString(), 'EX', SWEEP_DONE_TTL_SECONDS);
-    this.logger.log({ msg: 'metrics_sweep', bucket, posts, accounts });
+    this.logger.log({ msg: 'metrics_sweep', bucket, posts, accounts, historyImports });
   }
 
   /** Destinos das quatro redes (`METRIC_PLATFORMS`) publicados há 1 h a 8 dias, com marco devido e sem espera pendente. */
@@ -165,15 +175,51 @@ export class MetricsSweepService {
     );
   }
 
+  /**
+   * Retomada da importação do histórico (HIS-NF2, spec 15): `QUEUED` ou `RUNNING` sem mudar há mais
+   * de 15 min (o job se perdeu). Lê só `id`, `location_id`, `status` e `updated_at`; o worker relê
+   * o cursor com RLS e continua da última página gravada. O `jobId` sai do `updated_at`: a mesma
+   * parada nunca é retomada duas vezes.
+   */
+  private sweepHistoryImports(now: Date): Promise<number> {
+    return forEachBatch(
+      (afterId, take) =>
+        this.system.historyImport.findMany({
+          where: {
+            status: { in: [...HISTORY_IMPORT_ACTIVE_STATUSES] },
+            updatedAt: { lte: new Date(now.getTime() - HISTORY_STALE_MS) },
+            ...(afterId && { id: { gt: afterId } }),
+          },
+          select: { id: true, locationId: true, updatedAt: true, location: { select: { agencyId: true } } },
+          orderBy: { id: 'asc' },
+          take,
+        }),
+      async (row) => {
+        await this.enqueue(
+          HISTORY_PAGE_JOB,
+          { ...tenant(row), importId: row.id },
+          historyResumeJobId(row.id, row.updatedAt),
+          historyJobOptions(historyResumeJobId(row.id, row.updatedAt)),
+        );
+        return true;
+      },
+    );
+  }
+
   /** Redis fora não pode deixar a varredura pendurada. */
-  private async enqueue(name: string, data: MetricsJob, jobId: string): Promise<void> {
+  private async enqueue(
+    name: string,
+    data: MetricsJob | HistoryJob,
+    jobId: string,
+    options: JobsOptions = METRICS_JOB_OPTIONS,
+  ): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error(`timeout ao enfileirar ${name}`)), ENQUEUE_TIMEOUT_MS);
     });
     const queue = {
-      add: (jobName: string, payload: MetricsJob, opts?: { jobId?: string }) =>
-        this.queue.add(jobName, payload, { ...METRICS_JOB_OPTIONS, ...opts }),
+      add: (jobName: string, payload: MetricsJob | HistoryJob, opts?: { jobId?: string }) =>
+        this.queue.add(jobName, payload, { ...options, ...opts }),
     };
     try {
       await Promise.race([enqueueForTenant(queue, name, data, { jobId }), timeout]);

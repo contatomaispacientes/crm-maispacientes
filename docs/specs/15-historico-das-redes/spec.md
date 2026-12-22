@@ -267,7 +267,7 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 - [x] 3. **Adapters:** `listNativePosts` e `accountHistory` nas quatro redes e no falso, com testes de resposta gravada (seção 2). _HIS-02.1, HIS-03.1, HIS-03.4, HIS-03.5_
 
 ### Onda 2 (em paralelo, depois da 1)
-- [ ] 4. **Importação no servidor:**
+- [x] 4. **Importação no servidor:**
   - rotas (4.2) e serviço;
   - jobs `history-page` e `history-account-days`;
   - capa no storage;
@@ -275,15 +275,15 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
   - métricas pela coleta existente;
   - importação automática ao conectar;
   - retomada pelo scheduler;
-  - prioridade baixa na fila.
-  _HIS-01.1–01.7, HIS-02.1–02.5, HIS-03.1–03.5, HIS-05.1–05.6, HIS-NF1, HIS-NF2_
+  - prioridade baixa na fila;
+  - a detecção diária (HIS-04) na coleta diária, porque reaproveita a criação do post nativo.
+  _HIS-01.1–01.7, HIS-02.1–02.5, HIS-03.1–03.5, HIS-04.1–04.3, HIS-05.1–05.6, HIS-NF1, HIS-NF2_
 - [ ] 5. **Somente leitura e consultas:**
   - `assertNotNative` em todos os pontos de escrita, inclusive no MCP;
   - "Remover do CRM";
   - origem `NATIVE` nas consultas, no CSV e no PDF;
-  - capas fora da Mídia;
-  - a detecção diária (HIS-04) na coleta diária.
-  _HIS-02.6–02.9, HIS-03.6, HIS-03.7, HIS-04.1–04.3_
+  - capas fora da Mídia.
+  _HIS-02.6–02.9, HIS-03.6, HIS-03.7_
 - [ ] 6. **Web:**
   - Contas (diálogo, andamento, "Importar todas");
   - Agência → Sub-contas;
@@ -321,3 +321,4 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 | 22/12/2026 | Tarefa 1: shared em `history.ts` e `schemas/history.ts`; `IMPORT` fica fora da escada de coleta (`METRIC_LADDER_STAGES`), e `dueMetricStage` ganha `collectedAt` para seguir a escada depois da importação (HIS-03.2); `NATIVE` vem primeiro em `postOriginOf`; motivos de `PARTIAL`/`FAILED` em `HISTORY_IMPORT_FAILURE_MESSAGES`. |
 | 22/12/2026 | Tarefa 3 (adapters): `listNativePosts` e `accountHistory` nas quatro redes e no falso. Ajustes da seção 2: Instagram pede alcance e visualizações na mesma chamada diária da coleta (`total_value`, uma por dia; a janela de 30 dias só do alcance seria uma chamada a mais), pula stories e anúncios, e o `postMetrics` trata a mídia anterior à conta profissional (`#100/2108006` ⚠) devolvendo só curtidas e comentários; Facebook pede também `attachments{type}` (o `media_type` às vezes falta), mapeia `video_autoplay` e `link`, e não usa o parâmetro `since` da Meta (a paginação viraria por tempo, sem cursor); YouTube pede `status` no `videos.list` e importa só vídeos públicos (sem futuras e ao vivo), a legenda junta título e descrição, e o saldo de inscritos vai até hoje (dia sem linha na Analytics conta saldo zero). Erros: permissão negada na lista ou na Analytics do YouTube vira `InsightsPermissionError` (a importação fica `PARTIAL`); relatório indisponível do YouTube devolve histórico vazio; TikTok devolve histórico vazio sem chamar a rede. `limit` vale para o total devolvido e o tamanho de cada página pedida é o que falta para ele. |
 | 22/12/2026 | Tarefa 2: migration `20261225000000_historico`, `data-model.md` e ADR-031. Além do que a seção 4.3 fixava: índice (`account_id`) em `history_imports` para a FK em cascata e padrões das colunas (`QUEUED`, `false`, 0). Com `IMPORT` no enum do Prisma, o `seed-demo.ts` passa a usar só os marcos da escada. |
+| 22/12/2026 | Tarefa 4: módulo `history` (rotas da 4.2, `HistoryRunner` no worker) e a detecção diária (HIS-04), que saiu da tarefa 5 porque reaproveita a criação do post nativo. Detalhes além da seção 4: o job leva só `{agencyId, locationId, importId}` (o cursor fica em `history_imports`, e a fase "páginas acabaram" é a marca `crm:pages-done` no cursor), então os dois nomes de job caem no mesmo passo e a retomada só precisa das colunas que o `crm_system` lê; prioridade 10 no BullMQ (a coleta, sem prioridade, passa na frente); páginas de 25 posts; espera entre tentativas de 1, 2, 4 e 8 min (abaixo dos 15 min da retomada); a retomada roda na varredura das métricas (`metrics-sweep`), com `jobId` derivado do `updated_at`; Instagram e Facebook pedem `postMetrics` mesmo com as contagens da lista (seção 2), que ficam só como reserva sem permissão de métricas; post importado com menos de 7 dias ganha `next_attempt_at` no próximo marco da escada, e a coleta passa `collected_at` a `dueMetricStage`; "Importar todas as sub-contas" usa a permissão `LOCATIONS_MANAGE` (OWNER e ADMIN); a importação automática não ganha linha de auditoria própria (a conexão já tem); ações de auditoria `history_import.started` e `history_import.canceled` (com o rótulo no `audit-page` do web). |

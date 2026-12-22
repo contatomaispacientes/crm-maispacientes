@@ -218,4 +218,13 @@ export const ISOLATION_CASES: IsolationCase[] = [
     path: '/locations/:locationId/posts/:postId/labels',
     body: { categoryId: null, tagIds: [] },
   },
+  // Spec 15 (HIS-05.2): importação do histórico das redes.
+  {
+    method: 'POST',
+    path: '/locations/:locationId/social-accounts/:accountId/history-imports',
+    body: { months: 12 },
+  },
+  { method: 'POST', path: '/locations/:locationId/history-imports', body: { months: 12 } },
+  { method: 'GET', path: '/locations/:locationId/history-imports' },
+  { method: 'POST', path: '/locations/:locationId/history-imports/:importId/cancel' },
 ];

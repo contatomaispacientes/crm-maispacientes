@@ -17,13 +17,15 @@ import { ScheduledPostsCounter } from './scheduled-posts-counter';
 import { SelectionService } from './selection.service';
 import { SOCIAL_AUTH_QUEUE, SocialAuthQueue } from './social-auth-queue';
 import { MAIL_QUEUE, MailQueue } from '../users/mail-queue';
+import { HistoryQueue } from '../history/history-queue';
+import { METRICS_QUEUE } from '../metrics/metrics-queue';
 
 /** Conexões com as redes sociais (spec 01). */
 @Module({
   imports: [
     SocialModule,
     StorageModule,
-    BullModule.registerQueue({ name: SOCIAL_AUTH_QUEUE }, { name: MAIL_QUEUE }),
+    BullModule.registerQueue({ name: SOCIAL_AUTH_QUEUE }, { name: MAIL_QUEUE }, { name: METRICS_QUEUE }),
   ],
   controllers: [
     AccountsController,
@@ -39,6 +41,8 @@ import { MAIL_QUEUE, MailQueue } from '../users/mail-queue';
     SocialAuthQueue,
     MailQueue,
     SecretCipher,
+    // Spec 15 (HIS-01.3): importação automática do histórico ao conectar.
+    HistoryQueue,
     // Spec 02: contagem real dos posts (AGE-09.5) e retenção na mudança de status (Regra 9).
     { provide: ScheduledPostsCounter, useClass: PostsCounter },
     { provide: AccountStatusListener, useClass: HoldsService },
