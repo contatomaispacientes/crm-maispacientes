@@ -377,6 +377,22 @@ describe('[HIS-02.8] Remover do CRM', () => {
     expect(audit.data).toMatchObject({ native: true });
     expect((await api().get(`/posts/${postId}`)).status).toBe(404);
   });
+
+  it('[HIS-02.4][HIS-02.8] a capa importada sai com o post: sem ligação e PENDING, para a limpeza diária apagar a linha e o objeto', async () => {
+    const cover = await newAsset(true);
+    const { postId } = await seedPublished({ native: true, likes: 5, coverAssetId: cover });
+    // Mídia de um post comum nunca é tocada pelo "Remover do CRM" de outro.
+    const photo = await newAsset(false);
+    await seedPublished({ native: false, likes: 1, coverAssetId: photo });
+    const res = await api().del(`/posts/${postId}`);
+    expect(res.status, JSON.stringify(res.body)).toBe(204);
+    expect(await db.postMedia.count({ where: { postId } })).toBe(0);
+    expect(await db.asset.findUniqueOrThrow({ where: { id: cover } })).toMatchObject({
+      status: 'PENDING',
+      imported: true,
+    });
+    expect((await db.asset.findUniqueOrThrow({ where: { id: photo } })).status).toBe('READY');
+  });
 });
 
 describe('[HIS-02.5] capas importadas', () => {
