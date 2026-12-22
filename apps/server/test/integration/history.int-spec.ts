@@ -202,7 +202,12 @@ async function newAccount(platform: SocialPlatform = 'INSTAGRAM', locationId = i
 }
 
 /** Destino publicado pelo próprio sistema, com o id da rede. */
-async function seedSystemPublished(accountId: string, externalId: string, publishedAt: Date) {
+async function seedSystemPublished(
+  accountId: string,
+  externalId: string,
+  publishedAt: Date,
+  platform: SocialPlatform = 'INSTAGRAM',
+) {
   const post = await db.post.create({
     data: { locationId: ids.locationA1, caption: 'Publicado pelo CRM', createdBy: manager },
   });
@@ -211,7 +216,7 @@ async function seedSystemPublished(accountId: string, externalId: string, publis
       postId: post.id,
       locationId: ids.locationA1,
       accountId,
-      platform: 'INSTAGRAM',
+      platform,
       format: 'PHOTO',
       status: 'PUBLISHED',
       attempt: 1,
@@ -513,6 +518,24 @@ describe('[HIS-02][HIS-03] passos da importação', () => {
     expect(await db.postTarget.count({ where: { accountId: igAccount, externalId: own.externalId } })).toBe(
       1,
     );
+  });
+
+  it('[HIS-02.2][HIS-04.3] vídeo do Facebook publicado pelo sistema (id do vídeo) não volta como nativo (id do post da Página)', async () => {
+    const fb = worker.get(InsightsRegistry).get('FACEBOOK') as FakeInsights;
+    fb.reset();
+    const page = await newAccount('FACEBOOK');
+    const video = native(10 * DAY, {
+      externalId: '100000000000001_200000000000002',
+      aliasIds: ['300000000000002'],
+      format: 'VIDEO',
+    });
+    // O publisher grava o id do vídeo devolvido pelo `POST /{page}/videos`.
+    await seedSystemPublished(page, '300000000000002', video.publishedAt, 'FACEBOOK');
+    fb.nativePosts.set(page, [video, native(11 * DAY)]);
+    const view = await startedImport(page);
+    await drive(view.id);
+    expect(await importRow(view.id)).toMatchObject({ postsFound: 2, postsImported: 1, postsSkipped: 1 });
+    expect(await db.postTarget.count({ where: { accountId: page, externalId: video.externalId } })).toBe(0);
   });
 
   it('[HIS-02.3] post nativo removido do CRM não volta numa importação seguinte', async () => {

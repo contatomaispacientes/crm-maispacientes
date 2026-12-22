@@ -115,6 +115,12 @@ export interface ListNativePostsOptions {
 
 export interface NativePost {
   externalId: string;
+  /**
+   * Outros ids do mesmo post na rede, que um destino publicado pelo sistema pode ter guardado (spec
+   * 15, HIS-02.2): no Facebook, o id do vídeo (`POST /{page}/videos` devolve só ele), enquanto a
+   * lista traz o id do post da Página. A deduplicação confere todos.
+   */
+  aliasIds?: string[];
   publishedAt: Date;
   caption: string;
   format: PostFormat;

@@ -507,8 +507,10 @@ export class HistoryRunner {
     ctx: NativeContext,
     post: NativePost,
   ): Promise<{ result: PostResult; permissionMissing: boolean }> {
+    // Também pelos ids alternativos: o vídeo do Facebook publicado pelo sistema guarda o id do vídeo,
+    // e a lista da rede traz o id do post da Página (HIS-02.2, HIS-04.3).
     const existing = await this.prisma.db.postTarget.findFirst({
-      where: { accountId: ctx.accountId, externalId: post.externalId },
+      where: { accountId: ctx.accountId, externalId: { in: [post.externalId, ...(post.aliasIds ?? [])] } },
       select: { createdAt: true, post: { select: { native: true } } },
     });
     if (existing) {

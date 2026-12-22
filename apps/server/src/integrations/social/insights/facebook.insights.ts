@@ -52,8 +52,12 @@ const postSchema = z.object({
 const followersSchema = z.object({ followers_count: z.number().optional() });
 
 /** Campos da lista de posts publicados (spec 15, seção 2); `type` ajuda quando `media_type` falta. */
+/**
+ * O `target{id}` do anexo é o id do objeto (o vídeo de um post de vídeo): o publisher grava esse id
+ * quando publica pelo `/{page}/videos`, então ele vira id alternativo do post (HIS-02.2).
+ */
 export const FB_POST_LIST_FIELDS =
-  'id,message,created_time,permalink_url,full_picture,attachments{media_type,type}';
+  'id,message,created_time,permalink_url,full_picture,attachments{media_type,type,target{id}}';
 /** Itens por página de `/{page-id}/published_posts`. */
 const FB_POST_PAGE_MAX = 50;
 /** Janela máxima por chamada do histórico diário da Página. */
@@ -69,7 +73,13 @@ const postListSchema = z.object({
       full_picture: z.string().optional(),
       attachments: z
         .object({
-          data: z.array(z.object({ media_type: z.string().optional(), type: z.string().optional() })),
+          data: z.array(
+            z.object({
+              media_type: z.string().optional(),
+              type: z.string().optional(),
+              target: z.object({ id: z.string().optional() }).optional(),
+            }),
+          ),
         })
         .optional(),
     }),
@@ -285,13 +295,26 @@ export class FacebookInsights implements SocialInsights {
   }
 }
 
-const toNativePost = (post: FbPost, publishedAt: number): NativePost => ({
-  externalId: post.id,
-  publishedAt: new Date(publishedAt),
-  caption: post.message ?? '',
-  format: fbFormat(post),
-  permalink: httpsUrl(post.permalink_url),
-  coverUrl: httpsUrl(post.full_picture),
-  // As contagens vêm do `postMetrics` na importação.
-  metrics: null,
-});
+/** Ids dos objetos anexados que não são o próprio post (HIS-02.2). */
+const aliasIdsOf = (post: FbPost): string[] => [
+  ...new Set(
+    (post.attachments?.data ?? [])
+      .map((attachment) => attachment.target?.id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0 && id !== post.id),
+  ),
+];
+
+function toNativePost(post: FbPost, publishedAt: number): NativePost {
+  const aliasIds = aliasIdsOf(post);
+  return {
+    externalId: post.id,
+    ...(aliasIds.length > 0 && { aliasIds }),
+    publishedAt: new Date(publishedAt),
+    caption: post.message ?? '',
+    format: fbFormat(post),
+    permalink: httpsUrl(post.permalink_url),
+    coverUrl: httpsUrl(post.full_picture),
+    // As contagens vêm do `postMetrics` na importação.
+    metrics: null,
+  };
+}

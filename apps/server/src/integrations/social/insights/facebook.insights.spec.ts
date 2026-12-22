@@ -199,10 +199,25 @@ describe('FacebookInsights.listNativePosts (spec 15)', () => {
     expect(calls).toHaveLength(2);
     expect(path(calls[0]!)).toBe(`${PAGE}/published_posts`);
     expect(calls[0]!.searchParams.get('fields')).toBe(
-      'id,message,created_time,permalink_url,full_picture,attachments{media_type,type}',
+      'id,message,created_time,permalink_url,full_picture,attachments{media_type,type,target{id}}',
     );
     expect(calls[1]!.searchParams.get('after')).toBe('Q2after1');
     expect(calls[0]!.searchParams.get('appsecret_proof')).toBe(appSecretProof(TOKEN, SECRET));
+  });
+
+  it('[HIS-02.2][HIS-04.3] vídeo traz o id do vídeo (alvo do anexo) como id alternativo; o publisher grava esse id', async () => {
+    graph(ok(history.page1), ok(history.page2));
+
+    const result = await insights.listNativePosts(credentials, { since, cursor: null, limit: 100 });
+
+    expect(result.posts[1]).toMatchObject({
+      externalId: '100000000000001_200000000000002',
+      format: 'VIDEO',
+      aliasIds: ['300000000000002'],
+    });
+    // Sem alvo no anexo (ou sem anexo): nenhum id alternativo.
+    expect(result.posts[0]!.aliasIds).toBeUndefined();
+    expect(result.posts[4]!.aliasIds).toBeUndefined();
   });
 
   it('[HIS-02.1] video_inline sem media_type vira VIDEO; sem legenda nem capa, vazio e nulo', async () => {
