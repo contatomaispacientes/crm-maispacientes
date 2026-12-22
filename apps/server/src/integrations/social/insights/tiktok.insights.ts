@@ -46,6 +46,9 @@ const TT_LIST_PAGE_MAX = 20;
  */
 const VIDEO_ID = /^\d+$/;
 
+/** O id guardado já é o id público do vídeo (e não um `publish_id` à espera da moderação). */
+export const isTikTokVideoId = (externalId: string): boolean => VIDEO_ID.test(externalId);
+
 const envelope = z.object({ error: z.object({ code: z.string() }).optional() });
 
 const videoQuerySchema = z.object({

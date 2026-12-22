@@ -18,6 +18,7 @@ import { ENV } from '../../config/env.module';
 import type { HistoryImport } from '../../generated/prisma/client';
 import { safeFetch, type SafeFetchDeps } from '../../integrations/fetch/safe-fetch';
 import { InsightsRegistry } from '../../integrations/social/insights/insights-registry';
+import { isTikTokVideoId } from '../../integrations/social/insights/tiktok.insights';
 import {
   addDays,
   InsightsNotConfiguredError,
@@ -36,7 +37,7 @@ import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AccountNotUsableError, GrantTokensService } from '../connections/grant-tokens.service';
 import { ConnectionHealthService } from '../connections/health.service';
 import { assetStorageKey } from '../media/asset-key';
-import { MetricsCollectService } from '../metrics/collect.service';
+import { isPrivateVideo, MetricsCollectService } from '../metrics/collect.service';
 import type { CollectAccountJob } from '../metrics/metrics-queue';
 import { isUniqueViolation } from '../posts/occurrences';
 import { errorKind, publishCredentials } from '../posts/publish-target.loader';
@@ -93,6 +94,8 @@ const CAPTION_MAX = 65_000;
 /** As redes cujas contagens já vêm na lista (seção 2): Instagram e Facebook pedem `postMetrics`. */
 const LIST_METRICS_PLATFORMS: readonly SocialPlatform[] = ['TIKTOK', 'YOUTUBE'];
 const LADDER_END_MS = METRIC_STAGE_OFFSETS.T7D;
+/** Folga entre o relógio da rede e o nosso ao comparar com o envio de um destino pendente. */
+const PENDING_CLOCK_SLACK_MS = 5 * 60_000;
 
 export type HistoryOutcome = 'PAGE' | 'DAYS' | 'DONE' | 'PARTIAL' | 'FAILED' | 'RETRY' | 'SKIPPED';
 export type DetectOutcome = { imported: number; skipped: number } | 'SKIPPED';
@@ -266,6 +269,7 @@ export class HistoryRunner {
         cursor: job.cursor,
         limit: HISTORY_PAGE_SIZE,
       });
+      const ready = await this.readyPosts(account.id, page.posts);
       const ctx: NativeContext = {
         locationId: account.locationId,
         accountId: account.id,
@@ -278,7 +282,7 @@ export class HistoryRunner {
       let latest = job.latest ? new Date(job.latest) : null;
       let skipped = 0;
       let budgetLeft = true;
-      for (const post of page.posts) {
+      for (const post of ready) {
         if (imported >= HISTORY_DAILY_DETECT_LIMIT) {
           budgetLeft = false;
           break;
@@ -365,6 +369,7 @@ export class HistoryRunner {
       cursor: row.cursor,
       limit: HISTORY_PAGE_SIZE,
     });
+    const ready = await this.readyPosts(row.accountId, page.posts);
     const ctx: NativeContext = {
       locationId: row.locationId,
       accountId: row.accountId,
@@ -377,13 +382,13 @@ export class HistoryRunner {
     };
     let skipped = 0;
     let permissionMissing = false;
-    for (const post of page.posts) {
+    for (const post of ready) {
       const outcome = await this.importPost(ctx, post);
       if (outcome.result === 'SKIPPED') skipped += 1;
       permissionMissing ||= outcome.permissionMissing;
     }
     const nextCursor = page.nextCursor ?? HISTORY_PAGES_DONE;
-    const latest = latestOf(page.posts);
+    const latest = latestOf(ready);
     // A página só avança se ninguém cancelou nem avançou antes (job repetido): cursor de partida. O
     // mais recente visto vai na mesma transação; o próximo passo só é enfileirado depois dela, e uma
     // falha ao enfileirar fica para a retomada (HIS-NF2), que acha a importação sem job pendente.
@@ -394,7 +399,7 @@ export class HistoryRunner {
           where: { id: row.id, status: 'RUNNING', cursor: row.cursor },
           data: {
             cursor: nextCursor,
-            postsFound: { increment: page.posts.length },
+            postsFound: { increment: ready.length },
             postsSkipped: { increment: skipped },
             attempts: 0,
             ...(permissionMissing && { failureMessage: HISTORY_IMPORT_FAILURE_MESSAGES.PERMISSION_MISSING }),
@@ -407,7 +412,12 @@ export class HistoryRunner {
         if (error instanceof PageNotAdvanced) return false;
         throw error;
       });
-    this.log('history_page_done', job, { posts: page.posts.length, skipped, advanced });
+    this.log('history_page_done', job, {
+      posts: ready.length,
+      deferred: page.posts.length - ready.length,
+      skipped,
+      advanced,
+    });
     if (!advanced) return 'SKIPPED';
     const next = nextCursor === HISTORY_PAGES_DONE ? HISTORY_ACCOUNT_DAYS_JOB : HISTORY_PAGE_JOB;
     await this.enqueueNext(job, next);
@@ -493,6 +503,56 @@ export class HistoryRunner {
     });
     this.log('history_import_finished', job, { status, days: written, finished: count > 0 });
     return count > 0 ? status : 'SKIPPED';
+  }
+
+  /**
+   * Posts da rede que podem entrar agora (HIS-02.2, HIS-04.3). Um destino do sistema ainda sem o id
+   * definitivo — em envio (`PUBLISHING`, depois do ponto sem volta) ou TikTok publicado com o
+   * `publish_id` à espera do id público (resolvido na coleta) — pode já estar na lista da rede com
+   * outro id. Os posts da rede publicados a partir do envio mais antigo desses destinos (com folga
+   * de relógio) esperam: o mais recente conhecido não passa deles, e a próxima detecção os pega já
+   * com o id resolvido.
+   */
+  private async readyPosts(accountId: string, posts: NativePost[], now = new Date()): Promise<NativePost[]> {
+    if (posts.length === 0) return posts;
+    const pending = await this.prisma.db.postTarget.findMany({
+      where: {
+        accountId,
+        post: { native: false },
+        OR: [
+          { status: 'PUBLISHING', sendStartedAt: { not: null } },
+          {
+            platform: 'TIKTOK',
+            status: 'PUBLISHED',
+            externalId: { not: null },
+            publishedAt: { gte: new Date(now.getTime() - LADDER_END_MS) },
+          },
+        ],
+      },
+      select: {
+        status: true,
+        platform: true,
+        externalId: true,
+        options: true,
+        sendStartedAt: true,
+        publishedAt: true,
+      },
+    });
+    let from: number | null = null;
+    for (const target of pending) {
+      // TikTok já resolvido (só dígitos) ou privado (nunca ganha id público, AGE-07.5): nada a esperar.
+      if (
+        target.status === 'PUBLISHED' &&
+        (isTikTokVideoId(target.externalId!) || isPrivateVideo(target.platform, target.options))
+      ) {
+        continue;
+      }
+      const at = (target.sendStartedAt ?? target.publishedAt)?.getTime();
+      if (at !== undefined && (from === null || at < from)) from = at;
+    }
+    if (from === null) return posts;
+    const limit = from - PENDING_CLOCK_SLACK_MS;
+    return posts.filter((post) => post.publishedAt.getTime() < limit);
   }
 
   // ── Post nativo ───────────────────────────────────────────────────────────────────────────────

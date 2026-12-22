@@ -66,6 +66,27 @@ export function historySinceDate(now: Date, months: number, timeZone: string): s
 /** Coluna `date` (Postgres `date`) a partir de `YYYY-MM-DD`. */
 export const dbDate = (date: string) => new Date(`${date}T00:00:00.000Z`);
 
+/**
+ * Capas importadas de um post nativo que saiu do CRM (spec 15, HIS-02.4): a ligação com o post sai
+ * e o asset volta a `PENDING`, então a limpeza diária dos uploads não confirmados (FND-09.5) apaga a
+ * linha e o objeto no storage, com as novas tentativas da fila `media`. Só capas importadas
+ * (`imported = true`); mídia enviada por alguém nunca é tocada.
+ */
+export async function releaseImportedCovers(tx: TenantTx, postId: string): Promise<number> {
+  const media = await tx.postMedia.findMany({
+    where: { postId, asset: { imported: true } },
+    select: { assetId: true },
+  });
+  if (media.length === 0) return 0;
+  const assetIds = media.map((m) => m.assetId);
+  await tx.postMedia.deleteMany({ where: { postId, assetId: { in: assetIds } } });
+  const { count } = await tx.asset.updateMany({
+    where: { id: { in: assetIds }, imported: true, usedIn: { none: {} } },
+    data: { status: 'PENDING' },
+  });
+  return count;
+}
+
 /** O OWNER ativo mais antigo da agência: autor da importação que veio de um convite (HIS-02.1). */
 export async function oldestOwnerId(
   tx: TenantTx | AppPrismaService['db'],

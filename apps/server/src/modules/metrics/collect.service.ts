@@ -22,6 +22,7 @@ import { ProviderAuthError, ProviderTemporaryError } from '../../integrations/so
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { AccountNotUsableError, GrantTokensService } from '../connections/grant-tokens.service';
 import { ConnectionHealthService } from '../connections/health.service';
+import { releaseImportedCovers } from '../history/history-store';
 import { errorKind, publishCredentials } from '../posts/publish-target.loader';
 import type { CollectAccountJob, CollectPostJob } from './metrics-queue';
 
@@ -30,7 +31,7 @@ const MINUTE_MS = 60_000;
 const NOT_CONFIGURED_WAIT_MS = 24 * 60 * MINUTE_MS;
 
 /** TikTok publicado como "só eu" (`options.privacy`, AGE-07.5): a rede não tem métricas dele. */
-const isPrivateVideo = (platform: string, options: unknown): boolean =>
+export const isPrivateVideo = (platform: string, options: unknown): boolean =>
   platform === 'TIKTOK' &&
   typeof options === 'object' &&
   options !== null &&
@@ -280,6 +281,7 @@ export class MetricsCollectService {
       // TikTok: o `publish_id` guardado vira o id do vídeo (e o link, se a rede deu); só se o
       // destino ainda tem o id antigo (outro job pode ter resolvido antes).
       if (resolved) {
+        await this.releaseNativeDuplicate(tx, target, resolved.externalId, now);
         await tx.postTarget.updateMany({
           where: { id: target.id, externalId: resolved.from },
           data: {
@@ -309,6 +311,41 @@ export class MetricsCollectService {
         { lastSuccessAt: now, lastError: null, lastErrorAt: null },
         now,
       );
+    });
+  }
+
+  /**
+   * Spec 15 (HIS-02.2): o vídeo do TikTok que entrou como post nativo antes de o `publish_id` do
+   * destino do sistema ser resolvido sai do CRM (apagado logicamente, sem coleta e sem a capa) e
+   * libera o id público, na mesma transação, antes de o destino do sistema assumir o id (o índice
+   * único por conta e `external_id` recusaria). Um destino que não é nativo fica como está.
+   */
+  private async releaseNativeDuplicate(tx: TenantTx, target: PostRef, externalId: string, now: Date) {
+    const duplicate = await tx.postTarget.findFirst({
+      where: {
+        accountId: target.accountId,
+        externalId,
+        id: { not: target.id },
+        post: { native: true },
+      },
+      select: { id: true, postId: true },
+    });
+    if (!duplicate) return;
+    await tx.post.updateMany({
+      where: { id: duplicate.postId, deletedAt: null },
+      data: { deletedAt: now },
+    });
+    await tx.postTarget.update({ where: { id: duplicate.id }, data: { externalId: null } });
+    await tx.postMetric.updateMany({
+      where: { targetId: duplicate.id },
+      data: { done: true, nextAttemptAt: null },
+    });
+    await releaseImportedCovers(tx, duplicate.postId);
+    this.logger.log({
+      msg: 'native_duplicate_released',
+      locationId: target.locationId,
+      targetId: target.id,
+      nativePostId: duplicate.postId,
     });
   }
 

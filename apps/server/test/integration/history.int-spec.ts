@@ -538,6 +538,85 @@ describe('[HIS-02][HIS-03] passos da importação', () => {
     expect(await db.postTarget.count({ where: { accountId: page, externalId: video.externalId } })).toBe(0);
   });
 
+  it('[HIS-02.2][HIS-04.3] post do sistema ainda sem id definitivo (TikTok com publish_id, ou em envio): posts da rede a partir do envio esperam a próxima detecção', async () => {
+    const account = await newAccount('TIKTOK');
+    const sentAt = new Date(Date.now() - 3 * HOUR);
+    const pending = await seedSystemPublished(account, 'v_pub_file~v2-1.7341', sentAt, 'TIKTOK');
+    await db.postTarget.update({ where: { id: pending.id }, data: { sendStartedAt: sentAt } });
+    // O vídeo do sistema já aparece na lista da rede com o id público; outro mais antigo é nativo.
+    const ours = native(3 * HOUR - MINUTE, { externalId: '7450000000000000001', format: 'VIDEO' });
+    const older = native(10 * DAY, { format: 'VIDEO' });
+    tt.nativePosts.set(account, [ours, older]);
+    const view = await startedImport(account);
+    await drive(view.id);
+    expect(await importRow(view.id)).toMatchObject({ postsFound: 1, postsImported: 1, postsSkipped: 0 });
+    const natives = await nativeTargets(account);
+    expect(natives.map((t) => t.externalId)).toEqual([older.externalId]);
+    // O mais recente conhecido fica antes do envio: a detecção do dia seguinte lista o vídeo de novo.
+    expect((await db.metricSync.findUniqueOrThrow({ where: { accountId: account } })).nativeSeenAt).toEqual(
+      older.publishedAt,
+    );
+
+    // Instagram com um destino em envio (PUBLISHING) desde `sentAt`.
+    const igPending = await seedSystemPublished(igAccount, 'x', sentAt);
+    await db.postTarget.update({
+      where: { id: igPending.id },
+      data: { status: 'PUBLISHING', externalId: null, publishedAt: null, sendStartedAt: sentAt },
+    });
+    const sending = native(2 * HOUR);
+    ig.nativePosts.set(igAccount, [sending, native(5 * DAY)]);
+    const igView = await startedImport();
+    await drive(igView.id);
+    expect(await importRow(igView.id)).toMatchObject({ postsFound: 1, postsImported: 1 });
+    expect((await nativeTargets(igAccount)).map((t) => t.externalId)).not.toContain(sending.externalId);
+  });
+
+  it('[HIS-02.2] TikTok: ao resolver o publish_id, o vídeo que já entrou como nativo sai do CRM e o id fica com o destino do sistema', async () => {
+    const account = await newAccount('TIKTOK');
+    const videoId = '7450000000000000002';
+    // Importado antes da correção: o mesmo vídeo como post nativo.
+    covers.set('/tt.png', PNG);
+    tt.nativePosts.set(account, [
+      native(2 * HOUR, { externalId: videoId, format: 'VIDEO', coverUrl: 'https://cdn.rede.example/tt.png' }),
+    ]);
+    await drive((await startedImport(account)).id);
+    const [nativeTarget] = await nativeTargets(account);
+    expect(nativeTarget!.externalId).toBe(videoId);
+
+    const system = await seedSystemPublished(
+      account,
+      'v_pub_file~v2-1.7342',
+      new Date(Date.now() - 2 * HOUR),
+      'TIKTOK',
+    );
+    tt.willPost({ type: 'resolved', externalId: videoId, permalink: null });
+    const collect = worker.get(MetricsCollectService);
+    const job = {
+      agencyId: ids.agencyA,
+      locationId: ids.locationA1,
+      targetId: system.id,
+      stage: 'T1H' as const,
+    };
+    expect(await runInTenant(job, () => collect.collectPost(job))).toBe('COLLECTED');
+
+    expect((await db.postTarget.findUniqueOrThrow({ where: { id: system.id } })).externalId).toBe(videoId);
+    const retired = await db.postTarget.findUniqueOrThrow({
+      where: { id: nativeTarget!.id },
+      include: { post: true },
+    });
+    expect(retired.externalId).toBeNull();
+    expect(retired.post.deletedAt).not.toBeNull();
+    // A capa importada sai com ele (volta a PENDING para a limpeza diária apagar o objeto).
+    expect(await db.postMedia.count({ where: { postId: retired.postId } })).toBe(0);
+    expect(await db.asset.findMany({ where: { locationId: ids.locationA1, imported: true } })).toEqual([
+      expect.objectContaining({ status: 'PENDING' }),
+    ]);
+    expect(await db.postMetric.findUniqueOrThrow({ where: { targetId: system.id } })).toMatchObject({
+      stage: 'T1H',
+      failures: 0,
+    });
+  });
+
   it('[HIS-02.3] post nativo removido do CRM não volta numa importação seguinte', async () => {
     const post = native(15 * DAY);
     ig.nativePosts.set(igAccount, [post]);
