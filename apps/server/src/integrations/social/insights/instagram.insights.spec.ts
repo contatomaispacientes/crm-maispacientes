@@ -197,3 +197,143 @@ describe('InstagramInsights.accountMetrics', () => {
     );
   });
 });
+
+describe('InstagramInsights.listNativePosts (spec 15)', () => {
+  const history = fixture('history-media');
+  const since = new Date('2026-01-01T00:00:00Z');
+
+  it('[HIS-02.1] pagina pelo cursor after, mapeia o formato e para ao passar de since', async () => {
+    const calls = graph(ok(history.page1), ok(history.page2));
+
+    const page = await insights.listNativePosts(credentials, { since, cursor: null, limit: 100 });
+
+    expect(page.nextCursor).toBeNull();
+    expect(page.posts.map((post) => [post.externalId, post.format])).toEqual([
+      ['17900000000000001', 'REEL'],
+      ['17900000000000002', 'CAROUSEL'],
+      ['17900000000000003', 'PHOTO'],
+      ['17900000000000004', 'VIDEO'],
+    ]);
+    const [reel, carousel, photo, video] = page.posts;
+    expect(reel).toEqual({
+      externalId: '17900000000000001',
+      publishedAt: new Date('2026-12-20T14:30:00Z'),
+      caption: 'Reel sobre refluxo',
+      format: 'REEL',
+      permalink: 'https://www.instagram.com/reel/AAA111/',
+      // Vídeo e reel: a miniatura, nunca o arquivo de vídeo.
+      coverUrl: 'https://scontent.cdninstagram.com/v/reel-thumb.jpg?sig=x',
+      metrics: { views: null, reach: null, likes: 120, comments: 8, shares: null, saves: null },
+    });
+    expect(carousel!.coverUrl).toBe('https://scontent.cdninstagram.com/v/carousel-1.jpg?sig=x');
+    expect(video!.coverUrl).toBe('https://scontent.cdninstagram.com/v/video-thumb.jpg?sig=x');
+    // Capa ausente (sem media_url) e legenda ausente: nulo e vazio, sem erro.
+    expect(photo).toMatchObject({ caption: '', coverUrl: null });
+    expect(photo!.metrics).toMatchObject({ likes: null, comments: 0 });
+
+    expect(calls).toHaveLength(2);
+    expect(path(calls[0]!)).toBe(`${IG_USER}/media`);
+    expect(calls[0]!.searchParams.get('fields')).toBe(
+      'id,caption,media_type,media_product_type,permalink,timestamp,thumbnail_url,media_url,like_count,comments_count',
+    );
+    expect(calls[0]!.searchParams.get('after')).toBeNull();
+    expect(calls[1]!.searchParams.get('after')).toBe('QVFIUafter1');
+    expect(calls[0]!.searchParams.get('appsecret_proof')).toBe(appSecretProof(TOKEN, SECRET));
+  });
+
+  it('[HIS-02.1] limit corta a página pedida e devolve o cursor para continuar', async () => {
+    const calls = graph(ok(history.page1));
+
+    const page = await insights.listNativePosts(credentials, { since, cursor: 'QVFIUprev', limit: 3 });
+
+    expect(page.posts).toHaveLength(3);
+    expect(page.nextCursor).toBe('QVFIUafter1');
+    expect(calls[0]!.searchParams.get('limit')).toBe('3');
+    expect(calls[0]!.searchParams.get('after')).toBe('QVFIUprev');
+  });
+
+  it('[HIS-02.1] última página (sem paging.next) encerra com nextCursor nulo', async () => {
+    graph(ok(history.last));
+
+    const page = await insights.listNativePosts(credentials, { since, cursor: 'QVFIUafter2', limit: 50 });
+
+    expect(page.posts.map((post) => post.externalId)).toEqual(['17900000000000006']);
+    expect(page.nextCursor).toBeNull();
+  });
+
+  it('[HIS-02.1] stories ficam fora da lista', async () => {
+    const body = structuredClone(history.last);
+    body.data.unshift({ ...body.data[0], id: '17900000000000099', media_product_type: 'STORY' });
+    graph(ok(body));
+
+    const page = await insights.listNativePosts(credentials, { since, cursor: null, limit: 50 });
+
+    expect(page.posts.map((post) => post.externalId)).toEqual(['17900000000000006']);
+  });
+
+  it('[HIS-02.1] permissão negada na lista vira InsightsPermissionError; token vencido pede reconexão', async () => {
+    graph(fail('permission', 403));
+    await expect(
+      insights.listNativePosts(credentials, { since, cursor: null, limit: 50 }),
+    ).rejects.toBeInstanceOf(InsightsPermissionError);
+
+    graph(fail('tokenExpired'));
+    await expect(
+      insights.listNativePosts(credentials, { since, cursor: null, limit: 50 }),
+    ).rejects.toBeInstanceOf(ProviderAuthError);
+
+    graph(fail('rateLimit'));
+    await expect(
+      insights.listNativePosts(credentials, { since, cursor: null, limit: 50 }),
+    ).rejects.toBeInstanceOf(ProviderTemporaryError);
+  });
+
+  it('[HIS-03.1] mídia anterior à conta profissional: a lista traz as contagens e os insights recusados não quebram a coleta', async () => {
+    graph(ok(history.page1));
+    const page = await insights.listNativePosts(credentials, { since, cursor: null, limit: 3 });
+    expect(page.posts[2]!.metrics).toMatchObject({ comments: 0 });
+
+    // `postMetrics` da mesma mídia: #100/2108006 → só curtidas e comentários dos campos.
+    const calls = graph({ status: 400, body: history.mediaBeforeBusiness }, ok(history.counts));
+    await expect(insights.postMetrics(credentials, '17900000000000003', 'PHOTO')).resolves.toEqual({
+      views: null,
+      reach: null,
+      likes: 41,
+      comments: 2,
+      shares: null,
+      saves: null,
+    });
+    expect(calls).toHaveLength(2);
+    expect(path(calls[1]!)).toBe('17900000000000003');
+    expect(calls[1]!.searchParams.get('fields')).toBe('like_count,comments_count');
+  });
+});
+
+describe('InstagramInsights.accountHistory (spec 15)', () => {
+  it('[HIS-03.4] alcance e visualizações de cada dia da Meta, uma chamada por dia; seguidores nulos', async () => {
+    const days = { since: new Date('2026-12-10T08:00:00Z'), until: new Date('2026-12-13T08:00:00Z') };
+    const calls = graph(ok(user.day1), ok(user.day2), ok(user.day1));
+
+    const result = await insights.accountHistory(credentials, days);
+
+    expect(result).toEqual([
+      { date: '2026-12-10', reach: 2310, views: 5120, followers: null },
+      { date: '2026-12-11', reach: 1980, views: 4470, followers: null },
+      { date: '2026-12-12', reach: 2310, views: 5120, followers: null },
+    ]);
+    expect(calls).toHaveLength(3);
+    for (const call of calls) {
+      expect(path(call)).toBe(`${IG_USER}/insights`);
+      expect(call.searchParams.get('metric_type')).toBe('total_value');
+    }
+  });
+
+  it('[HIS-03.4] métrica recusada devolve o histórico vazio; permissão negada propaga', async () => {
+    const days = { since: new Date('2026-12-10T08:00:00Z'), until: new Date('2026-12-12T08:00:00Z') };
+    graph(fail('metricRejected'));
+    await expect(insights.accountHistory(credentials, days)).resolves.toEqual([]);
+
+    graph(fail('permission', 403));
+    await expect(insights.accountHistory(credentials, days)).rejects.toBeInstanceOf(InsightsPermissionError);
+  });
+});

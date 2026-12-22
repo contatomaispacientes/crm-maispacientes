@@ -18,3 +18,10 @@ marcados ⚠ na seção 2 da spec 04 (`views`, `post_media_view`, `post_total_me
 `page_media_view`, `page_total_media_view_unique`, `metric_type=total_value`) e os códigos de
 `insights-errors.json` são conferidos pelo roteiro `docs/testes/metricas-sandbox.md` (tarefa 9), que
 troca o que divergir.
+
+## Histórico (spec 15, tarefa 3)
+
+`history-media.json`: páginas de `/{ig-user-id}/media` (com `paging.next` e `cursors.after`), a última
+página sem `next`, o erro `#100/2108006` de mídia anterior à conta profissional e a resposta só com
+`like_count`/`comments_count`. Montados a partir da documentação da Meta (v27.0, 22/12/2026) com ids
+fictícios; o subcódigo `2108006` é ⚠ e conferido no roteiro `docs/testes/historico-sandbox.md` (tarefa 7).

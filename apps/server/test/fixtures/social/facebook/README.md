@@ -19,3 +19,9 @@ marcados ⚠ na seção 2 da spec 04 (`views`, `post_media_view`, `post_total_me
 `page_media_view`, `page_total_media_view_unique`, `metric_type=total_value`) e os códigos de
 `insights-errors.json` são conferidos pelo roteiro `docs/testes/metricas-sandbox.md` (tarefa 9), que
 troca o que divergir.
+
+## Histórico (spec 15, tarefa 3)
+
+`history-posts.json`: páginas de `/{page-id}/published_posts` com `attachments{media_type,type}` (foto,
+vídeo, álbum, link e post sem anexo), montadas a partir da documentação da Meta (v27.0, 22/12/2026) com
+ids fictícios. Conferidas no roteiro `docs/testes/historico-sandbox.md` (tarefa 7).

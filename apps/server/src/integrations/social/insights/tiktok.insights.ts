@@ -1,18 +1,25 @@
 /**
  * Métricas do TikTok pela API v2 (spec 10, seção 2): contadores do vídeo (`video/query`, escopo
  * `video.list`) e seguidores do perfil (`user/info`, escopo `user.info.stats`). Sem alcance, sem
- * salvamentos e sem série diária da conta (`dailyWindowDays = 0`).
+ * salvamentos e sem série diária da conta (`dailyWindowDays = 0`). Lista de vídeos do histórico
+ * (`video/list`) pela spec 15, seção 2.
  */
 import type { PostFormat } from '@crmsociais/shared';
 import { z } from '@crmsociais/shared';
 import { socialRequest, type SocialResponse } from '../http';
 import { ProviderAuthError, ProviderTemporaryError } from '../social-provider';
 import {
+  type AccountHistoryDay,
   type AccountMetrics,
   count,
+  httpsUrl,
   InsightsPermissionError,
   InsightsTargetGoneError,
+  type ListNativePostsOptions,
   type MetricValues,
+  type NativePost,
+  type NativePostPage,
+  pageSize,
   type PostMetricsResult,
   type PostMetricsTarget,
   type PublishCredentials,
@@ -20,11 +27,18 @@ import {
 } from './social-insights';
 
 const VIDEO_QUERY_URL = 'https://open.tiktokapis.com/v2/video/query/';
+const VIDEO_LIST_URL = 'https://open.tiktokapis.com/v2/video/list/';
 const USER_INFO_URL = 'https://open.tiktokapis.com/v2/user/info/';
 const STATUS_URL = 'https://open.tiktokapis.com/v2/post/publish/status/fetch/';
 export const TT_VIDEO_FIELDS = 'id,view_count,like_count,comment_count,share_count';
 /** Na primeira coleta de um `publish_id`, o link do vídeo também (o username não fica guardado). */
 const TT_RESOLVE_FIELDS = `${TT_VIDEO_FIELDS},share_url`;
+
+/** Campos da lista de vídeos (spec 15, seção 2). */
+export const TT_LIST_FIELDS =
+  'id,create_time,video_description,title,share_url,cover_image_url,view_count,like_count,comment_count,share_count';
+/** Máximo da API por página de `video/list`. */
+const TT_LIST_PAGE_MAX = 20;
 
 /**
  * Id de vídeo do TikTok: só dígitos. Quando o `PUBLISH_COMPLETE` vem sem id público (vídeo privado,
@@ -50,6 +64,31 @@ const videoQuerySchema = z.object({
       .default([]),
   }),
 });
+
+const videoListSchema = z.object({
+  data: z.object({
+    videos: z
+      .array(
+        z.object({
+          id: z.union([z.string(), z.number()]),
+          create_time: z.number(),
+          video_description: z.string().optional(),
+          title: z.string().optional(),
+          share_url: z.string().optional(),
+          cover_image_url: z.string().optional(),
+          view_count: z.number().optional(),
+          like_count: z.number().optional(),
+          comment_count: z.number().optional(),
+          share_count: z.number().optional(),
+        }),
+      )
+      .default([]),
+    cursor: z.union([z.number(), z.string()]).optional(),
+    has_more: z.boolean().optional(),
+  }),
+});
+
+type TikTokListedVideo = z.output<typeof videoListSchema>['data']['videos'][number];
 
 const statusSchema = z.object({
   data: z.object({
@@ -200,4 +239,66 @@ export class TikTokInsights implements SocialInsights {
     // O TikTok não dá alcance nem visualizações diárias da conta (decisão 4).
     return { followers: count(user.follower_count), days: [] };
   }
+
+  /** O TikTok não dá alcance, visualizações nem seguidores de dias passados (decisão 4 da spec 15). */
+  accountHistory(
+    _credentials: PublishCredentials,
+    _range: { since: Date; until: Date },
+  ): Promise<AccountHistoryDay[]> {
+    return Promise.resolve([]);
+  }
+
+  /** Vídeos do perfil, do mais novo ao mais velho, com os contadores da própria lista (HIS-02.1, HIS-03.1). */
+  async listNativePosts(
+    credentials: PublishCredentials,
+    { since, cursor, limit }: ListNativePostsOptions,
+  ): Promise<NativePostPage> {
+    const posts: NativePost[] = [];
+    let next = cursor;
+    const url = new URL(VIDEO_LIST_URL);
+    url.search = new URLSearchParams({ fields: TT_LIST_FIELDS }).toString();
+    while (posts.length < limit) {
+      const response = await socialRequest({
+        provider: 'TIKTOK',
+        operation: 'tt_video_list',
+        url,
+        method: 'POST',
+        headers: { Authorization: `Bearer ${credentials.accessToken}` },
+        json: {
+          max_count: pageSize(limit, posts.length, TT_LIST_PAGE_MAX),
+          ...(next ? { cursor: Number(next) } : {}),
+        },
+        keepLargeIntegers: true,
+        isRateLimit,
+      });
+      check(response);
+      const page = parse(videoListSchema, response.body).data;
+      for (const video of page.videos) {
+        const publishedAt = video.create_time * 1000;
+        // A lista vem do mais novo ao mais velho: passou de `since`, acabou.
+        if (publishedAt < since.getTime()) return { posts, nextCursor: null };
+        posts.push(toNativePost(video, publishedAt));
+      }
+      next = page.has_more && page.cursor !== undefined ? String(page.cursor) : null;
+      if (!next || page.videos.length === 0) return { posts, nextCursor: null };
+    }
+    return { posts, nextCursor: next };
+  }
 }
+
+const toNativePost = (video: TikTokListedVideo, publishedAt: number): NativePost => ({
+  externalId: String(video.id),
+  publishedAt: new Date(publishedAt),
+  caption: video.video_description || video.title || '',
+  format: 'VIDEO',
+  permalink: permalinkOf(video.share_url),
+  coverUrl: httpsUrl(video.cover_image_url),
+  metrics: {
+    views: count(video.view_count),
+    reach: null,
+    likes: count(video.like_count),
+    comments: count(video.comment_count),
+    shares: count(video.share_count),
+    saves: null,
+  },
+});

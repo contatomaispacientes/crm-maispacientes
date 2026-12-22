@@ -89,7 +89,81 @@ export interface SocialInsights {
    * fronteiras de dia da Meta (`lastCompleteMetaDays`).
    */
   accountMetrics(credentials: PublishCredentials, since: Date, until: Date): Promise<AccountMetrics>;
+  /**
+   * Posts da conta na rede publicados a partir de `since`, do mais novo ao mais velho (spec 15,
+   * seção 2). Devolve no máximo `limit`; `nextCursor` continua de onde parou e é `null` no fim da
+   * lista ou ao passar de `since`.
+   */
+  listNativePosts(credentials: PublishCredentials, options: ListNativePostsOptions): Promise<NativePostPage>;
+  /**
+   * Histórico diário da conta em `[since, until)`, no dia da rede (spec 15, HIS-03.4/03.5). Só os
+   * dias que a rede devolveu; seguidores só onde a rede permite reconstruir (YouTube).
+   */
+  accountHistory(
+    credentials: PublishCredentials,
+    range: { since: Date; until: Date },
+  ): Promise<AccountHistoryDay[]>;
 }
+
+// ── Histórico (spec 15) ─────────────────────────────────────────────────────────────────────
+
+export interface ListNativePostsOptions {
+  since: Date;
+  cursor: string | null;
+  limit: number;
+}
+
+export interface NativePost {
+  externalId: string;
+  publishedAt: Date;
+  caption: string;
+  format: PostFormat;
+  permalink: string | null;
+  /** URL `https` da capa na rede, só para o servidor baixar (ADR-006). Nunca vai a log. */
+  coverUrl: string | null;
+  /** Quando a própria lista já traz as contagens (Instagram parcial, TikTok, YouTube). */
+  metrics: MetricValues | null;
+}
+
+export interface NativePostPage {
+  posts: NativePost[];
+  nextCursor: string | null;
+}
+
+export interface AccountHistoryDay {
+  /** `YYYY-MM-DD` no dia da rede (Meta e Google: Pacífico), como em `AccountDay`. */
+  date: string;
+  reach: number | null;
+  views: number | null;
+  followers: number | null;
+}
+
+/** Tamanho da próxima página: o que falta para `limit`, sem passar do máximo da rede. */
+export const pageSize = (limit: number, collected: number, max: number) =>
+  Math.max(1, Math.min(max, limit - collected));
+
+/** Só URLs `https` (capa e link): o resto vira `null`. */
+export const httpsUrl = (value: string | null | undefined): string | null => {
+  if (!value) return null;
+  try {
+    return new URL(value).protocol === 'https:' ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Janelas de até `days` dias da rede dentro de `[since, until)`, em fronteiras de dia da Meta. */
+export const metaRangeWindows = (since: Date, until: Date, days: number) => {
+  const windows: { since: Date; until: Date }[] = [];
+  let start = since;
+  while (start < until) {
+    const next = metaDayStart(addDays(metaDate(start), days));
+    const end = next < until ? next : until;
+    windows.push({ since: start, until: end });
+    start = end;
+  }
+  return windows;
+};
 
 /**
  * A conta não deu a permissão de métricas (`#10`/`#200` nesta chamada). Ao contrário da regra geral
@@ -127,6 +201,20 @@ export class InsightsMetricRejectedError extends Error {
   }
 }
 
+/** Subcódigo da Meta para mídia publicada antes da conversão em conta profissional (⚠ sandbox). */
+export const MEDIA_BEFORE_BUSINESS_SUBCODE = 2108006;
+
+/**
+ * Uso interno do adapter do Instagram: a mídia é anterior à conta profissional e não tem insights
+ * (spec 15, seção 2). Ficam só as contagens dos campos da mídia.
+ */
+export class InsightsMediaBeforeBusinessError extends Error {
+  constructor() {
+    super('Mídia anterior à conta profissional');
+    this.name = 'InsightsMediaBeforeBusinessError';
+  }
+}
+
 /**
  * Mapa de erro das chamadas de métricas, consultado antes da regra geral de `meta-graph.ts`
  * (`#190` → `ProviderAuthError`; limite e 5xx → `ProviderTemporaryError`).
@@ -141,9 +229,19 @@ export const insightsErrorMap =
     if (error.code === 100 && error.error_subcode === 33) {
       return scope === 'post' ? new InsightsTargetGoneError() : undefined;
     }
+    if (scope === 'post' && error.code === 100 && error.error_subcode === MEDIA_BEFORE_BUSINESS_SUBCODE) {
+      return new InsightsMediaBeforeBusinessError();
+    }
     if (error.code === 100 && !options.fallback) return new InsightsMetricRejectedError();
     return undefined;
   };
+
+/**
+ * Mapa de erro das listas do histórico (spec 15): permissão negada encerra a importação como
+ * `PARTIAL` (não vira reconexão); o resto segue a regra geral de `meta-graph.ts`.
+ */
+export const listErrorMap = (error: MetaError): Error | undefined =>
+  error.code === 10 || error.code === 200 ? new InsightsPermissionError() : undefined;
 
 const insightItemSchema = z.object({
   name: z.string(),

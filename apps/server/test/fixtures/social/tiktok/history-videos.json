@@ -1,0 +1,68 @@
+{
+  "page1": {
+    "data": {
+      "videos": [
+        {
+          "id": "7450000000000000011",
+          "create_time": 1766239200,
+          "video_description": "Dica rápida sobre gastrite #saude",
+          "title": "Dica rápida",
+          "share_url": "https://www.tiktok.com/@clinica/video/7450000000000000011?utm_source=x",
+          "cover_image_url": "https://p16-sign.tiktokcdn-us.com/obj/cover-1.jpeg?x-expires=1&x-signature=y",
+          "view_count": 5400,
+          "like_count": 320,
+          "comment_count": 14,
+          "share_count": 9
+        },
+        {
+          "id": "7450000000000000012",
+          "create_time": 1765375200,
+          "video_description": "",
+          "title": "Só com título",
+          "share_url": "https://www.tiktok.com/@clinica/video/7450000000000000012",
+          "view_count": 800,
+          "like_count": 41,
+          "comment_count": 2,
+          "share_count": 0
+        }
+      ],
+      "cursor": 1765375200000,
+      "has_more": true
+    },
+    "error": { "code": "ok", "message": "", "log_id": "20261222000000FAKE" }
+  },
+  "page2": {
+    "data": {
+      "videos": [
+        {
+          "id": "7450000000000000013",
+          "create_time": 1764511200,
+          "video_description": "Exame de endoscopia",
+          "share_url": "https://www.tiktok.com/@clinica/video/7450000000000000013",
+          "cover_image_url": "https://p16-sign.tiktokcdn-us.com/obj/cover-3.jpeg?x-expires=1&x-signature=y",
+          "view_count": 1200,
+          "like_count": 70,
+          "comment_count": 5,
+          "share_count": 3
+        },
+        {
+          "id": "7450000000000000014",
+          "create_time": 1733000000,
+          "video_description": "Vídeo antes do período",
+          "share_url": "https://www.tiktok.com/@clinica/video/7450000000000000014",
+          "view_count": 300,
+          "like_count": 10,
+          "comment_count": 0,
+          "share_count": 0
+        }
+      ],
+      "cursor": 1733000000000,
+      "has_more": true
+    },
+    "error": { "code": "ok", "message": "", "log_id": "20261222000000FAKE" }
+  },
+  "last": {
+    "data": { "videos": [], "cursor": 0, "has_more": false },
+    "error": { "code": "ok", "message": "", "log_id": "20261222000000FAKE" }
+  }
+}

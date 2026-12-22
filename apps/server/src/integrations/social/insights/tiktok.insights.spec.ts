@@ -259,3 +259,105 @@ describe('TikTokInsights.accountMetrics', () => {
     });
   });
 });
+
+describe('TikTokInsights.listNativePosts (spec 15)', () => {
+  const history = fixture('history-videos');
+  const sinceList = new Date('2025-01-01T00:00:00Z');
+
+  it('[HIS-02.1] pagina por cursor (20 por página), formato VIDEO e para ao passar de since', async () => {
+    const calls = api(ok(history.page1), ok(history.page2));
+
+    const result = await insights.listNativePosts(credentials, {
+      since: sinceList,
+      cursor: null,
+      limit: 100,
+    });
+
+    expect(result.nextCursor).toBeNull();
+    expect(result.posts.map((post) => post.externalId)).toEqual([
+      '7450000000000000011',
+      '7450000000000000012',
+      '7450000000000000013',
+    ]);
+    expect(result.posts.every((post) => post.format === 'VIDEO')).toBe(true);
+    expect(result.posts[0]).toMatchObject({
+      publishedAt: new Date(1766239200 * 1000),
+      caption: 'Dica rápida sobre gastrite #saude',
+      // Sem os parâmetros de rastreio do `share_url`.
+      permalink: 'https://www.tiktok.com/@clinica/video/7450000000000000011',
+      coverUrl: 'https://p16-sign.tiktokcdn-us.com/obj/cover-1.jpeg?x-expires=1&x-signature=y',
+    });
+    // Descrição vazia usa o título; capa ausente fica nula.
+    expect(result.posts[1]).toMatchObject({ caption: 'Só com título', coverUrl: null });
+
+    expect(calls).toHaveLength(2);
+    const [first, second] = calls;
+    expect(first!.method).toBe('POST');
+    expect(`${first!.url.origin}${first!.url.pathname}`).toBe('https://open.tiktokapis.com/v2/video/list/');
+    expect(first!.url.searchParams.get('fields')).toBe(
+      'id,create_time,video_description,title,share_url,cover_image_url,view_count,like_count,comment_count,share_count',
+    );
+    expect(first!.body).toEqual({ max_count: 20 });
+    expect(second!.body).toEqual({ max_count: 20, cursor: 1765375200000 });
+    expect(first!.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    expect(first!.url.toString()).not.toContain(TOKEN);
+  });
+
+  it('[HIS-03.1] métricas da própria lista: views, likes, comments e shares; reach e saves nulos', async () => {
+    const calls = api(ok(history.page1));
+
+    const result = await insights.listNativePosts(credentials, { since: sinceList, cursor: null, limit: 2 });
+
+    expect(result.posts[0]!.metrics).toEqual({
+      views: 5400,
+      reach: null,
+      likes: 320,
+      comments: 14,
+      shares: 9,
+      saves: null,
+    });
+    // Sem chamada extra por vídeo; o cursor continua de onde parou.
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body).toEqual({ max_count: 2 });
+    expect(result.nextCursor).toBe('1765375200000');
+  });
+
+  it('[HIS-02.1] has_more falso encerra; o cursor recebido vai no corpo', async () => {
+    const calls = api(ok(history.last));
+
+    const result = await insights.listNativePosts(credentials, {
+      since: sinceList,
+      cursor: '1733000000000',
+      limit: 20,
+    });
+
+    expect(result).toEqual({ posts: [], nextCursor: null });
+    expect(calls[0]!.body).toEqual({ max_count: 20, cursor: 1733000000000 });
+  });
+
+  it('[HIS-02.1] escopo negado vira InsightsPermissionError; token inválido pede reconexão', async () => {
+    api(fail('scope_not_authorized', 401));
+    await expect(
+      insights.listNativePosts(credentials, { since: sinceList, cursor: null, limit: 20 }),
+    ).rejects.toBeInstanceOf(InsightsPermissionError);
+
+    api(fail('access_token_invalid', 401));
+    await expect(
+      insights.listNativePosts(credentials, { since: sinceList, cursor: null, limit: 20 }),
+    ).rejects.toBeInstanceOf(ProviderAuthError);
+
+    api(fail('rate_limit_exceeded', 429));
+    await expect(
+      insights.listNativePosts(credentials, { since: sinceList, cursor: null, limit: 20 }),
+    ).rejects.toBeInstanceOf(ProviderTemporaryError);
+  });
+});
+
+describe('TikTokInsights.accountHistory (spec 15)', () => {
+  it('[HIS-03.5] não há histórico diário no TikTok: vazio, sem chamar a rede', async () => {
+    const calls = api();
+
+    await expect(insights.accountHistory(credentials, { since, until })).resolves.toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+});
