@@ -324,6 +324,17 @@ describe('composer: post publicado na rede', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/l/${LOCATION_A}/calendario`));
   });
 
+  it('[HIS-02.9] o post nativo sem capa não mostra "problemas para corrigir" (nada a agendar)', async () => {
+    // Achado no E2E da tarefa 7: o Instagram sem mídia caía na validação de agendamento.
+    postRoutes();
+    renderApp(`/l/${LOCATION_A}/posts/${NATIVE_ID}`);
+    await screen.findByRole('region', { name: 'Publicado na rede' });
+    await screen.findByRole('textbox', { name: 'Legenda' });
+
+    expect(screen.queryByText(/problemas? para corrigir/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/leva 1 mídia|precisa de/i)).not.toBeInTheDocument();
+  });
+
   it('[HIS-02.9] o composer do post nativo não tem violações de acessibilidade', async () => {
     postRoutes();
     const { container } = renderApp(`/l/${LOCATION_A}/posts/${NATIVE_ID}`);

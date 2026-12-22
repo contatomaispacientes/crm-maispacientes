@@ -4,12 +4,13 @@
  *   tsx ../../e2e/fixtures/db-setup.ts <arquivo-de-saída.json>
  *   tsx ../../e2e/fixtures/db-setup.ts --clean   (global-teardown: apaga os posts do E2E)
  *
- * Agência própria ("Agência E2E"), isolada da agência do seed: oito sub-contas, oito MANAGER, um
+ * Agência própria ("Agência E2E"), isolada da agência do seed: nove sub-contas, nove MANAGER, um
  * EDITOR e um VIEWER (um login por arquivo de teste, para não esbarrar no limite de login nem na
  * rotação do refresh), um
  * OWNER com 2 etapas (segredo TOTP fixo do E2E, cifrado com a `TOKEN_ENCRYPTION_KEY` de dev), contas
  * falsas ACTIVE (as quatro redes na principal, só o Facebook nas outras; sem grant nem token: o
- * publisher é o falso, com `NODE_ENV=test`).
+ * publisher é o falso, com `NODE_ENV=test`; o Instagram da sub-conta do histórico tem um grant com
+ * token falso, que a importação da spec 15 lê).
  * A cada execução apaga os posts, as filas, as categorias e tags, as metas e os ajustes de alerta, as importações, os links de aprovação e o envio mensal das
  * sub-contas E2E, as notificações, as preferências de e-mail e as conexões do Claude da Agência E2E, volta o modo de aprovação a `NONE` (os outros E2E assumem sem aprovação) e recria
  * os posts de base.
@@ -42,6 +43,7 @@ const LOCATIONS = [
   E2E.labelsLocationId,
   E2E.goalsLocationId,
   E2E.mcpLocationId,
+  E2E.historyLocationId,
 ] as const;
 
 /**
@@ -66,7 +68,46 @@ async function clearPosts(prisma: AppPrismaService, locationId: string) {
     await tx.locationGoal.deleteMany({ where: { locationId } });
     await tx.locationAlertSettings.deleteMany({ where: { locationId } });
     await tx.location.update({ where: { id: locationId }, data: { approvalMode: 'NONE' } });
+    if (locationId === E2E.historyLocationId) {
+      // Spec 15: importações, capas importadas, série diária e a marca do mais recente visto
+      // (`native_seen_at`) começam do zero, para os contadores do teste valerem a cada execução.
+      await tx.historyImport.deleteMany({ where: { locationId } });
+      await tx.asset.deleteMany({ where: { locationId, imported: true } });
+      await tx.accountMetricsDaily.deleteMany({ where: { locationId } });
+      await tx.metricSync.deleteMany({ where: { locationId } });
+    }
   });
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Posts nativos que o worker do E2E põe no Instagram falso (spec 15): quatro dentro dos 12 meses,
+ * um com o mesmo id da rede do post já publicado pelo CRM (ignorado, HIS-02.2) e um de 400 dias,
+ * fora do período. As datas ficam em `publishedAt` (ISO), relativas a agora.
+ */
+const HISTORY_SYSTEM_EXTERNAL_ID = 'e2e-historico-publicado-pelo-crm';
+function historyNatives(now: number) {
+  const native = (key: string, days: number, caption: string, format: string) => ({
+    externalId: `e2e-historico-${key}`,
+    publishedAt: new Date(now - days * DAY_MS - 2 * 60 * 60 * 1000).toISOString(),
+    caption,
+    format,
+    permalink: `https://www.instagram.com/p/e2e-historico-${key}/`,
+    coverUrl: null,
+    metrics: null,
+  });
+  return [
+    native('reel', 3, 'E2E nativo reel da clínica', 'REEL'),
+    native('foto', 10, 'E2E nativo foto da equipe', 'PHOTO'),
+    native('carrossel', 20, 'E2E nativo carrossel de dicas', 'CAROUSEL'),
+    native('antigo', 200, 'E2E nativo antigo do ano', 'PHOTO'),
+    {
+      ...native('crm', 5, 'Legenda da rede que não deve entrar', 'PHOTO'),
+      externalId: HISTORY_SYSTEM_EXTERNAL_ID,
+    },
+    native('fora', 400, 'E2E nativo fora do período', 'PHOTO'),
+  ];
 }
 
 /** Primeiro dia (`AAAA-MM-01`) do mês `offset` meses depois do atual, no fuso da sub-conta. */
@@ -124,6 +165,7 @@ async function main() {
           [E2E.labelsLocationId, 'E2E Categorias'],
           [E2E.goalsLocationId, 'E2E Metas'],
           [E2E.mcpLocationId, 'E2E Claude'],
+          [E2E.historyLocationId, 'E2E Histórico'],
         ] as const) {
           await tx.location.upsert({
             where: { id },
@@ -143,6 +185,7 @@ async function main() {
           ['metas', E2E.goalsEmail, E2E.goalsLocationId, 'MANAGER'],
           ['metas-leitura', E2E.goalsViewerEmail, E2E.goalsLocationId, 'VIEWER'],
           ['claude', E2E.mcpMemberEmail, E2E.mcpLocationId, 'MANAGER'],
+          ['historico', E2E.historyEmail, E2E.historyLocationId, 'MANAGER'],
         ] as const) {
           const found = await tx.user.findUnique({ where: { email } });
           if (found && found.agencyId !== E2E.agencyId)
@@ -208,7 +251,12 @@ async function main() {
       accountIds[locationId] = await runInTenant({ agencyId: E2E.agencyId, locationId }, () =>
         prisma.tenantTransaction(async (tx) => {
           const ids: Record<string, string> = {};
-          const wanted = locationId === E2E.locationId ? ACCOUNTS : ACCOUNTS.slice(0, 1);
+          const wanted =
+            locationId === E2E.locationId
+              ? ACCOUNTS
+              : locationId === E2E.historyLocationId
+                ? ACCOUNTS.filter((a) => a.platform === 'INSTAGRAM')
+                : ACCOUNTS.slice(0, 1);
           for (const account of wanted) {
             const externalId = `e2e-${locationId.slice(-2)}-${account.platform.toLowerCase()}`;
             const row = await tx.socialAccount.upsert({
@@ -229,6 +277,43 @@ async function main() {
               update: { status: 'ACTIVE', statusReason: null, name: account.name },
             });
             ids[account.platform] = row.id;
+            if (locationId === E2E.historyLocationId) {
+              // A importação lê o token pelo grant (GrantTokensService): o Instagram do histórico
+              // ganha um grant ACTIVE com um token falso cifrado. O adapter é o falso (NODE_ENV=test).
+              // O token é cifrado de novo a cada execução: um grant que sobrou no banco de dev,
+              // cifrado com outra chave, faria a importação falhar ao decifrar.
+              const externalUserId = 'e2e-historico-pessoa';
+              const accessTokenEnc = new SecretCipher({ TOKEN_ENCRYPTION_KEY: encryptionKey }).encrypt(
+                'token-falso-do-e2e',
+              );
+              const existing = await tx.socialGrant.findFirst({
+                where: { locationId, authProvider: 'META_FACEBOOK', externalUserId, status: 'ACTIVE' },
+              });
+              const grant = existing
+                ? await tx.socialGrant.update({
+                    where: { id: existing.id },
+                    data: { accessTokenEnc, refreshTokenEnc: null, accessExpiresAt: null },
+                  })
+                : await tx.socialGrant.create({
+                    data: {
+                      locationId,
+                      authProvider: 'META_FACEBOOK',
+                      externalUserId,
+                      status: 'ACTIVE',
+                      accessTokenEnc,
+                      scopes: [],
+                      createdByUserId: data.users['historico']!,
+                    },
+                  });
+              await tx.socialAccount.update({
+                where: { id: row.id },
+                data: {
+                  grantId: grant.id,
+                  name: 'Instagram Histórico E2E',
+                  connectedByUserId: data.users['historico']!,
+                },
+              });
+            }
           }
           return ids;
         }),
@@ -417,6 +502,39 @@ async function main() {
       }),
     );
 
+    // Histórico (spec 15): um post já publicado pelo CRM no Instagram do histórico, com o mesmo id
+    // da rede de um dos nativos do adapter falso: a importação o ignora (HIS-02.2).
+    const historySystemCaption = 'E2E publicado pelo CRM antes da importação';
+    const historyAccountId = accountIds[E2E.historyLocationId]!['INSTAGRAM']!;
+    await runInTenant({ agencyId: E2E.agencyId, locationId: E2E.historyLocationId }, () =>
+      prisma.tenantTransaction(async (tx) => {
+        const locationId = E2E.historyLocationId;
+        const post = await tx.post.create({
+          data: {
+            locationId,
+            caption: historySystemCaption,
+            searchText: normalizeSearch(historySystemCaption),
+            createdBy: data.users['historico']!,
+          },
+        });
+        const publishedAt = new Date(Date.now() - 5 * DAY_MS - 2 * 60 * 60 * 1000);
+        await tx.postTarget.create({
+          data: {
+            postId: post.id,
+            locationId,
+            accountId: historyAccountId,
+            platform: 'INSTAGRAM',
+            format: 'PHOTO',
+            status: 'PUBLISHED',
+            attempt: 1,
+            runAt: publishedAt,
+            publishedAt,
+            externalId: HISTORY_SYSTEM_EXTERNAL_ID,
+          },
+        });
+      }),
+    );
+
     writeFileSync(
       out,
       JSON.stringify(
@@ -433,6 +551,12 @@ async function main() {
             marked: { id: markedId, caption: labelsCaptions[0] },
             other: { id: otherId, caption: labelsCaptions[1] },
             publishedCategory,
+          },
+          history: {
+            accountId: historyAccountId,
+            accountName: 'Instagram Histórico E2E',
+            systemCaption: historySystemCaption,
+            natives: historyNatives(Date.now()),
           },
         },
         null,
