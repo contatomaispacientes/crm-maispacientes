@@ -200,6 +200,8 @@ export class AssetsService {
     const where: Prisma.AssetWhereInput = {
       locationId,
       status: 'READY',
+      // HIS-02.5: a capa importada da rede fica fora da Mídia (e do `listar_midia` do conector).
+      imported: false,
       kind,
       ...(search && { fileName: { contains: escapeLike(search), mode: 'insensitive' } }),
     };
@@ -236,11 +238,18 @@ export class AssetsService {
           locationId,
           post: {
             deletedAt: null,
-            targets: { some: { status: { in: [...OPEN_TARGET_STATUSES] } } },
             OR: [
-              { isSeriesTemplate: false },
-              { templateOf: { is: { endedAt: null } } },
-              { queueItemOf: { isNot: null } },
+              // HIS-02.5: a capa de um post importado da rede (já publicado) segue em uso enquanto
+              // ele estiver no CRM.
+              { native: true },
+              {
+                targets: { some: { status: { in: [...OPEN_TARGET_STATUSES] } } },
+                OR: [
+                  { isSeriesTemplate: false },
+                  { templateOf: { is: { endedAt: null } } },
+                  { queueItemOf: { isNot: null } },
+                ],
+              },
             ],
           },
         },

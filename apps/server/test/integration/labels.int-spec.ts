@@ -858,7 +858,11 @@ describe('filtros (CAT-04.2)', () => {
     });
     expect(calendar.body.days).toEqual([{ date: day, count: 1 }]);
 
-    const bad = await api.calendar(`${range}&origins=NATIVE`);
+    // Spec 15: `NATIVE` é uma origem válida (nenhum post nativo aqui); fora da lista → 400.
+    const native = await api.calendar(`${range}&origins=NATIVE`);
+    expect(native.status).toBe(200);
+    expect(native.body.items).toEqual([]);
+    const bad = await api.calendar(`${range}&origins=OUTRA`);
     expect(bad.status).toBe(400);
   });
 });

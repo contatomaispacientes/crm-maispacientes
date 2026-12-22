@@ -41,6 +41,7 @@ const base = (): MonthlyReportData => ({
       publishedAt: '2027-03-10T13:00:00.000Z',
       platform: 'INSTAGRAM',
       captionExcerpt: 'Cuidados com a pele no verão',
+      origin: 'COMPOSER',
       reach: 4_000,
       engagement: 321,
     },
@@ -48,6 +49,7 @@ const base = (): MonthlyReportData => ({
       publishedAt: '2027-03-02T02:00:00.000Z',
       platform: 'FACEBOOK',
       captionExcerpt: 'Legenda\ncom quebra',
+      origin: 'NATIVE',
       reach: null,
       engagement: 12,
     },
@@ -160,6 +162,13 @@ describe('monthly-report.pdf', () => {
     expect(text).not.toContain('TIKTOK');
     expect(text).not.toContain('YOUTUBE');
     expect(SOURCES_TEXT).toBe('dados de Instagram, Facebook, TikTok e YouTube');
+  });
+
+  it('[HIS-03.7] top posts com a coluna Origem, "Publicado na rede" no importado', async () => {
+    const text = pdfText(await renderMonthlyReport(base()));
+    expect(text).toContain('Origem');
+    expect(text).toContain('Composer');
+    expect(text).toContain('Publicado na rede');
   });
 
   it('[REL-03.1] formatos pt-BR', () => {

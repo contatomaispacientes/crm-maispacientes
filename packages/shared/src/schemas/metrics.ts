@@ -187,6 +187,8 @@ export interface MetricsPostItem {
   tags?: LabelTag[];
   /** Origem deduzida (CAT-03.6). Opcional até o servidor preencher (tarefa 4 da spec 12). */
   origin?: PostOrigin;
+  /** Post importado da rede (spec 15, HIS-02.9); o servidor sempre preenche. */
+  native?: boolean;
 }
 
 export interface MetricsBreakdownGroup {

@@ -47,6 +47,7 @@ import { changePostLabels, resolveTagNames } from '../labels/label-store';
 import { LabelsService } from '../labels/labels.service';
 import { AssetsService } from '../media/assets.service';
 import { CalendarService } from '../posts/calendar.service';
+import { assertNotNative } from '../posts/posts.errors';
 import { PostsService } from '../posts/posts.service';
 import { McpToolFailure, toMcpToolError } from './mcp-errors';
 import { McpMediaService } from './mcp-media.service';
@@ -356,6 +357,8 @@ export class McpToolsService {
       const accountIds = args.contas?.map((conta) => conta.conta_id);
       try {
         const current = await this.posts.get(location.id, args.post_id);
+        // HIS-02.7: post importado da rede é somente leitura (antes do status: ele já é publicado).
+        assertNotNative({ native: current.native === true });
         if (!OPEN_POST_STATUSES.has(current.status))
           throw McpToolFailure.of('MCP_POST_NOT_EDITABLE', 'post_id');
         // Com o cliente ou aprovado por ele: a edição levaria o post (de volta) ao link do cliente.
@@ -409,6 +412,8 @@ export class McpToolsService {
     return this.tenant.enter(call, args.subconta_id, 'POSTS_EDIT', async (location, role) => {
       try {
         const current = await this.posts.get(location.id, args.post_id);
+        // HIS-02.7: o conector não remove post importado da rede ("Remover do CRM" é só da tela).
+        assertNotNative({ native: current.native === true });
         if (!OPEN_POST_STATUSES.has(current.status))
           throw McpToolFailure.of('MCP_POST_NOT_DELETABLE', 'post_id');
         if (mcpPostInClientApproval(location.approvalMode, current.approvalStatus))

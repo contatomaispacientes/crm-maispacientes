@@ -5,6 +5,8 @@ import {
   goalValueLabel,
   type MetricPlatform,
   PLATFORM_LABELS,
+  POST_ORIGIN_LABELS,
+  type PostOrigin,
   zonedParts,
 } from '@crmsociais/shared';
 import PDFDocument from 'pdfkit';
@@ -32,6 +34,8 @@ export interface ReportTopPost {
   publishedAt: string;
   platform: MetricPlatform;
   captionExcerpt: string;
+  /** HIS-03.7: origem do post (CAT-03.6), "Publicado na rede" no importado. */
+  origin: PostOrigin;
   reach: number | null;
   engagement: number | null;
 }
@@ -352,7 +356,8 @@ function topPosts(
   const columns: Array<{ title: string; width: number; align: Align }> = [
     { title: 'Data', width: 62, align: 'left' },
     { title: 'Rede', width: 62, align: 'left' },
-    { title: 'Legenda', width: width - 62 - 62 - 70 - 80, align: 'left' },
+    { title: 'Legenda', width: width - 62 - 62 - 86 - 70 - 80, align: 'left' },
+    { title: 'Origem', width: 86, align: 'left' },
     { title: 'Alcance', width: 70, align: 'right' },
     { title: 'Engajamento', width: 80, align: 'right' },
   ];
@@ -385,6 +390,7 @@ function topPosts(
         PLATFORM_LABELS[post.platform],
         // Uma linha só: quebras de linha da legenda viram espaço.
         post.captionExcerpt.replace(/\s+/g, ' ').trim() || NO_VALUE,
+        POST_ORIGIN_LABELS[post.origin],
         formatCount(post.reach),
         formatCount(post.engagement),
       ],

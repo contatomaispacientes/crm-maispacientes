@@ -247,7 +247,9 @@ export interface PostSummary {
   thumbnailAssetId: string | null;
   thumbnail: PostThumbnail | null;
   mediaCount: number;
-  targets: Pick<PostTargetView, 'id' | 'accountId' | 'platform' | 'status'>[];
+  /** `permalink`: link do post na rede ("Ver na rede" do nativo, HIS-02.9); o servidor sempre preenche. */
+  targets: (Pick<PostTargetView, 'id' | 'accountId' | 'platform' | 'status'> &
+    Partial<Pick<PostTargetView, 'permalink'>>)[];
   createdBy: { id: string; name: string };
   updatedAt: string;
   /** Série de repetição do post (LOP-02.6); `null` fora de série. */
@@ -260,6 +262,11 @@ export interface PostSummary {
   labels?: PostLabels;
   /** Origem deduzida (CAT-03.6). Opcional até o servidor preencher (tarefa 3 da spec 12). */
   origin?: PostOrigin;
+  /**
+   * Post importado da rede (spec 15, HIS-02.9): somente leitura, com o selo "Publicado na rede".
+   * Opcional no tipo para os dados de teste da web; o servidor sempre preenche.
+   */
+  native?: boolean;
 }
 
 /** Regra da série vista de uma ocorrência (seção 3.4). */
@@ -336,7 +343,9 @@ export interface CalendarItem {
   thumbnail: PostThumbnail | null;
   mediaCount: number;
   targets: Array<
-    Pick<PostTargetView, 'id' | 'accountId' | 'platform' | 'status' | 'holdReason' | 'failureReason'>
+    Pick<PostTargetView, 'id' | 'accountId' | 'platform' | 'status' | 'holdReason' | 'failureReason'> &
+      /** Link do post na rede ("Ver na rede" do nativo, HIS-02.9); o servidor sempre preenche. */
+      Partial<Pick<PostTargetView, 'permalink'>>
   >;
   /** Algum destino a menos de `POST_CONFLICT_WINDOW_MIN` de outro da mesma conta (CMP-02.5). */
   conflict: boolean;
@@ -352,6 +361,11 @@ export interface CalendarItem {
   labels?: PostLabels;
   /** Origem deduzida (CAT-03.6). Opcional até o servidor preencher (tarefa 3 da spec 12). */
   origin?: PostOrigin;
+  /**
+   * Post importado da rede (spec 15, HIS-02.9): somente leitura, com o selo "Publicado na rede".
+   * Opcional no tipo para os dados de teste da web; o servidor sempre preenche.
+   */
+  native?: boolean;
 }
 
 export interface CalendarResponse {

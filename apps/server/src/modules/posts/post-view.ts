@@ -41,7 +41,7 @@ export const POST_SUMMARY_INCLUDE = {
   _count: { select: { media: true } },
   targets: {
     orderBy: TARGET_ORDER,
-    select: { id: true, accountId: true, platform: true, status: true },
+    select: { id: true, accountId: true, platform: true, status: true, permalink: true },
   },
   // Categoria e tags (CAT-04.1).
   ...LABELS_SELECT,
@@ -91,6 +91,7 @@ export function toPostDetail(post: PostWithDetail, mediaPublicUrl: string): Post
     approvalMode: post.location.approvalMode,
     labels: labelsOf(post),
     origin: originOf(post),
+    native: post.native,
     targets: post.targets.map((target) => ({
       id: target.id,
       accountId: target.accountId,
@@ -132,5 +133,6 @@ export function toPostSummary(post: PostWithSummary, mediaPublicUrl: string): Po
     approvalStatus: post.approvalStatus,
     labels: labelsOf(post),
     origin: originOf(post),
+    native: post.native,
   };
 }
