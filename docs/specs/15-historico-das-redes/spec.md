@@ -1,0 +1,317 @@
+# 15 — Histórico das redes (posts feitos fora da plataforma) (modo entrega) · Spec
+
+> Status: **Em revisão** (22/12/2026, modo entrega) · Prefixo: `HIS` · Depende de: 01 (Conexões), 04 (Métricas), 10 (Métricas TikTok/YouTube), 12 (Origem) · Afeta: 03 (calendário e lista), 06 (melhor horário), 07 (relatórios e visão da agência), 13 (metas), 14 (conector MCP) · Marco: O2 (estatísticas confiáveis) e O5 (loop inteligente)
+> Modo entrega: um documento só (requisitos, design e tarefas), aprovado uma vez. Pedida pelo dono em 22/12/2026, depois de ver a Vila Gastro com "2 publicações" num perfil de 20 posts: "importar os dados de antes da plataforma de todos os perfis de redes sociais". É exceção à regra de não abrir specs antes do piloto, como a spec 14.
+
+## 1. Contexto e escopo
+
+Hoje as Estatísticas só contam os posts **publicados pelo sistema**. A spec 04 deixou de fora os "posts nativos", feitos direto na rede ou em outra ferramenta. O resultado é um painel que não bate com o perfil: KPIs, ranking, "Desempenho por", melhor horário, metas e o PDF mensal enxergam só uma parte do que o cliente publicou. Quem conecta um cliente novo começa com o painel vazio, mesmo que o perfil tenha anos de conteúdo.
+
+**Entra:**
+- **Importar o histórico** de cada conta conectada (Instagram, Facebook, TikTok, YouTube):
+  - os posts dela num período escolhido (3, 6, 12 ou 24 meses), com legenda, data, formato, link e capa;
+  - as métricas atuais de cada post, nas mesmas seis métricas canônicas da spec 04.
+- **Histórico diário da conta** nos últimos 90 dias:
+  - alcance e visualizações diárias, onde a rede oferece (seção 2);
+  - inscritos diários do YouTube, reconstruídos pela Analytics.
+- Três formas de começar a importação:
+  - por conta, em Contas;
+  - em todas as contas da sub-conta;
+  - em todas as sub-contas da agência (OWNER e ADMIN).
+- **Importação automática** ao conectar uma conta nova, com 12 meses.
+- **Novos posts nativos** detectados uma vez por dia em cada conta. Assim o painel não volta a ficar incompleto depois da importação.
+- Posts importados entram como **somente leitura**, com a origem "Publicado na rede":
+  - aparecem no calendário, na lista, nas Estatísticas, no CSV, no PDF, na visão da agência, no melhor horário e nas metas;
+  - podem receber categoria e tags (spec 12);
+  - não podem ser editados, reagendados, publicados de novo nem enviados à aprovação;
+  - "Remover do CRM" esconde o post do sistema e nunca o apaga da rede.
+- Andamento visível (encontrados, importados, ignorados), com opção de cancelar. Uma importação por conta de cada vez.
+
+**Fora desta entrega:**
+- Stories (a API só devolve os das últimas 24 h), lives, anúncios e posts de terceiros (marcações, colaborações em que a conta não é dona).
+- Conteúdo dos comentários, DMs e demografia do público.
+- Histórico de seguidores do Instagram, Facebook e TikTok: nenhuma das três APIs dá o total por dia no passado (decisão 4). Nelas, a série de seguidores começa na conexão.
+- Baixar o vídeo ou as imagens em tamanho cheio. Só a capa entra (decisão 5).
+- Reimportar ou atualizar as métricas de posts antigos depois da importação. O valor guardado é o do dia da importação (decisão 3).
+- Apagar ou editar o post na rede a partir do CRM.
+
+## 2. O que cada rede devolve
+
+Tudo passa pelos adapters de `apps/server/src/integrations/social/insights/*`, com os escopos que a spec 01 já pede. Nenhum escopo novo é necessário.
+
+| Rede | Lista de posts | Métricas do post | Histórico diário da conta (90 dias) |
+| --- | --- | --- | --- |
+| Instagram | `GET /{ig-user-id}/media`, paginado. Campos: `id`, `caption`, `media_type`, `media_product_type`, `permalink`, `timestamp`, `thumbnail_url`/`media_url`, `like_count`, `comments_count` | `postMetrics` atual (insights por mídia). Mídia anterior à conta profissional recusa insights: ficam curtidas e comentários dos campos, e o resto fica nulo | `reach` em janelas de 30 dias; `views` (total_value) um dia por chamada |
+| Facebook | `GET /{page-id}/published_posts`, paginado. Campos: `id`, `message`, `created_time`, `permalink_url`, `full_picture`, `attachments{media_type}` | `postMetrics` atual | Métricas diárias atuais do adapter, em janelas de 30 dias |
+| TikTok | `POST /v2/video/list/` (escopo `video.list`), por cursor, 20 por página. Campos: `id`, `create_time`, `video_description`, `title`, `share_url`, `cover_image_url`, `view_count`, `like_count`, `comment_count`, `share_count` | Os contadores da própria lista (sem chamada extra) | Não há (seguidores só na foto atual, spec 10) |
+| YouTube | `channels.list` (`contentDetails`) para achar a playlist de envios; `playlistItems.list` (50 por página); `videos.list` (`snippet,statistics`, 50 por chamada) | `statistics` do `videos.list` | `views`, `subscribersGained` e `subscribersLost` por dia (Analytics) |
+
+**Mapa de formato:**
+
+| Rede | Como a rede descreve | `post_format` |
+| --- | --- | --- |
+| Instagram | `REELS` | `REEL` |
+| Instagram | `CAROUSEL_ALBUM` | `CAROUSEL` |
+| Instagram | `IMAGE` | `PHOTO` |
+| Instagram | `VIDEO` de feed | `VIDEO` |
+| Facebook | `photo` | `PHOTO` |
+| Facebook | `video` / `video_inline` | `VIDEO` |
+| Facebook | `album` | `CAROUSEL` |
+| Facebook | `share` | `LINK` |
+| Facebook | sem anexo | `TEXT` |
+| TikTok | qualquer vídeo | `VIDEO` |
+| YouTube | qualquer vídeo | `VIDEO` |
+
+**Erros:** os mesmos da coleta da spec 04.
+- Falha de autenticação pede reconexão, sem nova tentativa automática.
+- Falha temporária ou limite de taxa espera, com nova tentativa crescente, até 5 vezes por página.
+- Permissão ausente encerra a importação como `PARTIAL` e explica o motivo em pt-BR.
+
+## 3. Requisitos (EARS)
+
+### HIS-01 — Iniciar e acompanhar
+- HIS-01.1 — Em Contas, cada conta `ACTIVE` DEVE ter "Importar histórico", com a escolha do período (3, 6, 12 ou 24 meses; padrão 12). Contas `NEEDS_REAUTH` ou `DISCONNECTED` DEVEM mostrar o botão desabilitado, com o motivo.
+- HIS-01.2 — "Importar todas" DEVE aparecer em Contas, para todas as contas `ACTIVE` da sub-conta, e em Agência → Sub-contas (OWNER e ADMIN), para todas as sub-contas ativas. Contas que já têm importação em andamento DEVEM ser puladas e contadas na resposta.
+- HIS-01.3 — QUANDO uma conta for conectada pela primeira vez na sub-conta, ou reconectada depois de `DISCONNECTED`, o sistema DEVE iniciar uma importação de 12 meses sem pedir nada.
+- HIS-01.4 — SE já houver importação `QUEUED` ou `RUNNING` para a conta, ENTÃO iniciar outra DEVE responder 409 `HISTORY_IMPORT_RUNNING`.
+- HIS-01.5 — A tela DEVE mostrar, por conta:
+  - a situação (Na fila, Importando, Concluída, Concluída em parte, Falhou, Cancelada);
+  - os contadores: posts encontrados, importados e ignorados (já existentes);
+  - os dias de histórico gravados;
+  - o horário de início e de fim;
+  - em `PARTIAL` ou `FAILED`, o motivo em pt-BR.
+  A situação DEVE ser atualizada sozinha enquanto a importação roda (consulta a cada 5 s).
+- HIS-01.6 — "Cancelar" DEVE parar a importação antes da próxima página. O que já foi importado fica.
+- HIS-01.7 — Importar e cancelar exigem a permissão `HISTORY_IMPORT` (OWNER, ADMIN; MANAGER na sub-conta). Ver o andamento exige `METRICS_VIEW`.
+
+### HIS-02 — Posts importados
+- HIS-02.1 — Cada post nativo DEVE virar um post com um destino `PUBLISHED`:
+  - `published_at` e `run_at` iguais ao horário da rede;
+  - `external_id` e link da rede;
+  - formato pelo mapa da seção 2;
+  - legenda da rede (até 65.000 caracteres; o resto é cortado);
+  - `posts.native = true`;
+  - autor = quem pediu a importação (na automática e na detecção diária: quem conectou a conta, ou o OWNER mais antigo).
+- HIS-02.2 — SE o post da rede já existir na sub-conta, seja publicado pelo sistema ou importado antes (mesma conta e mesmo `external_id`), ENTÃO ele DEVE ser ignorado e contado como "ignorado". Importar duas vezes nunca duplica (HIS-NF2).
+- HIS-02.3 — Um post nativo removido do CRM ("Remover do CRM") NÃO DEVE voltar numa importação ou detecção seguinte.
+- HIS-02.4 — A capa DEVE ser baixada pelo servidor e gravada no storage com chave gerada no servidor (ADR-006). Regras:
+  - no máximo 1 imagem por post, até 2 MB, nos tipos JPEG, PNG ou WebP;
+  - a capa nunca é linkada direto do CDN da rede;
+  - sem capa, ou se a capa falhar, o post entra sem miniatura, e isso não conta como erro.
+- HIS-02.5 — As capas importadas NÃO DEVEM aparecer na Mídia da sub-conta nem em `listar_midia` do conector MCP, e não podem ser usadas em posts novos.
+- HIS-02.6 — Posts nativos DEVEM ter a origem "Publicado na rede" (`NATIVE`) no filtro Origem, nas colunas e no "Desempenho por" (spec 12).
+- HIS-02.7 — SE alguém tentar editar, reagendar, duplicar para agendar, publicar de novo, enviar à aprovação ou incluir numa ação em massa um post nativo, ENTÃO o sistema DEVE responder 409 `POST_NATIVE_READ_ONLY`. Também vale para `editar_post` e `apagar_post` do conector MCP. Mudar categoria e tags DEVE continuar permitido.
+- HIS-02.8 — "Remover do CRM" num post nativo DEVE apagar logicamente só no CRM. A tela DEVE confirmar com o texto "O post continua na rede; ele só deixa de aparecer aqui e nas estatísticas".
+- HIS-02.9 — No calendário e na lista, o post nativo DEVE aparecer como publicado, com o selo "Publicado na rede" e o link para o post. O composer abre em modo leitura.
+
+### HIS-03 — Métricas importadas
+- HIS-03.1 — Cada post importado DEVE ter as métricas coletadas uma vez na importação, gravadas em `post_metrics` e num snapshot do marco novo `IMPORT`.
+- HIS-03.2 — SE o post tiver menos de 7 dias na importação, ENTÃO a coleta DEVE seguir a escada normal da spec 04 até T+7d. SE tiver 7 dias ou mais, ENTÃO o valor da importação é o final (`done = true`).
+- HIS-03.3 — Na tabela de posts, o marco `IMPORT` DEVE aparecer como "Na importação", com o dia. A dica DEVE explicar: "Valor acumulado até o dia da importação; posts antigos não são atualizados."
+- HIS-03.4 — O histórico diário da conta DEVE gravar até 90 dias em `account_metrics_daily` (alcance e visualizações conforme a seção 2), sem sobrescrever o que a coleta diária já gravou.
+- HIS-03.5 — No YouTube, o histórico DEVE gravar os inscritos de cada dia: total atual menos o saldo (`subscribersGained − subscribersLost`) dos dias seguintes. Instagram, Facebook e TikTok NÃO DEVEM ter seguidores inventados para o passado.
+- HIS-03.6 — KPIs, tabela, ranking, "Desempenho por", série diária, CSV, PDF mensal, visão da agência, melhor horário (spec 06) e metas (spec 13) DEVEM incluir os posts nativos pela mesma CTE base. A consistência KPI × tabela × grupos (MET-07, CAT-05.3) continua valendo.
+- HIS-03.7 — O PDF mensal e o CSV DEVEM ter a origem de cada post, como já acontece com as outras origens.
+
+### HIS-04 — Detecção diária de novos posts nativos
+- HIS-04.1 — Junto com a coleta diária de cada conta `ACTIVE` (06:00 no fuso da sub-conta, spec 04), o sistema DEVE buscar os posts da rede publicados depois do mais recente já conhecido, até 50 por dia, e importá-los pelas regras de HIS-02 e HIS-03.
+- HIS-04.2 — A detecção só DEVE rodar em contas com pelo menos uma importação concluída (`DONE` ou `PARTIAL`). Isso impede que ela vire uma importação completa disfarçada.
+- HIS-04.3 — Um post publicado pelo sistema NUNCA DEVE ser importado de novo pela detecção (HIS-02.2).
+
+### HIS-05 — Acesso, isolamento e limites
+- HIS-05.1 — Todas as rotas DEVEM ficar em `/api/v1/locations/:locationId/...`. A rota da agência só enfileira importações, cada uma no contexto da sua sub-conta.
+- HIS-05.2 — Conta ou importação de outra sub-conta DEVE responder 404 (`SOCIAL_ACCOUNT_NOT_FOUND` ou `HISTORY_IMPORT_NOT_FOUND`). As rotas entram na suíte de isolamento.
+- HIS-05.3 — Os jobs DEVEM levar `locationId` e `agencyId` no payload e rodar no contexto do tenant, com RLS. O cliente de sistema só lê o necessário para retomar importações paradas (seção 4.3).
+- HIS-05.4 — Os limites são `history_import` (10 por hora por usuário; "Importar todas" conta 1) e `metrics_read` nas leituras. Acima disso, a resposta é 429 `RATE_LIMITED` com `Retry-After`.
+- HIS-05.5 — As chamadas às redes DEVEM passar pela mesma limitação de saída por rede da coleta de métricas. A importação usa uma prioridade menor que a publicação e a coleta, para nunca atrasar um post agendado (O1).
+- HIS-05.6 — Os logs NUNCA DEVEM conter tokens, legendas inteiras nem URLs assinadas de capa.
+
+### Não funcionais
+- HIS-NF1 — Uma conta com 1.000 posts em 24 meses deve terminar em até 60 min sem estourar o limite de nenhuma rede. A publicação agendada no mesmo período não pode atrasar mais que o p99 de 60 s (O1).
+- HIS-NF2 — A importação pode ser retomada: se o worker cair no meio, ela continua da última página gravada, sem duplicar. Isso é garantido pelo índice único por conta e `external_id`.
+- HIS-NF3 — Os posts nativos não pesam no calendário: a consulta do mês continua abaixo de 300 ms com 2.000 posts nativos na sub-conta.
+
+## 4. Design
+
+### 4.1 Visão geral
+
+```
+web ── POST /locations/:id/social-accounts/:accountId/history-imports {months} ─► api
+api ── cria history_imports(QUEUED) ─► fila metrics, job history-page {importId, locationId, agencyId, cursor: null}
+worker ── history-page: lista 1 página da rede (adapter.listNativePosts)
+        ├─ para cada post: pula se existe (conta, external_id) → senão cria post + destino PUBLISHED + capa + métricas
+        ├─ grava contadores e cursor em history_imports
+        └─ próxima página? enfileira history-page {cursor} : enfileira history-account-days
+worker ── history-account-days: adapter.accountHistory(90 dias) → account_metrics_daily (sem sobrescrever) → DONE/PARTIAL
+coleta diária (spec 04) ── se a conta tem importação concluída → adapter.listNativePosts(since = mais recente conhecido, limit 50)
+```
+
+Cada página é um job curto. Cancelar, retomar e limitar a taxa funcionam por página. A importação reaproveita os adapters de métricas (`postMetrics`) e a gravação de `post_metrics` da coleta (`collect.service.ts`). Não existe um segundo caminho de gravação de métricas.
+
+**ADR-031** (tarefa 2): o post nativo vira `posts` + `post_targets` comuns, marcados com `posts.native`, em vez de uma tabela paralela. Assim, todas as consultas de Estatísticas, PDF, melhor horário e metas incluem os nativos pela mesma CTE, e a consistência da spec 04 continua de graça. O custo é bloquear a edição em todos os pontos de escrita (HIS-02.7), o que fica centralizado num único `assertNotNative` em `PostsService`.
+
+### 4.2 Contratos
+
+**Adapter** (`social-insights.ts`), novos métodos em `SocialInsights`:
+```ts
+listNativePosts(credentials, { since: Date; cursor: string | null; limit: number }):
+  Promise<{ posts: NativePost[]; nextCursor: string | null }>
+accountHistory(credentials, { since: Date; until: Date }): Promise<AccountHistoryDay[]>
+
+interface NativePost {
+  externalId: string; publishedAt: Date; caption: string; format: PostFormat;
+  permalink: string | null; coverUrl: string | null;   // URL da rede, só usada para baixar a capa
+  metrics: MetricValues | null;                        // quando a lista já traz (TikTok, YouTube)
+}
+interface AccountHistoryDay { date: string; reach: number | null; views: number | null; followers: number | null }
+```
+O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurável por conta, com paginação, para os testes.
+
+**Shared:**
+- `HistoryImportStatus`, `HISTORY_IMPORT_MONTHS = [3, 6, 12, 24]`, `HISTORY_DAYS = 90`, `HISTORY_DAILY_DETECT_LIMIT = 50`;
+- schemas zod `strict()` `StartHistoryImportBody { months }` e `HistoryImportView`;
+- `POST_ORIGINS` + `NATIVE` (rótulo "Publicado na rede"), `METRIC_STAGES` + `IMPORT` (rótulo "Na importação");
+- permissão `HISTORY_IMPORT` e limite `history_import`;
+- mensagens pt-BR dos motivos de `PARTIAL` e `FAILED`;
+- códigos de erro `HISTORY_IMPORT_RUNNING`, `HISTORY_IMPORT_NOT_FOUND`, `POST_NATIVE_READ_ONLY` e `ACCOUNT_NOT_ACTIVE`.
+
+**Rotas:**
+
+| Rota | Permissão | Resposta |
+| --- | --- | --- |
+| `POST /api/v1/locations/:locationId/social-accounts/:accountId/history-imports` | `HISTORY_IMPORT` | 202 `HistoryImportView` · 409 `HISTORY_IMPORT_RUNNING` · 409 `ACCOUNT_NOT_ACTIVE` |
+| `POST /api/v1/locations/:locationId/history-imports` (todas da sub-conta) | `HISTORY_IMPORT` | 202 `{ started: n, skipped: n }` |
+| `POST /api/v1/agency/history-imports` (todas as sub-contas) | OWNER/ADMIN | 202 `{ started: n, skipped: n }` |
+| `GET /api/v1/locations/:locationId/history-imports` | `METRICS_VIEW` | A última importação de cada conta |
+| `POST /api/v1/locations/:locationId/history-imports/:importId/cancel` | `HISTORY_IMPORT` | 204 |
+
+### 4.3 Dados (migration `…_historico`, com `data-model.md` no mesmo commit)
+
+- Enum `history_import_status` (`QUEUED`, `RUNNING`, `DONE`, `PARTIAL`, `FAILED`, `CANCELED`). O enum `metric_stage` ganha `IMPORT` (`ALTER TYPE metric_stage ADD VALUE 'IMPORT'`). A origem `NATIVE` é só do shared, porque a origem não é gravada (ADR-028).
+- **`history_imports`**, classe Tenant (`ENABLE` + `FORCE`):
+
+  | Coluna | Tipo e regra |
+  | --- | --- |
+  | `id` | uuid, PK |
+  | `location_id` | uuid |
+  | `account_id` | FK composta (`account_id`, `location_id`) → `social_accounts`, `ON DELETE CASCADE` |
+  | `status` | `history_import_status` |
+  | `since` | date |
+  | `auto` | boolean |
+  | `cursor` | text nulo (cursor da rede, não é segredo) |
+  | `posts_found`, `posts_imported`, `posts_skipped`, `days_imported` | int ≥ 0 (CHECK) |
+  | `attempts` | int, 0 a 5 |
+  | `failure_message` | text nulo (pt-BR, do shared) |
+  | `requested_by` | uuid FK → `users` |
+  | `created_at`, `started_at`, `finished_at`, `updated_at` | timestamptz |
+
+  Índices:
+  - único parcial (`account_id`) onde `status IN ('QUEUED','RUNNING')`, que garante HIS-01.4;
+  - (`location_id`, `created_at desc`).
+- **`posts`** ganha `native boolean not null default false`, com CHECK: post nativo não tem `series_id`, `queue_id`, `import_id` nem `is_series_template`.
+- **`post_targets`** ganha um índice único parcial (`account_id`, `external_id`) onde `external_id IS NOT NULL`. Ele garante HIS-02.2 e HIS-NF2. Antes de criar o índice, a migration confere se já existem duplicados e falha com uma mensagem clara se houver. Ela não apaga nada.
+- **`assets`** ganha `imported boolean not null default false`. As listas de Mídia, o `listar_midia` e a escolha de mídia no composer filtram `imported = false`.
+- **`metric_syncs`** ganha `native_seen_at timestamptz` nulo: o `published_at` do post nativo mais recente conhecido (HIS-04.1).
+- **Roles:**
+  - `crm_app` com DML em `history_imports` e nas colunas novas;
+  - `crm_system` lê só `history_imports` (`id`, `location_id`, `status`, `updated_at`), para que o scheduler reenfileire importações `RUNNING` paradas há mais de 15 min (HIS-NF2).
+
+### 4.4 Consultas e telas afetadas
+
+- `metrics.service.ts`, `metrics-csv.ts`, PDF, `best-times.service.ts`, metas e visão da agência: a CTE base já filtra destinos `PUBLISHED`; os nativos entram sem mudança. A origem `NATIVE` é deduzida de `posts.native` na expressão de origem da spec 12.
+- **Calendário e lista:** os nativos entram por `coalesce(scheduled_at, planned_at)`, porque `run_at` = `published_at`. Ganham o selo e o filtro de origem.
+- **Pontos de escrita que chamam `assertNotNative`:** `PostsService` (editar, reagendar, publicar agora, duplicar para agendar, aprovar e enviar à aprovação, ações em massa) e `McpToolsService` (`editar_post`, `apagar_post`). Os rótulos (categoria e tags) não passam por ele.
+
+### 4.5 Web
+
+- **Contas:**
+  - botão "Importar histórico" por conta, com um diálogo de período (padrão 12 meses) e o texto "Os posts entram como somente leitura; as métricas são as de hoje";
+  - "Importar todas";
+  - linha de andamento por conta, com contadores, situação e "Cancelar".
+- **Agência → Sub-contas:** "Importar histórico de todas as sub-contas", com confirmação e o resumo `iniciadas` e `puladas`.
+- **Estatísticas:** origem "Publicado na rede" nos filtros e no "Desempenho por"; marco "Na importação" na tabela; nota "Inclui posts publicados fora da plataforma (importados)" quando há nativos no período.
+- **Calendário, lista e composer:** selo, link para a rede e modo leitura; "Remover do CRM" com o texto de HIS-02.8.
+
+### 4.6 Testes
+
+- **Adapters** com respostas gravadas das quatro redes:
+  - paginação e mapa de formato;
+  - capa ausente;
+  - mídia anterior à conta profissional;
+  - reconstrução dos inscritos no YouTube.
+- **Integração (Testcontainers, adapter falso):**
+  - importação completa com várias páginas;
+  - importar duas vezes sem duplicar;
+  - post publicado pelo sistema ignorado;
+  - removido do CRM não volta;
+  - cancelar no meio;
+  - retomar depois de matar o job;
+  - `PARTIAL` por permissão;
+  - escada normal para post com menos de 7 dias;
+  - KPIs = tabela = "Desempenho por" com nativos e não nativos misturados;
+  - detecção diária com limite de 50;
+  - 409 `POST_NATIVE_READ_ONLY` em cada ponto de escrita, inclusive no MCP.
+- **Isolamento:** A não importa, não lê e não cancela na B (404). As rotas entram em `test/routes.ts`, e o `rls-coverage` cobre `history_imports`.
+- **Web:** diálogo, andamento com consulta periódica, selo e modo leitura.
+- **E2E (Playwright):** importar com o adapter falso e ver os posts no calendário e nas Estatísticas.
+
+## 5. Tarefas
+
+> Regras do modo entrega: cada tarefa cabe num agente, com testes e `graphify update .`, commit `feat(historico): <resumo> [IDs]`. A **onda 1** roda em paralelo; a **onda 2**, em paralelo depois da 1; a **onda 3** fecha. Os contratos de 4.2 são o acordo entre as tarefas paralelas: quem precisar mudá-los atualiza esta spec antes.
+
+### Onda 1 (em paralelo)
+- [ ] 1. **Shared:** tipos, schemas, constantes, origem `NATIVE`, marco `IMPORT`, permissão, limite, códigos e mensagens (4.2). _HIS-01.7, HIS-02.6, HIS-03.3, HIS-05.4_
+- [ ] 2. **Dados:** migration `…_historico` (4.3) com RLS, CHECKs, índice único verificado, grants; `data-model.md`; ADR-031. _HIS-02.2, HIS-05.2, HIS-05.3, HIS-NF2_
+- [ ] 3. **Adapters:** `listNativePosts` e `accountHistory` nas quatro redes e no falso, com testes de resposta gravada (seção 2). _HIS-02.1, HIS-03.1, HIS-03.4, HIS-03.5_
+
+### Onda 2 (em paralelo, depois da 1)
+- [ ] 4. **Importação no servidor:**
+  - rotas (4.2) e serviço;
+  - jobs `history-page` e `history-account-days`;
+  - capa no storage;
+  - deduplicação;
+  - métricas pela coleta existente;
+  - importação automática ao conectar;
+  - retomada pelo scheduler;
+  - prioridade baixa na fila.
+  _HIS-01.1–01.7, HIS-02.1–02.5, HIS-03.1–03.5, HIS-05.1–05.6, HIS-NF1, HIS-NF2_
+- [ ] 5. **Somente leitura e consultas:**
+  - `assertNotNative` em todos os pontos de escrita, inclusive no MCP;
+  - "Remover do CRM";
+  - origem `NATIVE` nas consultas, no CSV e no PDF;
+  - capas fora da Mídia;
+  - a detecção diária (HIS-04) na coleta diária.
+  _HIS-02.6–02.9, HIS-03.6, HIS-03.7, HIS-04.1–04.3_
+- [ ] 6. **Web:**
+  - Contas (diálogo, andamento, "Importar todas");
+  - Agência → Sub-contas;
+  - selo e modo leitura no calendário, na lista e no composer;
+  - origem e marco nas Estatísticas.
+  _HIS-01.1, HIS-01.2, HIS-01.5, HIS-01.6, HIS-02.8, HIS-02.9, HIS-03.3_
+
+### Onda 3
+- [ ] 7. **Fechamento:**
+  - E2E;
+  - suíte de isolamento;
+  - medição HIS-NF1 e HIS-NF3 com o adapter falso;
+  - roteiro `docs/testes/historico-sandbox.md` com contas de teste das quatro redes;
+  - deploy;
+  - importação real da Vila Gastro, conferindo com o perfil (20 posts);
+  - verificação completa e status "Implementado".
+  _todos_
+
+## 6. Decisões para o dono aprovar
+
+1. **Período:** escolha de 3, 6, 12 ou 24 meses de posts, com padrão de 12. A série diária da conta volta só 90 dias, porque o painel já mostra no máximo 93 e o Instagram pede uma chamada por dia para as visualizações.
+2. **Importação automática ao conectar** (12 meses) e **detecção diária de novos posts nativos**. Sem a detecção, o painel volta a ficar incompleto depois da primeira importação, que é o problema de hoje.
+3. **Métricas de posts antigos congeladas no dia da importação**, com o marco "Na importação". Posts com menos de 7 dias seguem a escada normal. Atualizar posts antigos todo dia multiplicaria as chamadas às redes sem mudar quase nada nos números.
+4. **Seguidores do passado só no YouTube**, que dá ganhos e perdas por dia. Instagram, Facebook e TikTok não informam o total por dia no passado, e o sistema não inventa esse número: a série de seguidores começa na conexão.
+5. **Só a capa** é baixada para o storage, até 2 MB e fora da Mídia, nunca linkada do CDN da rede (ADR-006). Vídeos e imagens em tamanho cheio ficam na rede.
+6. **Somente leitura no CRM:** os posts nativos aparecem no calendário e nas Estatísticas e aceitam categoria e tags, mas não são editados, reagendados nem aprovados. "Remover do CRM" só os esconde e nunca apaga da rede.
+7. **Modelo de dados:** o post nativo é um post comum com a marca `native` (ADR-031), e não uma tabela separada. Assim todas as estatísticas, o PDF, o melhor horário e as metas passam a incluí-lo sem consultas novas.
+
+## Changelog
+
+| Data | Mudança |
+| --- | --- |
+| 22/12/2026 | Versão inicial em modo entrega (importação do histórico das quatro redes, detecção diária de novos posts nativos, posts nativos somente leitura). |
