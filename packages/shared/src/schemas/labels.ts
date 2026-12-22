@@ -88,7 +88,7 @@ export const createPostLabelsShape = {
  * filtros atuais. Entram em `ListPostsQuery`, `CalendarQuery` e no filtro das métricas.
  * - `categoryIds`: ids ou `NONE` ("Sem categoria"), de 1 a 51, sem repetir.
  * - `tagIds`: de 1 a 20 ids; o post entra se tiver qualquer uma.
- * - `origins`: de 1 a 4 origens.
+ * - `origins`: de 1 a 5 origens (`NATIVE` desde a spec 15).
  */
 export const labelFilterShape = {
   categoryIds: z

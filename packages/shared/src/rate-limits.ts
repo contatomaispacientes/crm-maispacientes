@@ -26,6 +26,8 @@ export const RATE_LIMITS = deepFreeze({
   mcp_token: { limit: 30, ttlMs: 60_000, key: 'ip' },
   mcp_register: { limit: 10, ttlMs: 3_600_000, key: 'ip' },
   mcp_authorize: { limit: 30, ttlMs: 60_000, key: 'ip' },
+  // Spec 15 (HIS-05.4): "Importar todas" conta 1.
+  history_import: { limit: 10, ttlMs: 3_600_000, key: 'user' },
 } as const);
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

@@ -1,4 +1,4 @@
-import { METRIC_STAGES, UuidSchema } from '@crmsociais/shared';
+import { METRIC_LADDER_STAGES, UuidSchema } from '@crmsociais/shared';
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import type { Job } from 'bullmq';
@@ -14,7 +14,7 @@ export const CollectPostJobSchema = z.strictObject({
   agencyId: UuidSchema,
   locationId: UuidSchema,
   targetId: UuidSchema,
-  stage: z.enum(METRIC_STAGES),
+  stage: z.enum(METRIC_LADDER_STAGES),
 });
 export const CollectAccountJobSchema = z.strictObject({
   agencyId: UuidSchema,

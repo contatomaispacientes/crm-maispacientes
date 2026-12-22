@@ -38,6 +38,7 @@ export function trackerFor(name: RateLimitName, input: TrackerInput, secret: str
     case 'agency_overview':
     case 'notifications_read':
     case 'notifications_write':
+    case 'history_import':
       return input.userId ?? ip;
     case 'upload':
     case 'posts_write':
