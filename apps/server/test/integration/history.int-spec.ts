@@ -1177,4 +1177,13 @@ describe('[HIS-05] acesso, isolamento e limites', () => {
     expect(limited.body.error.code).toBe('RATE_LIMITED');
     expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
   });
+
+  it('[HIS-01.6][HIS-05.4] cancelar não gasta nem depende do limite de iniciar: depois de 10 importações ainda dá para cancelar', async () => {
+    const view = await startedImport();
+    for (let i = 0; i < 9; i++) expect((await startImport(randomUUID())).status).toBe(404);
+    expect((await startImport(randomUUID())).status).toBe(429);
+    const res = await cancelImport(view.id);
+    expect(res.status).toBe(204);
+    expect((await importRow(view.id)).status).toBe('CANCELED');
+  });
 });

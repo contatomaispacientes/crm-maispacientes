@@ -61,7 +61,7 @@ export class HistoryImportsController {
   }
 
   @Requires('HISTORY_IMPORT')
-  @RateLimit('history_import')
+  @RateLimit('posts_write')
   @Post('history-imports/:importId/cancel')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Cancelar a importação antes da próxima página' })
