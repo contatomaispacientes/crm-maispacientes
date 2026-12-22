@@ -24,6 +24,27 @@ export interface E2EData {
     other: { id: string; caption: string };
     publishedCategory: string;
   };
+  /**
+   * Sub-conta do histórico (spec 15): o Instagram com grant, o post já publicado pelo CRM (mesmo id
+   * da rede de um nativo) e os posts nativos que o worker do E2E põe no adapter falso.
+   */
+  history: {
+    accountId: string;
+    accountName: string;
+    systemCaption: string;
+    natives: E2ENativePost[];
+  };
+}
+
+/** Post nativo do adapter falso, em JSON (`publishedAt` em ISO). */
+export interface E2ENativePost {
+  externalId: string;
+  publishedAt: string;
+  caption: string;
+  format: string;
+  permalink: string | null;
+  coverUrl: null;
+  metrics: null;
 }
 
 export const readData = (): E2EData => JSON.parse(readFileSync(DATA_FILE, 'utf8')) as E2EData;
