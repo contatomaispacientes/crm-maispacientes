@@ -37,6 +37,7 @@ import { tenantContext } from '../../common/tenant/tenant-context';
 import type { Prisma, SocialPlatform } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { releaseImportedCovers } from '../history/history-store';
 import { DispatchService, type PreparedToDiscard } from './dispatch.service';
 import { PostDispatcher } from './post-dispatcher';
 import { escapeLike } from '../../common/db/escape-like';
@@ -650,8 +651,8 @@ export class PostsService {
 
   /**
    * Regra 4 (AGE-04.5): apagar é lógico e não tira o post da rede. No post nativo é o "Remover do
-   * CRM" (HIS-02.8): só `deleted_at`, sem nada a descartar na rede. Na ação em massa (`bulkId`) o
-   * nativo é recusado como as outras ações (HIS-02.7).
+   * CRM" (HIS-02.8): só `deleted_at` e a capa importada liberada (HIS-02.4), sem nada a descartar
+   * na rede. Na ação em massa (`bulkId`) o nativo é recusado como as outras ações (HIS-02.7).
    */
   async remove(locationId: string, postId: string, bulkId?: string): Promise<void> {
     const discards = await this.prisma.tenantTransaction(async (tx) => {
@@ -659,6 +660,8 @@ export class PostsService {
       if (!targets.every((t) => t.status === 'DRAFT') && !canPublish()) throw forbidden();
       if (!targets.every((t) => DELETABLE.has(t.status))) throw postNotDeletable();
       await tx.post.update({ where: { id: postId }, data: { deletedAt: new Date() } });
+      // A capa importada não fica órfã: volta a PENDING e a limpeza diária apaga linha e objeto.
+      if (post.native) await releaseImportedCovers(tx, postId);
       await this.audit.record(
         {
           action: 'post.deleted',

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { cutCaption, nextLadderAt } from './history-runner.service';
-import { historySinceDate } from './history-store';
+import {
+  HISTORY_DAYS_WINDOWS,
+  HISTORY_PAGES_DONE,
+  historyDaysCursor,
+  historyDaysWindow,
+  historySinceDate,
+} from './history-store';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -43,5 +49,18 @@ describe('[HIS-02.1] legenda', () => {
     const cut = cutCaption(long);
     expect(Array.from(cut)).toHaveLength(65_000);
     expect(cut.endsWith('😀')).toBe(true);
+  });
+});
+
+describe('[HIS-05.5] fase do histórico diário no cursor da importação', () => {
+  it('[HIS-05.5] cursor de página da rede não é fase diária; as janelas vão de 0 a 8', () => {
+    expect(HISTORY_DAYS_WINDOWS).toBe(9);
+    expect(historyDaysWindow(null)).toBeNull();
+    expect(historyDaysWindow('QVFIUmFi')).toBeNull();
+    expect(historyDaysWindow(HISTORY_PAGES_DONE)).toBe(0);
+    expect(historyDaysCursor(0)).toBe(HISTORY_PAGES_DONE);
+    for (let i = 1; i < HISTORY_DAYS_WINDOWS; i++) expect(historyDaysWindow(historyDaysCursor(i))).toBe(i);
+    expect(historyDaysWindow('crm:days:9')).toBeNull();
+    expect(historyDaysWindow('crm:days:x')).toBeNull();
   });
 });

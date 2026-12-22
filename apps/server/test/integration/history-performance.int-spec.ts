@@ -1,7 +1,7 @@
 /**
  * Desempenho do histórico das redes (spec 15, tarefa 7) com Postgres, RLS e Redis reais e o adapter
  * de métricas falso: HIS-NF1 (1.000 posts em 24 meses: chamadas e jobs proporcionais às páginas,
- * prioridade abaixo da coleta e fora das filas de publicação) e HIS-NF3 (calendário do mês com
+ * na fila própria `history`, fora da coleta e das filas de publicação) e HIS-NF3 (calendário do mês com
  * 2.000 posts nativos abaixo de 300 ms no p95). O consumidor da fila fica fechado: os passos rodam
  * pelo `HistoryRunner`, na ordem do teste, e o tempo medido é o do trabalho do worker (sem a espera
  * do limitador de saída, que com a rede real é o que dita os 60 min).
@@ -23,12 +23,10 @@ import { REDIS, whenRedisReady } from '../../src/infra/redis/redis.module';
 import { FakeInsights } from '../../src/integrations/social/insights/fake.insights';
 import { InsightsRegistry } from '../../src/integrations/social/insights/insights-registry';
 import type { NativePost } from '../../src/integrations/social/insights/social-insights';
-import {
-  HISTORY_JOB_PRIORITY,
-  HistoryQueue,
-  historyJobOptions,
-} from '../../src/modules/history/history-queue';
+import { HISTORY_QUEUE, HistoryQueue } from '../../src/modules/history/history-queue';
 import { HISTORY_PAGE_SIZE, HistoryRunner } from '../../src/modules/history/history-runner.service';
+import { HISTORY_DAYS_WINDOWS } from '../../src/modules/history/history-store';
+import { HistoryProcessor } from '../../src/modules/history/history.processor';
 import { METRICS_QUEUE } from '../../src/modules/metrics/metrics-queue';
 import { MetricsProcessor } from '../../src/modules/metrics/metrics.processor';
 import { CalendarService } from '../../src/modules/posts/calendar.service';
@@ -93,9 +91,10 @@ beforeAll(async () => {
   worker = await createWorker();
   // Os passos rodam pelo runner, na ordem do teste: o consumidor fica fechado.
   await worker.get(MetricsProcessor).worker.close();
+  await worker.get(HistoryProcessor).worker.close();
   app = await createTestApi();
   await whenRedisReady(app.get(REDIS));
-  queue = worker.get<Queue>(getQueueToken(METRICS_QUEUE));
+  queue = worker.get<Queue>(getQueueToken(HISTORY_QUEUE));
   await queue.obliterate({ force: true });
   ids = await seedTenants(db);
   manager = (await db.locationUser.findFirstOrThrow({ where: { locationId: ids.locationA1 } })).userId;
@@ -141,14 +140,13 @@ describe('[HIS-NF1] importação de 1.000 posts em 24 meses', () => {
     expect(res.status, JSON.stringify(res.body)).toBe(202);
     const view = res.body as HistoryImportView;
 
-    // Prioridade (HIS-05.5, O1): a importação nunca disputa a fila de publicação, e dentro da fila
-    // dela fica atrás de todo job sem prioridade (a coleta).
+    // Fila própria (HIS-05.5, O1): a importação nunca disputa a fila de publicação nem a da coleta.
     const historyQueueName = (worker.get(HistoryQueue) as unknown as { queue: Queue }).queue.name;
+    expect(historyQueueName).toBe(HISTORY_QUEUE);
     expect(PUBLISH_QUEUES as readonly string[]).not.toContain(historyQueueName);
-    expect(historyJobOptions('x').priority).toBe(HISTORY_JOB_PRIORITY);
-    expect(HISTORY_JOB_PRIORITY).toBeGreaterThan(0);
+    expect(historyQueueName).not.toBe(METRICS_QUEUE);
     const first = await queue.getJobs(['prioritized', 'waiting']);
-    expect(first.map((j) => j.opts.priority)).toEqual([HISTORY_JOB_PRIORITY]);
+    expect(first).toHaveLength(1);
 
     const runner = worker.get(HistoryRunner);
     const job = { agencyId: ids.agencyA, locationId: ids.locationA1, importId: view.id };
@@ -159,7 +157,7 @@ describe('[HIS-NF1] importação de 1.000 posts em 24 meses', () => {
         runner.step(job),
       );
       outcomes.push(outcome);
-      if (outcome !== 'PAGE') break;
+      if (outcome !== 'PAGE' && outcome !== 'DAYS') break;
     }
     const seconds = (performance.now() - startedAt) / 1000;
 
@@ -167,18 +165,20 @@ describe('[HIS-NF1] importação de 1.000 posts em 24 meses', () => {
     const row = await db.historyImport.findUniqueOrThrow({ where: { id: view.id } });
     expect(row).toMatchObject({ status: 'DONE', postsFound: 1_000, postsImported: 1_000, postsSkipped: 0 });
     expect(outcomes.at(-1)).toBe('DONE');
-    // Uma chamada de lista por página, uma de métricas por post, uma do histórico diário.
+    // Uma chamada de lista por página, uma de métricas por post, uma por janela do histórico diário.
     expect(ig.listCalls).toHaveLength(pages);
     expect(ig.postCalls).toHaveLength(1_000);
-    expect(ig.historyCalls).toHaveLength(1);
-    // Um job por passo: as páginas (a primeira veio da api) e o histórico diário.
-    expect(enqueue).toHaveBeenCalledTimes(pages);
+    expect(ig.historyCalls).toHaveLength(HISTORY_DAYS_WINDOWS);
+    // Um job por passo: as páginas (a primeira veio da api) e as janelas do histórico diário.
+    expect(enqueue).toHaveBeenCalledTimes(pages - 1 + HISTORY_DAYS_WINDOWS);
     expect(await db.postTarget.count({ where: { accountId, post: { native: true } } })).toBe(1_000);
 
-    const perJob = (posts.length + pages + 1) / (pages + 1);
+    const jobs = pages + HISTORY_DAYS_WINDOWS;
+    const perJob = (posts.length + pages + HISTORY_DAYS_WINDOWS) / jobs;
     console.info(
       `[HIS-NF1] 1.000 posts em 24 meses: ${seconds.toFixed(1)} s de trabalho do worker, ` +
-        `${pages + 1} jobs, ${ig.listCalls.length} listas + ${ig.postCalls.length} métricas + 1 histórico ` +
+        `${jobs} jobs, ${ig.listCalls.length} listas + ${ig.postCalls.length} métricas + ` +
+        `${ig.historyCalls.length} janelas do histórico ` +
         `(${perJob.toFixed(1)} chamadas à rede por job, em média)`,
     );
     // Sem a espera da rede, o trabalho do próprio worker fica muito abaixo dos 60 min.

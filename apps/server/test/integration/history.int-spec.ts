@@ -15,10 +15,10 @@ import {
 import { getQueueToken } from '@nestjs/bullmq';
 import type { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import type { Job, Queue } from 'bullmq';
+import { type Job, type Queue, Worker } from 'bullmq';
 import Redis from 'ioredis';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { createScheduler, createWorker } from '../../src/app/bootstrap';
 import { SecretCipher } from '../../src/common/security/secret-cipher';
 import { runInTenant } from '../../src/common/tenant/tenant-context';
@@ -30,10 +30,14 @@ import { InsightsRegistry } from '../../src/integrations/social/insights/insight
 import type { NativePost } from '../../src/integrations/social/insights/social-insights';
 import {
   HISTORY_ACCOUNT_DAYS_JOB,
-  HISTORY_JOB_PRIORITY,
+  HISTORY_DETECT_JOB,
   HISTORY_PAGE_JOB,
+  HISTORY_QUEUE,
+  historyStepJobId,
 } from '../../src/modules/history/history-queue';
 import { HISTORY_SAFE_FETCH_DEPS, HISTORY_PAGE_SIZE } from '../../src/modules/history/history-runner.service';
+import { HISTORY_DAYS_WINDOW, HISTORY_DAYS_WINDOWS } from '../../src/modules/history/history-store';
+import { HistoryProcessor } from '../../src/modules/history/history.processor';
 import { MetricsCollectService } from '../../src/modules/metrics/collect.service';
 import { METRICS_QUEUE } from '../../src/modules/metrics/metrics-queue';
 import { MetricsProcessor } from '../../src/modules/metrics/metrics.processor';
@@ -67,6 +71,7 @@ let scheduler: INestApplicationContext;
 let redis: Redis;
 let db: PrismaClient;
 let queue: Queue;
+let metricsQueue: Queue;
 let ids: TenantFixture;
 let manager: string;
 let owner: string;
@@ -99,7 +104,8 @@ const listImports = (locationId = ids.locationA1) =>
     .get(`${base(locationId)}/history-imports`)
     .set('Authorization', bearer());
 
-const processor = () => worker.get(MetricsProcessor);
+const processor = () => worker.get(HistoryProcessor);
+const metricsProcessor = () => worker.get(MetricsProcessor);
 const historyJob = (importId: string, locationId = ids.locationA1, name = HISTORY_PAGE_JOB) =>
   ({
     id: randomUUID(),
@@ -109,15 +115,34 @@ const historyJob = (importId: string, locationId = ids.locationA1, name = HISTOR
 const step = (importId: string, locationId = ids.locationA1) =>
   processor().process(historyJob(importId, locationId)) as Promise<string>;
 
-/** Roda os passos como o worker faria, até a importação parar de avançar. */
+/**
+ * Roda os passos como o worker faria, até a importação parar de avançar. As janelas do histórico
+ * diário (`DAYS`) ficam fora da lista devolvida: os testes delas contam à parte.
+ */
 async function drive(importId: string, locationId = ids.locationA1): Promise<string[]> {
   const outcomes: string[] = [];
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 400; i++) {
     const outcome = await step(importId, locationId);
-    outcomes.push(outcome);
-    if (outcome !== 'PAGE') return outcomes;
+    if (outcome !== 'DAYS') outcomes.push(outcome);
+    if (outcome !== 'PAGE' && outcome !== 'DAYS') return outcomes;
   }
   throw new Error('importação não terminou');
+}
+
+/** Roda os jobs da fila `history` com estes nomes (como o worker), até a fila esvaziar. */
+async function runQueued(names: string[] = [HISTORY_DETECT_JOB]): Promise<unknown[]> {
+  const outcomes: unknown[] = [];
+  for (let i = 0; i < 400; i++) {
+    const jobs = (await queue.getJobs(['waiting', 'prioritized', 'delayed'])).filter((job) =>
+      names.includes(job.name),
+    );
+    if (jobs.length === 0) return outcomes;
+    for (const job of jobs) {
+      outcomes.push(await processor().process(job as Job));
+      await job.remove();
+    }
+  }
+  throw new Error('fila não esvaziou');
 }
 
 const importRow = (id: string) => db.historyImport.findUniqueOrThrow({ where: { id } });
@@ -177,7 +202,12 @@ async function newAccount(platform: SocialPlatform = 'INSTAGRAM', locationId = i
 }
 
 /** Destino publicado pelo próprio sistema, com o id da rede. */
-async function seedSystemPublished(accountId: string, externalId: string, publishedAt: Date) {
+async function seedSystemPublished(
+  accountId: string,
+  externalId: string,
+  publishedAt: Date,
+  platform: SocialPlatform = 'INSTAGRAM',
+) {
   const post = await db.post.create({
     data: { locationId: ids.locationA1, caption: 'Publicado pelo CRM', createdBy: manager },
   });
@@ -186,7 +216,7 @@ async function seedSystemPublished(accountId: string, externalId: string, publis
       postId: post.id,
       locationId: ids.locationA1,
       accountId,
-      platform: 'INSTAGRAM',
+      platform,
       format: 'PHOTO',
       status: 'PUBLISHED',
       attempt: 1,
@@ -211,12 +241,14 @@ beforeAll(async () => {
   await redis.set(LOCK_KEY, 'outra-instancia', 'PX', 30 * 60_000);
   worker = await createWorker();
   // Os passos rodam pelo processor, na ordem do teste; a fila só é conferida. Fechar (e não pausar)
-  // o consumidor: pausado, a busca bloqueante já em curso ainda pegaria o próximo job.
+  // os consumidores: pausado, a busca bloqueante já em curso ainda pegaria o próximo job.
   await processor().worker.close();
+  await metricsProcessor().worker.close();
   scheduler = await createScheduler();
   app = await createTestApi(PROVIDER_ENV);
   await whenRedisReady(app.get(REDIS));
-  queue = worker.get<Queue>(getQueueToken(METRICS_QUEUE));
+  queue = worker.get<Queue>(getQueueToken(HISTORY_QUEUE));
+  metricsQueue = worker.get<Queue>(getQueueToken(METRICS_QUEUE));
   const deps: SafeFetchDeps = {
     lookup: () => Promise.resolve([{ address: '93.184.216.34', family: 4 as const }]),
     request: ({ url }) => {
@@ -236,6 +268,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await queue.obliterate({ force: true });
+  await metricsQueue.obliterate({ force: true });
   const keys = await redis.keys('scheduler:metrics-sweep:*');
   if (keys.length > 0) await redis.del(...keys);
   ids = await seedTenants(db);
@@ -266,6 +299,7 @@ afterAll(async () => {
     data: { status: 'CANCELED', finishedAt: new Date() },
   });
   await queue.obliterate({ force: true });
+  await metricsQueue.obliterate({ force: true });
   await app.close();
   await scheduler.close();
   await worker.close();
@@ -275,7 +309,7 @@ afterAll(async () => {
 });
 
 describe('[HIS-01] iniciar e acompanhar', () => {
-  it('[HIS-01.1][HIS-05.3][HIS-05.5] iniciar responde 202, grava QUEUED e enfileira a primeira página com tenant e prioridade baixa', async () => {
+  it('[HIS-01.1][HIS-05.3][HIS-05.5] iniciar responde 202, grava QUEUED e enfileira a primeira página com tenant na fila history', async () => {
     const view = await startedImport(igAccount, 6);
     expect(view).toMatchObject({ accountId: igAccount, status: 'QUEUED', auto: false, postsFound: 0 });
     const row = await importRow(view.id);
@@ -284,7 +318,9 @@ describe('[HIS-01] iniciar e acompanhar', () => {
     expect(jobs).toHaveLength(1);
     expect(jobs[0]!.name).toBe(HISTORY_PAGE_JOB);
     expect(jobs[0]!.data).toEqual({ agencyId: ids.agencyA, locationId: ids.locationA1, importId: view.id });
-    expect(jobs[0]!.opts.priority).toBe(HISTORY_JOB_PRIORITY);
+    expect(jobs[0]!.id).toBe(historyStepJobId(view.id, row.updatedAt));
+    // Fila própria: nada na `metrics` da coleta (HIS-05.5).
+    expect(await metricsQueue.getJobs(['prioritized', 'waiting', 'delayed'])).toHaveLength(0);
     const audit = await db.auditLog.findFirst({
       where: { action: 'history_import.started', entityId: view.id },
     });
@@ -378,14 +414,21 @@ describe('[HIS-02][HIS-03] passos da importação', () => {
 
     const outcomes = await drive(view.id);
     expect(outcomes).toEqual(['PAGE', 'PAGE', 'PAGE', 'DONE']);
-    // Cada página enfileira a seguinte; a última, o histórico diário da conta.
+    // Cada página enfileira a seguinte; a última, a 1ª janela do histórico diário da conta, e cada
+    // janela a seguinte. Tudo na fila `history`.
     const names = (await queue.getJobs(['prioritized', 'waiting'])).map((job) => job.name).sort();
-    expect(names).toEqual([HISTORY_ACCOUNT_DAYS_JOB, ...Array<string>(3).fill(HISTORY_PAGE_JOB)].sort());
+    expect(names).toEqual(
+      [
+        ...Array<string>(HISTORY_DAYS_WINDOWS).fill(HISTORY_ACCOUNT_DAYS_JOB),
+        ...Array<string>(3).fill(HISTORY_PAGE_JOB),
+      ].sort(),
+    );
+    expect(await metricsQueue.getJobs(['prioritized', 'waiting', 'delayed'])).toHaveLength(0);
     const row = await importRow(view.id);
     expect(row).toMatchObject({
       status: 'DONE',
-      postsFound: 55,
-      postsImported: 55,
+      postsFound: HISTORY_PAGE_SIZE * 2 + 5,
+      postsImported: HISTORY_PAGE_SIZE * 2 + 5,
       postsSkipped: 0,
       cursor: expect.any(String),
       failureMessage: null,
@@ -396,7 +439,7 @@ describe('[HIS-02][HIS-03] passos da importação', () => {
     expect(ig.listCalls.every((c) => c.limit === HISTORY_PAGE_SIZE)).toBe(true);
 
     const targets = await nativeTargets(igAccount);
-    expect(targets).toHaveLength(55);
+    expect(targets).toHaveLength(HISTORY_PAGE_SIZE * 2 + 5);
     const newest = posts[0]!;
     const target = targets[0]!;
     expect(target).toMatchObject({
@@ -432,6 +475,30 @@ describe('[HIS-02][HIS-03] passos da importação', () => {
     );
   });
 
+  it('[HIS-05.5] cada job faz poucas chamadas: páginas de 5 posts e janelas diárias de no máximo 10 dias', async () => {
+    expect(HISTORY_PAGE_SIZE).toBe(5);
+    expect(HISTORY_DAYS_WINDOW).toBe(10);
+    ig.nativePosts.set(igAccount, []);
+    const view = await startedImport();
+    let days = 0;
+    for (let i = 0; i < 50; i++) {
+      const outcome = await step(view.id);
+      if (outcome === 'DAYS') days += 1;
+      if (outcome === 'DONE') break;
+    }
+    // Uma janela por job: a última fecha a importação.
+    expect(days).toBe(HISTORY_DAYS_WINDOWS - 1);
+    expect(ig.historyCalls).toHaveLength(HISTORY_DAYS_WINDOWS);
+    // Dias da Meta (meia-noite do Pacífico): o horário de verão desloca uma hora.
+    const spans = ig.historyCalls.map((c) => Math.round((c.until.getTime() - c.since.getTime()) / DAY));
+    expect(spans.every((span) => span > 0 && span <= HISTORY_DAYS_WINDOW)).toBe(true);
+    // As janelas são contíguas e cobrem os 90 dias.
+    const sorted = [...ig.historyCalls].sort((a, b) => a.since.getTime() - b.since.getTime());
+    sorted.slice(1).forEach((call, i) => expect(call.since).toEqual(sorted[i]!.until));
+    expect(Math.round((sorted.at(-1)!.until.getTime() - sorted[0]!.since.getTime()) / DAY)).toBe(90);
+    expect(await importRow(view.id)).toMatchObject({ status: 'DONE', daysImported: 90 });
+  });
+
   it('[HIS-02.2][HIS-NF2] importar duas vezes não duplica: a segunda conta tudo como ignorado', async () => {
     ig.nativePosts.set(igAccount, [native(10 * DAY), native(20 * DAY), native(30 * DAY)]);
     await drive((await startedImport()).id);
@@ -451,6 +518,103 @@ describe('[HIS-02][HIS-03] passos da importação', () => {
     expect(await db.postTarget.count({ where: { accountId: igAccount, externalId: own.externalId } })).toBe(
       1,
     );
+  });
+
+  it('[HIS-02.2][HIS-04.3] vídeo do Facebook publicado pelo sistema (id do vídeo) não volta como nativo (id do post da Página)', async () => {
+    const fb = worker.get(InsightsRegistry).get('FACEBOOK') as FakeInsights;
+    fb.reset();
+    const page = await newAccount('FACEBOOK');
+    const video = native(10 * DAY, {
+      externalId: '100000000000001_200000000000002',
+      aliasIds: ['300000000000002'],
+      format: 'VIDEO',
+    });
+    // O publisher grava o id do vídeo devolvido pelo `POST /{page}/videos`.
+    await seedSystemPublished(page, '300000000000002', video.publishedAt, 'FACEBOOK');
+    fb.nativePosts.set(page, [video, native(11 * DAY)]);
+    const view = await startedImport(page);
+    await drive(view.id);
+    expect(await importRow(view.id)).toMatchObject({ postsFound: 2, postsImported: 1, postsSkipped: 1 });
+    expect(await db.postTarget.count({ where: { accountId: page, externalId: video.externalId } })).toBe(0);
+  });
+
+  it('[HIS-02.2][HIS-04.3] post do sistema ainda sem id definitivo (TikTok com publish_id, ou em envio): posts da rede a partir do envio esperam a próxima detecção', async () => {
+    const account = await newAccount('TIKTOK');
+    const sentAt = new Date(Date.now() - 3 * HOUR);
+    const pending = await seedSystemPublished(account, 'v_pub_file~v2-1.7341', sentAt, 'TIKTOK');
+    await db.postTarget.update({ where: { id: pending.id }, data: { sendStartedAt: sentAt } });
+    // O vídeo do sistema já aparece na lista da rede com o id público; outro mais antigo é nativo.
+    const ours = native(3 * HOUR - MINUTE, { externalId: '7450000000000000001', format: 'VIDEO' });
+    const older = native(10 * DAY, { format: 'VIDEO' });
+    tt.nativePosts.set(account, [ours, older]);
+    const view = await startedImport(account);
+    await drive(view.id);
+    expect(await importRow(view.id)).toMatchObject({ postsFound: 1, postsImported: 1, postsSkipped: 0 });
+    const natives = await nativeTargets(account);
+    expect(natives.map((t) => t.externalId)).toEqual([older.externalId]);
+    // O mais recente conhecido fica antes do envio: a detecção do dia seguinte lista o vídeo de novo.
+    expect((await db.metricSync.findUniqueOrThrow({ where: { accountId: account } })).nativeSeenAt).toEqual(
+      older.publishedAt,
+    );
+
+    // Instagram com um destino em envio (PUBLISHING) desde `sentAt`.
+    const igPending = await seedSystemPublished(igAccount, 'x', sentAt);
+    await db.postTarget.update({
+      where: { id: igPending.id },
+      data: { status: 'PUBLISHING', externalId: null, publishedAt: null, sendStartedAt: sentAt },
+    });
+    const sending = native(2 * HOUR);
+    ig.nativePosts.set(igAccount, [sending, native(5 * DAY)]);
+    const igView = await startedImport();
+    await drive(igView.id);
+    expect(await importRow(igView.id)).toMatchObject({ postsFound: 1, postsImported: 1 });
+    expect((await nativeTargets(igAccount)).map((t) => t.externalId)).not.toContain(sending.externalId);
+  });
+
+  it('[HIS-02.2] TikTok: ao resolver o publish_id, o vídeo que já entrou como nativo sai do CRM e o id fica com o destino do sistema', async () => {
+    const account = await newAccount('TIKTOK');
+    const videoId = '7450000000000000002';
+    // Importado antes da correção: o mesmo vídeo como post nativo.
+    covers.set('/tt.png', PNG);
+    tt.nativePosts.set(account, [
+      native(2 * HOUR, { externalId: videoId, format: 'VIDEO', coverUrl: 'https://cdn.rede.example/tt.png' }),
+    ]);
+    await drive((await startedImport(account)).id);
+    const [nativeTarget] = await nativeTargets(account);
+    expect(nativeTarget!.externalId).toBe(videoId);
+
+    const system = await seedSystemPublished(
+      account,
+      'v_pub_file~v2-1.7342',
+      new Date(Date.now() - 2 * HOUR),
+      'TIKTOK',
+    );
+    tt.willPost({ type: 'resolved', externalId: videoId, permalink: null });
+    const collect = worker.get(MetricsCollectService);
+    const job = {
+      agencyId: ids.agencyA,
+      locationId: ids.locationA1,
+      targetId: system.id,
+      stage: 'T1H' as const,
+    };
+    expect(await runInTenant(job, () => collect.collectPost(job))).toBe('COLLECTED');
+
+    expect((await db.postTarget.findUniqueOrThrow({ where: { id: system.id } })).externalId).toBe(videoId);
+    const retired = await db.postTarget.findUniqueOrThrow({
+      where: { id: nativeTarget!.id },
+      include: { post: true },
+    });
+    expect(retired.externalId).toBeNull();
+    expect(retired.post.deletedAt).not.toBeNull();
+    // A capa importada sai com ele (volta a PENDING para a limpeza diária apagar o objeto).
+    expect(await db.postMedia.count({ where: { postId: retired.postId } })).toBe(0);
+    expect(await db.asset.findMany({ where: { locationId: ids.locationA1, imported: true } })).toEqual([
+      expect.objectContaining({ status: 'PENDING' }),
+    ]);
+    expect(await db.postMetric.findUniqueOrThrow({ where: { targetId: system.id } })).toMatchObject({
+      stage: 'T1H',
+      failures: 0,
+    });
   });
 
   it('[HIS-02.3] post nativo removido do CRM não volta numa importação seguinte', async () => {
@@ -640,16 +804,84 @@ describe('[HIS-01.6][HIS-NF2] cancelar e retomar', () => {
     );
     // A mesma parada nunca é retomada duas vezes.
     expect(jobs).toHaveLength(1);
-    expect(jobs[0]!.opts.priority).toBe(HISTORY_JOB_PRIORITY);
+    expect(jobs[0]!.id).toBe(historyStepJobId(view.id, stalled));
 
     expect(await processor().process(jobs[0]! as Job)).toBe('PAGE');
-    expect(await step(view.id)).toBe('DONE');
+    expect(await drive(view.id)).toEqual(['DONE']);
     expect(await importRow(view.id)).toMatchObject({
       status: 'DONE',
       postsFound: HISTORY_PAGE_SIZE + 3,
       postsImported: HISTORY_PAGE_SIZE + 3,
     });
     expect(await nativeTargets(igAccount)).toHaveLength(HISTORY_PAGE_SIZE + 3);
+  });
+
+  it('[HIS-NF2] importação só esperando a vez na fila não ganha uma segunda sequência; passo concluído sem avançar volta', async () => {
+    ig.nativePosts.set(igAccount, [native(10 * DAY)]);
+    const view = await startedImport();
+    // Fila longa (concorrência 1): o primeiro passo espera há mais de 15 min.
+    const stalled = new Date(Date.now() - 20 * MINUTE);
+    await db.historyImport.update({ where: { id: view.id }, data: { updatedAt: stalled } });
+    const [waiting] = await queue.getJobs(['waiting']);
+    await waiting!.remove();
+    await queue.add(HISTORY_PAGE_JOB, waiting!.data, { jobId: historyStepJobId(view.id, stalled) });
+
+    const sweep = scheduler.get(MetricsSweepService);
+    const sweepAgain = async () => {
+      const keys = await redis.keys('scheduler:metrics-sweep:*');
+      if (keys.length > 0) await redis.del(...keys);
+      await sweep.runIfDue(new Date());
+    };
+    await sweepAgain();
+    const pending = () =>
+      queue
+        .getJobs(['prioritized', 'waiting', 'delayed'])
+        .then((jobs) => jobs.filter((job) => (job.data as { importId?: string }).importId === view.id));
+    expect(await pending()).toHaveLength(1);
+
+    // O passo terminou sem avançar (erro inesperado): a retomada o recoloca, com o mesmo jobId.
+    const manual = new Worker(HISTORY_QUEUE, null, {
+      connection: queue.opts.connection,
+      prefix: queue.opts.prefix,
+      autorun: false,
+    });
+    const taken = await manual.getNextJob('teste');
+    expect(taken!.id).toBe(historyStepJobId(view.id, stalled));
+    await taken!.moveToFailed(new Error('falha inesperada'), 'teste', false);
+    await manual.close();
+    expect(await pending()).toHaveLength(0);
+    await sweepAgain();
+    const again = await pending();
+    expect(again).toHaveLength(1);
+    expect(again[0]!.id).toBe(historyStepJobId(view.id, stalled));
+    expect(await drive(view.id)).toEqual(['PAGE', 'DONE']);
+  });
+
+  it('[HIS-01.5][HIS-01.6] cancelar com uma página em curso e reimportar: a cancelada para de criar posts, e encontrados = importados + ignorados', async () => {
+    ig.nativePosts.set(igAccount, [native(10 * DAY), native(11 * DAY), native(12 * DAY)]);
+    const first = await startedImport();
+    let second: HistoryImportView | undefined;
+    const list = ig.listNativePosts.bind(ig);
+    const spy = vi.spyOn(ig, 'listNativePosts').mockImplementationOnce(async (credentials, options) => {
+      const page = await list(credentials, options);
+      // Enquanto a página da primeira roda: cancelar e começar outra, que já está rodando.
+      expect((await cancelImport(first.id)).status).toBe(204);
+      second = await startedImport();
+      await db.historyImport.update({
+        where: { id: second.id },
+        data: { status: 'RUNNING', startedAt: new Date() },
+      });
+      return page;
+    });
+    expect(await step(first.id)).toBe('SKIPPED');
+    spy.mockRestore();
+    expect(await importRow(first.id)).toMatchObject({ status: 'CANCELED', postsImported: 0 });
+    expect(await nativeTargets(igAccount)).toHaveLength(0);
+
+    await drive(second!.id);
+    const row = await importRow(second!.id);
+    expect(row).toMatchObject({ status: 'DONE', postsFound: 3, postsImported: 3, postsSkipped: 0 });
+    expect(row.postsFound).toBe(row.postsImported + row.postsSkipped);
   });
 
   it('[HIS-NF2] página repetida depois de uma falha no meio não conta como ignorado o que ela mesma criou', async () => {
@@ -786,65 +1018,149 @@ describe('[HIS-01.3] importação automática ao conectar', () => {
 
 describe('[HIS-04] detecção diária de novos posts nativos', () => {
   const collectAccount = (accountId: string) =>
-    processor().process({
+    metricsProcessor().process({
       id: randomUUID(),
       name: 'collect-account',
       data: { agencyId: ids.agencyA, locationId: ids.locationA1, accountId },
     } as Job);
+  const detectJobs = () =>
+    queue
+      .getJobs(['waiting', 'prioritized', 'delayed'])
+      .then((jobs) => jobs.filter((job) => job.name === HISTORY_DETECT_JOB));
+  const seenAt = async () =>
+    (await db.metricSync.findUniqueOrThrow({ where: { accountId: igAccount } })).nativeSeenAt;
+  /** Uma "manhã": a coleta diária devida e a detecção que ela enfileira, até o fim da rodada. */
+  async function morning() {
+    await db.metricSync.update({
+      where: { accountId: igAccount },
+      data: { nextRunAt: new Date(Date.now() - MINUTE) },
+    });
+    expect(await collectAccount(igAccount)).toBe('COLLECTED');
+    return runQueued();
+  }
+  async function imported(posts: NativePost[]) {
+    ig.nativePosts.set(igAccount, posts);
+    const view = await startedImport();
+    await drive(view.id);
+    expect(await importRow(view.id)).toMatchObject({ status: 'DONE' });
+    await queue.obliterate({ force: true });
+    ig.listCalls.length = 0;
+  }
 
   it('[HIS-04.2] sem importação concluída, a coleta diária não procura posts nativos', async () => {
     ig.nativePosts.set(igAccount, [native(HOUR)]);
     expect(await collectAccount(igAccount)).toBe('COLLECTED');
+    expect(await detectJobs()).toHaveLength(0);
     expect(ig.listCalls).toEqual([]);
     expect(await nativeTargets(igAccount)).toHaveLength(0);
   });
 
-  it('[HIS-04.1][HIS-04.3] depois de uma importação, traz até 50 novos por dia, a partir do mais recente conhecido', async () => {
+  it('[HIS-04.1][HIS-05.5] a coleta diária só enfileira a detecção na fila history, sem chamar a rede', async () => {
     const old = native(30 * DAY);
-    ig.nativePosts.set(igAccount, [old]);
-    const view = await startedImport();
-    await drive(view.id);
-    expect(await importRow(view.id)).toMatchObject({ status: 'DONE' });
+    await imported([old]);
+    ig.nativePosts.set(igAccount, [old, native(HOUR)]);
+    await db.metricSync.update({
+      where: { accountId: igAccount },
+      data: { nextRunAt: new Date(Date.now() - MINUTE) },
+    });
+    expect(await collectAccount(igAccount)).toBe('COLLECTED');
+    expect(ig.listCalls).toEqual([]);
+    const jobs = await detectJobs();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]!.data).toEqual({
+      agencyId: ids.agencyA,
+      locationId: ids.locationA1,
+      accountId: igAccount,
+      since: old.publishedAt.toISOString(),
+      cursor: null,
+      imported: 0,
+      latest: null,
+    });
+    expect(await metricsQueue.getJobs(['waiting', 'prioritized', 'delayed'])).toHaveLength(0);
+  });
+
+  it('[HIS-04.1][HIS-04.3] depois de uma importação, traz até 50 novos por dia, a partir do mais recente conhecido, em páginas de 5', async () => {
+    const old = native(30 * DAY);
+    await imported([old]);
 
     // 60 novos (um deles publicado pelo próprio CRM) desde o último conhecido.
     const fresh = Array.from({ length: 60 }, (_, i) => native((i + 1) * HOUR));
     await seedSystemPublished(igAccount, fresh[0]!.externalId, fresh[0]!.publishedAt);
     ig.nativePosts.set(igAccount, [old, ...fresh]);
-    ig.listCalls.length = 0;
-    await db.metricSync.update({
-      where: { accountId: igAccount },
-      data: { nextRunAt: new Date(Date.now() - MINUTE) },
-    });
 
-    expect(await collectAccount(igAccount)).toBe('COLLECTED');
-    expect(ig.listCalls).toEqual([
-      expect.objectContaining({ accountId: igAccount, since: old.publishedAt, cursor: null, limit: 50 }),
-    ]);
+    await morning();
+    expect(ig.listCalls[0]).toEqual(
+      expect.objectContaining({ accountId: igAccount, since: old.publishedAt, cursor: null, limit: 5 }),
+    );
+    expect(ig.listCalls.every((c) => c.limit === HISTORY_PAGE_SIZE)).toBe(true);
     const targets = await nativeTargets(igAccount);
-    // 1 da importação + 49 novos (o 1º dos 50 mais recentes já era do sistema).
-    expect(targets).toHaveLength(50);
+    // 1 da importação + 50 novos (o mais recente já era do sistema).
+    expect(targets).toHaveLength(51);
     expect(targets.every((t) => t.post.createdBy === manager)).toBe(true);
     expect(
       await db.postTarget.count({ where: { accountId: igAccount, externalId: fresh[0]!.externalId } }),
     ).toBe(1);
-    expect((await db.metricSync.findUniqueOrThrow({ where: { accountId: igAccount } })).nativeSeenAt).toEqual(
-      fresh[0]!.publishedAt,
-    );
+    // Ficaram posts novos para amanhã: o mais recente conhecido não avança.
+    expect(await seenAt()).toEqual(old.publishedAt);
     // Post de 1 h: segue a escada a partir do T+24h.
     const recent = targets.find((t) => t.externalId === fresh[1]!.externalId)!;
     expect(recent.metrics).toMatchObject({ stage: 'IMPORT', done: false });
   });
 
-  it('[HIS-04.2] com importação em andamento, a detecção espera', async () => {
-    ig.nativePosts.set(igAccount, [native(30 * DAY)]);
-    await drive((await startedImport()).id);
-    await startedImport();
+  it('[HIS-04.1] 70 posts novos entram em dois dias, sem perder nenhum, e só então o mais recente conhecido avança', async () => {
+    const old = native(30 * DAY);
+    await imported([old]);
+    const fresh = Array.from({ length: 70 }, (_, i) => native((i + 1) * HOUR));
+    ig.nativePosts.set(igAccount, [old, ...fresh]);
+
+    await morning();
+    expect(await nativeTargets(igAccount)).toHaveLength(51);
+    expect(await seenAt()).toEqual(old.publishedAt);
+
+    await morning();
+    const targets = await nativeTargets(igAccount);
+    expect(targets).toHaveLength(71);
+    expect(new Set(targets.map((t) => t.externalId))).toEqual(
+      new Set([old, ...fresh].map((p) => p.externalId)),
+    );
+    expect(await seenAt()).toEqual(fresh[0]!.publishedAt);
+
+    // Terceiro dia, nada novo: só o mais recente conhecido é listado (e pulado).
     ig.listCalls.length = 0;
+    await morning();
+    expect(ig.listCalls).toHaveLength(1);
+    expect(await nativeTargets(igAccount)).toHaveLength(71);
+  });
+
+  it('[HIS-04.1] native_seen_at nunca recua e nasce sem corrida quando a conta não tem sincronização', async () => {
+    const future = new Date(Date.now() + DAY);
+    await db.metricSync.create({
+      data: { accountId: igAccount, locationId: ids.locationA1, nextRunAt: future, nativeSeenAt: future },
+    });
+    ig.nativePosts.set(igAccount, [native(10 * DAY)]);
+    await drive((await startedImport()).id);
+    expect(await seenAt()).toEqual(future);
+
+    // Conta sem linha em metric_syncs: a página cria a linha com o mais recente.
+    const other = await newAccount('INSTAGRAM');
+    const post = native(5 * DAY);
+    ig.nativePosts.set(other, [post]);
+    await drive((await startedImport(other)).id);
+    expect((await db.metricSync.findUniqueOrThrow({ where: { accountId: other } })).nativeSeenAt).toEqual(
+      post.publishedAt,
+    );
+  });
+
+  it('[HIS-04.2] com importação em andamento, a detecção espera', async () => {
+    await imported([native(30 * DAY)]);
+    await startedImport();
+    await queue.obliterate({ force: true });
     await db.metricSync.update({
       where: { accountId: igAccount },
       data: { nextRunAt: new Date(Date.now() - MINUTE) },
     });
     expect(await collectAccount(igAccount)).toBe('COLLECTED');
+    expect(await detectJobs()).toHaveLength(0);
     expect(ig.listCalls).toEqual([]);
   });
 });
@@ -880,12 +1196,21 @@ describe('[HIS-05] acesso, isolamento e limites', () => {
 
   it('[HIS-05.4] history_import: a 11ª escrita na hora → 429 RATE_LIMITED com Retry-After', async () => {
     for (let i = 0; i < 10; i++) {
-      const res = await cancelImport(randomUUID());
+      const res = await startImport(randomUUID());
       expect(res.status, `chamada ${i + 1}`).toBe(404);
     }
-    const limited = await cancelImport(randomUUID());
+    const limited = await startImport(randomUUID());
     expect(limited.status).toBe(429);
     expect(limited.body.error.code).toBe('RATE_LIMITED');
     expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
+  it('[HIS-01.6][HIS-05.4] cancelar não gasta nem depende do limite de iniciar: depois de 10 importações ainda dá para cancelar', async () => {
+    const view = await startedImport();
+    for (let i = 0; i < 9; i++) expect((await startImport(randomUUID())).status).toBe(404);
+    expect((await startImport(randomUUID())).status).toBe(429);
+    const res = await cancelImport(view.id);
+    expect(res.status).toBe(204);
+    expect((await importRow(view.id)).status).toBe('CANCELED');
   });
 });

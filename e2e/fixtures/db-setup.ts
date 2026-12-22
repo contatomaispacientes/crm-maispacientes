@@ -280,24 +280,31 @@ async function main() {
             if (locationId === E2E.historyLocationId) {
               // A importação lê o token pelo grant (GrantTokensService): o Instagram do histórico
               // ganha um grant ACTIVE com um token falso cifrado. O adapter é o falso (NODE_ENV=test).
+              // O token é cifrado de novo a cada execução: um grant que sobrou no banco de dev,
+              // cifrado com outra chave, faria a importação falhar ao decifrar.
               const externalUserId = 'e2e-historico-pessoa';
-              const grant =
-                (await tx.socialGrant.findFirst({
-                  where: { locationId, authProvider: 'META_FACEBOOK', externalUserId, status: 'ACTIVE' },
-                })) ??
-                (await tx.socialGrant.create({
-                  data: {
-                    locationId,
-                    authProvider: 'META_FACEBOOK',
-                    externalUserId,
-                    status: 'ACTIVE',
-                    accessTokenEnc: new SecretCipher({ TOKEN_ENCRYPTION_KEY: encryptionKey }).encrypt(
-                      'token-falso-do-e2e',
-                    ),
-                    scopes: [],
-                    createdByUserId: data.users['historico']!,
-                  },
-                }));
+              const accessTokenEnc = new SecretCipher({ TOKEN_ENCRYPTION_KEY: encryptionKey }).encrypt(
+                'token-falso-do-e2e',
+              );
+              const existing = await tx.socialGrant.findFirst({
+                where: { locationId, authProvider: 'META_FACEBOOK', externalUserId, status: 'ACTIVE' },
+              });
+              const grant = existing
+                ? await tx.socialGrant.update({
+                    where: { id: existing.id },
+                    data: { accessTokenEnc, refreshTokenEnc: null, accessExpiresAt: null },
+                  })
+                : await tx.socialGrant.create({
+                    data: {
+                      locationId,
+                      authProvider: 'META_FACEBOOK',
+                      externalUserId,
+                      status: 'ACTIVE',
+                      accessTokenEnc,
+                      scopes: [],
+                      createdByUserId: data.users['historico']!,
+                    },
+                  });
               await tx.socialAccount.update({
                 where: { id: row.id },
                 data: {

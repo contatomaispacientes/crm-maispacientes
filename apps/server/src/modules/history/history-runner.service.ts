@@ -18,6 +18,7 @@ import { ENV } from '../../config/env.module';
 import type { HistoryImport } from '../../generated/prisma/client';
 import { safeFetch, type SafeFetchDeps } from '../../integrations/fetch/safe-fetch';
 import { InsightsRegistry } from '../../integrations/social/insights/insights-registry';
+import { isTikTokVideoId } from '../../integrations/social/insights/tiktok.insights';
 import {
   addDays,
   InsightsNotConfiguredError,
@@ -36,24 +37,39 @@ import { AppPrismaService } from '../../prisma/app-prisma.service';
 import { AccountNotUsableError, GrantTokensService } from '../connections/grant-tokens.service';
 import { ConnectionHealthService } from '../connections/health.service';
 import { assetStorageKey } from '../media/asset-key';
-import { MetricsCollectService } from '../metrics/collect.service';
+import { isPrivateVideo, MetricsCollectService } from '../metrics/collect.service';
 import type { CollectAccountJob } from '../metrics/metrics-queue';
 import { isUniqueViolation } from '../posts/occurrences';
 import { errorKind, publishCredentials } from '../posts/publish-target.loader';
 import {
   HISTORY_ACCOUNT_DAYS_JOB,
+  HISTORY_DETECT_JOB,
   HISTORY_PAGE_JOB,
+  type HistoryDetectJob,
   type HistoryJob,
   HistoryQueue,
+  historyDetectJobId,
   historyStepJobId,
 } from './history-queue';
-import { dbDate, HISTORY_PAGES_DONE, oldestOwnerId } from './history-store';
+import {
+  dbDate,
+  HISTORY_DAYS_WINDOW,
+  HISTORY_DAYS_WINDOWS,
+  HISTORY_PAGES_DONE,
+  historyDaysCursor,
+  historyDaysWindow,
+  markNativeSeen,
+  oldestOwnerId,
+} from './history-store';
 
 /** Transporte e resolvedor do download da capa: os testes trocam por um servidor local. */
 export const HISTORY_SAFE_FETCH_DEPS = Symbol('HISTORY_SAFE_FETCH_DEPS');
 
-/** Posts por página (um job cada, HIS-NF1). */
-export const HISTORY_PAGE_SIZE = 25;
+/**
+ * Posts por página (um job cada, HIS-05.5): até 1 lista + 5 métricas + 5 capas por job, para o
+ * limitador da fila `history` valer ~por chamada. 1.000 posts = 200 jobs (HIS-NF1).
+ */
+export const HISTORY_PAGE_SIZE = 5;
 /** Tentativas por página com falha temporária (seção 2). */
 export const HISTORY_MAX_ATTEMPTS = 5;
 /**
@@ -78,8 +94,10 @@ const CAPTION_MAX = 65_000;
 /** As redes cujas contagens já vêm na lista (seção 2): Instagram e Facebook pedem `postMetrics`. */
 const LIST_METRICS_PLATFORMS: readonly SocialPlatform[] = ['TIKTOK', 'YOUTUBE'];
 const LADDER_END_MS = METRIC_STAGE_OFFSETS.T7D;
+/** Folga entre o relógio da rede e o nosso ao comparar com o envio de um destino pendente. */
+const PENDING_CLOCK_SLACK_MS = 5 * 60_000;
 
-export type HistoryOutcome = 'PAGE' | 'DONE' | 'PARTIAL' | 'FAILED' | 'RETRY' | 'SKIPPED';
+export type HistoryOutcome = 'PAGE' | 'DAYS' | 'DONE' | 'PARTIAL' | 'FAILED' | 'RETRY' | 'SKIPPED';
 export type DetectOutcome = { imported: number; skipped: number } | 'SKIPPED';
 
 /** Corta a legenda no limite do banco sem partir um caractere. */
@@ -116,12 +134,22 @@ interface NativeContext {
   importStartedAt?: Date;
 }
 
-type PostResult = 'IMPORTED' | 'SKIPPED' | 'OWN';
+type PostResult = 'IMPORTED' | 'SKIPPED' | 'OWN' | 'STOPPED';
 
 type ImportRow = HistoryImport & {
   account: { id: string; platform: SocialPlatform; status: string };
   location: { timezone: string };
 };
+
+/** O `published_at` mais novo da lista, ou `null` se vazia. */
+const latestOf = (posts: readonly NativePost[]): Date | null =>
+  posts.length === 0 ? null : new Date(Math.max(...posts.map((p) => p.publishedAt.getTime())));
+
+/** Desfaz a transação da página quando outro job já avançou ou alguém cancelou. */
+class PageNotAdvanced extends Error {}
+
+/** Desfaz a criação de um post quando a importação deixou de rodar (cancelada) no meio da página. */
+class ImportStopped extends Error {}
 
 /** Erro que encerra a importação com um motivo, sem nova tentativa. */
 class HistoryStop extends Error {
@@ -181,54 +209,70 @@ export class HistoryRunner {
       // Antes do token: rede sem app configurado não renova token.
       const adapter = this.insights.get(row.account.platform);
       const credentials = publishCredentials(await this.tokens.getCredentials(row.accountId, now));
-      return row.cursor === HISTORY_PAGES_DONE
-        ? await this.days(job, row, adapter, credentials, now)
-        : await this.page(job, row, adapter, credentials);
+      const window = historyDaysWindow(row.cursor);
+      return window === null
+        ? await this.page(job, row, adapter, credentials)
+        : await this.days(job, row, window, adapter, credentials, now);
     } catch (error) {
       return this.onError(job, row, error);
     }
   }
 
   /**
-   * Detecção diária de novos posts nativos (HIS-04), depois da coleta diária da conta: só com uma
-   * importação concluída e nenhuma em andamento (HIS-04.2), a partir do mais recente conhecido,
-   * até 50 por dia. Falhas só vão a log: a coleta diária já registra o estado da conta.
+   * Detecção diária de novos posts nativos (HIS-04), chamada pela coleta diária da conta que deu
+   * certo: só confere a elegibilidade (HIS-04.2) e enfileira a primeira página na fila `history`
+   * (HIS-05.5). Nenhuma chamada à rede aqui. Falhas só vão a log.
    */
-  async detectNew(job: CollectAccountJob): Promise<DetectOutcome> {
+  async scheduleDetect(job: CollectAccountJob, now = new Date()): Promise<boolean> {
     try {
-      const account = await this.prisma.db.socialAccount.findFirst({
-        where: { id: job.accountId },
-        select: {
-          id: true,
-          locationId: true,
-          platform: true,
-          status: true,
-          connectedByUserId: true,
-          metricSync: { select: { nativeSeenAt: true } },
+      const account = await this.detectable(job.accountId);
+      if (!account) return false;
+      await this.queue.enqueue(
+        HISTORY_DETECT_JOB,
+        {
+          agencyId: job.agencyId,
+          locationId: account.locationId,
+          accountId: account.id,
+          since: account.since.toISOString(),
+          cursor: null,
+          imported: 0,
+          latest: null,
         },
+        historyDetectJobId(account.id, now),
+      );
+      return true;
+    } catch (error) {
+      this.logger.warn({
+        msg: 'history_detect_not_enqueued',
+        locationId: job.locationId,
+        accountId: job.accountId,
+        error: errorKind(error),
       });
-      if (!account || account.status !== 'ACTIVE' || !this.insights.supports(account.platform)) {
-        return 'SKIPPED';
-      }
-      const imports = await this.prisma.db.historyImport.findMany({
-        where: { accountId: account.id },
-        select: { status: true, startedAt: true, createdAt: true },
-        orderBy: { createdAt: 'desc' },
-      });
-      if (imports.some((i) => HISTORY_IMPORT_ACTIVE_STATUSES.includes(i.status))) return 'SKIPPED';
-      const finished = imports.find((i) => HISTORY_IMPORT_FINISHED_STATUSES.includes(i.status));
-      if (!finished) return 'SKIPPED';
+      return false;
+    }
+  }
 
-      const since = account.metricSync?.nativeSeenAt ?? finished.startedAt ?? finished.createdAt;
+  /**
+   * Uma página da detecção diária (HIS-04.1): os posts da rede a partir do mais recente conhecido
+   * (`since`, fixo na rodada), até `HISTORY_DAILY_DETECT_LIMIT` importados por dia. O mais recente
+   * visto (`native_seen_at`) só avança quando a lista acaba: com mais posts novos que o limite, o dia
+   * seguinte recomeça do mesmo `since` e a deduplicação pula os já importados (sem perder posts).
+   * Falhas só vão a log: a rodada para sem avançar e a do dia seguinte refaz.
+   */
+  async detect(job: HistoryDetectJob): Promise<DetectOutcome> {
+    try {
+      const account = await this.detectable(job.accountId);
+      if (!account) return 'SKIPPED';
       const authorId = account.connectedByUserId ?? (await oldestOwnerId(this.prisma.db, job.agencyId));
       if (!authorId) return 'SKIPPED';
       const adapter = this.insights.get(account.platform);
       const credentials = publishCredentials(await this.tokens.getCredentials(account.id));
-      const { posts } = await adapter.listNativePosts(credentials, {
-        since,
-        cursor: null,
-        limit: HISTORY_DAILY_DETECT_LIMIT,
+      const page = await adapter.listNativePosts(credentials, {
+        since: new Date(job.since),
+        cursor: job.cursor,
+        limit: HISTORY_PAGE_SIZE,
       });
+      const ready = await this.readyPosts(account.id, page.posts);
       const ctx: NativeContext = {
         locationId: account.locationId,
         accountId: account.id,
@@ -237,19 +281,39 @@ export class HistoryRunner {
         credentials,
         authorId,
       };
-      let imported = 0;
+      let imported = job.imported;
+      let latest = job.latest ? new Date(job.latest) : null;
       let skipped = 0;
-      for (const post of posts.slice(0, HISTORY_DAILY_DETECT_LIMIT)) {
-        if ((await this.importPost(ctx, post)).result === 'IMPORTED') imported += 1;
+      let budgetLeft = true;
+      for (const post of ready) {
+        if (imported >= HISTORY_DAILY_DETECT_LIMIT) {
+          budgetLeft = false;
+          break;
+        }
+        const outcome = await this.importPost(ctx, post);
+        if (outcome.result === 'IMPORTED') imported += 1;
         else skipped += 1;
+        if (!latest || post.publishedAt > latest) latest = post.publishedAt;
       }
-      await this.markSeen(account.id, account.locationId, posts);
+      const more = page.nextCursor !== null;
+      if (budgetLeft && more && imported < HISTORY_DAILY_DETECT_LIMIT) {
+        await this.queue.enqueue(HISTORY_DETECT_JOB, {
+          ...job,
+          cursor: page.nextCursor,
+          imported,
+          latest: latest?.toISOString() ?? null,
+        });
+      } else if (budgetLeft && !more && latest) {
+        const seen = latest;
+        await this.prisma.tenantTransaction((tx) => markNativeSeen(tx, account.id, account.locationId, seen));
+      }
       this.logger.log({
-        msg: 'history_detect_done',
+        msg: 'history_detect_page',
         locationId: job.locationId,
         accountId: account.id,
         imported,
         skipped,
+        more: more && budgetLeft,
       });
       return { imported, skipped };
     } catch (error) {
@@ -261,6 +325,36 @@ export class HistoryRunner {
       });
       return 'SKIPPED';
     }
+  }
+
+  /**
+   * Conta em que a detecção diária roda (HIS-04.2): `ACTIVE`, rede com adapter, ao menos uma
+   * importação concluída e nenhuma em andamento. `since` = o mais recente conhecido, ou o início da
+   * última importação concluída.
+   */
+  private async detectable(accountId: string) {
+    const account = await this.prisma.db.socialAccount.findFirst({
+      where: { id: accountId },
+      select: {
+        id: true,
+        locationId: true,
+        platform: true,
+        status: true,
+        connectedByUserId: true,
+        metricSync: { select: { nativeSeenAt: true } },
+      },
+    });
+    if (!account || account.status !== 'ACTIVE' || !this.insights.supports(account.platform)) return null;
+    const imports = await this.prisma.db.historyImport.findMany({
+      where: { accountId: account.id },
+      select: { status: true, startedAt: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (imports.some((i) => HISTORY_IMPORT_ACTIVE_STATUSES.includes(i.status))) return null;
+    const finished = imports.find((i) => HISTORY_IMPORT_FINISHED_STATUSES.includes(i.status));
+    if (!finished) return null;
+    const since = account.metricSync?.nativeSeenAt ?? finished.startedAt ?? finished.createdAt;
+    return { ...account, since };
   }
 
   // ── Passos ────────────────────────────────────────────────────────────────────────────────────
@@ -278,6 +372,7 @@ export class HistoryRunner {
       cursor: row.cursor,
       limit: HISTORY_PAGE_SIZE,
     });
+    const ready = await this.readyPosts(row.accountId, page.posts);
     const ctx: NativeContext = {
       locationId: row.locationId,
       accountId: row.accountId,
@@ -290,47 +385,70 @@ export class HistoryRunner {
     };
     let skipped = 0;
     let permissionMissing = false;
-    for (const post of page.posts) {
+    for (const post of ready) {
       const outcome = await this.importPost(ctx, post);
+      if (outcome.result === 'STOPPED') return this.skip(job, 'not_active');
       if (outcome.result === 'SKIPPED') skipped += 1;
       permissionMissing ||= outcome.permissionMissing;
     }
     const nextCursor = page.nextCursor ?? HISTORY_PAGES_DONE;
-    // A página só avança se ninguém cancelou nem avançou antes (job repetido): cursor de partida.
-    const advanced = await this.prisma.tenantTransaction(async (tx) => {
-      const { count } = await tx.historyImport.updateMany({
-        where: { id: row.id, status: 'RUNNING', cursor: row.cursor },
-        data: {
-          cursor: nextCursor,
-          postsFound: { increment: page.posts.length },
-          postsSkipped: { increment: skipped },
-          attempts: 0,
-          ...(permissionMissing && { failureMessage: HISTORY_IMPORT_FAILURE_MESSAGES.PERMISSION_MISSING }),
-        },
+    const latest = latestOf(ready);
+    // A página só avança se ninguém cancelou nem avançou antes (job repetido): cursor de partida. O
+    // mais recente visto vai na mesma transação; o próximo passo só é enfileirado depois dela, e uma
+    // falha ao enfileirar fica para a retomada (HIS-NF2), que acha a importação sem job pendente.
+    const advanced = await this.prisma
+      .tenantTransaction(async (tx) => {
+        if (latest) await markNativeSeen(tx, row.accountId, row.locationId, latest);
+        const { count } = await tx.historyImport.updateMany({
+          where: { id: row.id, status: 'RUNNING', cursor: row.cursor },
+          data: {
+            cursor: nextCursor,
+            postsFound: { increment: ready.length },
+            postsSkipped: { increment: skipped },
+            attempts: 0,
+            ...(permissionMissing && { failureMessage: HISTORY_IMPORT_FAILURE_MESSAGES.PERMISSION_MISSING }),
+          },
+        });
+        if (count === 0) throw new PageNotAdvanced();
+        return true;
+      })
+      .catch((error: unknown) => {
+        if (error instanceof PageNotAdvanced) return false;
+        throw error;
       });
-      return count > 0;
+    this.log('history_page_done', job, {
+      posts: ready.length,
+      deferred: page.posts.length - ready.length,
+      skipped,
+      advanced,
     });
-    await this.markSeen(row.accountId, row.locationId, page.posts);
-    this.log('history_page_done', job, { posts: page.posts.length, skipped, advanced });
     if (!advanced) return 'SKIPPED';
     const next = nextCursor === HISTORY_PAGES_DONE ? HISTORY_ACCOUNT_DAYS_JOB : HISTORY_PAGE_JOB;
     await this.enqueueNext(job, next);
     return 'PAGE';
   }
 
-  /** Histórico diário da conta (HIS-03.4, HIS-03.5) e o fim da importação. */
+  /**
+   * Uma janela de `HISTORY_DAYS_WINDOW` dias do histórico diário da conta (HIS-03.4, HIS-03.5,
+   * HIS-05.5) e, na última, o fim da importação. As janelas contam a partir do dia em que a
+   * importação começou, então repetir ou retomar um passo pede sempre os mesmos dias.
+   */
   private async days(
     job: HistoryJob,
     row: ImportRow,
+    window: number,
     adapter: SocialInsights,
     credentials: PublishCredentials,
     now: Date,
   ): Promise<HistoryOutcome> {
-    // Dias completos da rede: os últimos `HISTORY_DAYS` antes de hoje.
-    const today = metaDate(now);
+    // Dias completos da rede: os últimos `HISTORY_DAYS` antes do dia de início.
+    const today = metaDate(row.startedAt ?? now);
+    const first = addDays(today, -HISTORY_DAYS + window * HISTORY_DAYS_WINDOW);
+    const end = addDays(first, HISTORY_DAYS_WINDOW);
+    const last = window >= HISTORY_DAYS_WINDOWS - 1;
     const history = await adapter.accountHistory(credentials, {
-      since: metaDayStart(addDays(today, -HISTORY_DAYS)),
-      until: metaDayStart(today),
+      since: metaDayStart(first),
+      until: metaDayStart(last || end > today ? today : end),
     });
     const written = await this.prisma.tenantTransaction(async (tx) => {
       const dates = history.map((day) => dbDate(day.date));
@@ -371,14 +489,74 @@ export class HistoryRunner {
       }
       return count;
     });
+    if (!last) {
+      const { count } = await this.prisma.db.historyImport.updateMany({
+        where: { id: row.id, status: 'RUNNING', cursor: row.cursor },
+        data: { cursor: historyDaysCursor(window + 1), daysImported: { increment: written }, attempts: 0 },
+      });
+      this.log('history_days_done', job, { window, days: written, advanced: count > 0 });
+      if (count === 0) return 'SKIPPED';
+      await this.enqueueNext(job, HISTORY_ACCOUNT_DAYS_JOB);
+      return 'DAYS';
+    }
     const fresh = await this.load(row.id);
     const status = fresh?.failureMessage ? 'PARTIAL' : 'DONE';
     const { count } = await this.prisma.db.historyImport.updateMany({
-      where: { id: row.id, status: 'RUNNING', cursor: HISTORY_PAGES_DONE },
-      data: { status, daysImported: written, attempts: 0, finishedAt: new Date() },
+      where: { id: row.id, status: 'RUNNING', cursor: row.cursor },
+      data: { status, daysImported: { increment: written }, attempts: 0, finishedAt: new Date() },
     });
     this.log('history_import_finished', job, { status, days: written, finished: count > 0 });
     return count > 0 ? status : 'SKIPPED';
+  }
+
+  /**
+   * Posts da rede que podem entrar agora (HIS-02.2, HIS-04.3). Um destino do sistema ainda sem o id
+   * definitivo — em envio (`PUBLISHING`, depois do ponto sem volta) ou TikTok publicado com o
+   * `publish_id` à espera do id público (resolvido na coleta) — pode já estar na lista da rede com
+   * outro id. Os posts da rede publicados a partir do envio mais antigo desses destinos (com folga
+   * de relógio) esperam: o mais recente conhecido não passa deles, e a próxima detecção os pega já
+   * com o id resolvido.
+   */
+  private async readyPosts(accountId: string, posts: NativePost[], now = new Date()): Promise<NativePost[]> {
+    if (posts.length === 0) return posts;
+    const pending = await this.prisma.db.postTarget.findMany({
+      where: {
+        accountId,
+        post: { native: false },
+        OR: [
+          { status: 'PUBLISHING', sendStartedAt: { not: null } },
+          {
+            platform: 'TIKTOK',
+            status: 'PUBLISHED',
+            externalId: { not: null },
+            publishedAt: { gte: new Date(now.getTime() - LADDER_END_MS) },
+          },
+        ],
+      },
+      select: {
+        status: true,
+        platform: true,
+        externalId: true,
+        options: true,
+        sendStartedAt: true,
+        publishedAt: true,
+      },
+    });
+    let from: number | null = null;
+    for (const target of pending) {
+      // TikTok já resolvido (só dígitos) ou privado (nunca ganha id público, AGE-07.5): nada a esperar.
+      if (
+        target.status === 'PUBLISHED' &&
+        (isTikTokVideoId(target.externalId!) || isPrivateVideo(target.platform, target.options))
+      ) {
+        continue;
+      }
+      const at = (target.sendStartedAt ?? target.publishedAt)?.getTime();
+      if (at !== undefined && (from === null || at < from)) from = at;
+    }
+    if (from === null) return posts;
+    const limit = from - PENDING_CLOCK_SLACK_MS;
+    return posts.filter((post) => post.publishedAt.getTime() < limit);
   }
 
   // ── Post nativo ───────────────────────────────────────────────────────────────────────────────
@@ -393,8 +571,10 @@ export class HistoryRunner {
     ctx: NativeContext,
     post: NativePost,
   ): Promise<{ result: PostResult; permissionMissing: boolean }> {
+    // Também pelos ids alternativos: o vídeo do Facebook publicado pelo sistema guarda o id do vídeo,
+    // e a lista da rede traz o id do post da Página (HIS-02.2, HIS-04.3).
     const existing = await this.prisma.db.postTarget.findFirst({
-      where: { accountId: ctx.accountId, externalId: post.externalId },
+      where: { accountId: ctx.accountId, externalId: { in: [post.externalId, ...(post.aliasIds ?? [])] } },
       select: { createdAt: true, post: { select: { native: true } } },
     });
     if (existing) {
@@ -444,14 +624,19 @@ export class HistoryRunner {
           );
         }
         if (ctx.importId) {
-          await tx.historyImport.update({
-            where: { id: ctx.importId },
+          // Só enquanto a importação roda: cancelada no meio da página, o post não entra (desfaz a
+          // transação). Assim uma reimportação logo depois nunca vê posts da cancelada criados
+          // depois do seu início, e encontrados = importados + ignorados (HIS-01.5, HIS-01.6).
+          const { count } = await tx.historyImport.updateMany({
+            where: { id: ctx.importId, status: 'RUNNING' },
             data: { postsImported: { increment: 1 } },
           });
+          if (count === 0) throw new ImportStopped();
         }
         return { postId: row.id };
       });
     } catch (error) {
+      if (error instanceof ImportStopped) return { result: 'STOPPED', permissionMissing: false };
       // Outro job gravou o mesmo post no meio do caminho: já existe (HIS-NF2).
       if (isUniqueViolation(error)) return { result: 'SKIPPED', permissionMissing };
       throw error;
@@ -540,24 +725,6 @@ export class HistoryRunner {
     }
   }
 
-  /** `metric_syncs.native_seen_at` = o `published_at` mais recente visto (HIS-04.1). */
-  private async markSeen(accountId: string, locationId: string, posts: readonly NativePost[]): Promise<void> {
-    if (posts.length === 0) return;
-    const latest = new Date(Math.max(...posts.map((p) => p.publishedAt.getTime())));
-    await this.prisma.tenantTransaction(async (tx) => {
-      const sync = await tx.metricSync.findUnique({ where: { accountId }, select: { nativeSeenAt: true } });
-      if (!sync) {
-        // Sem sincronização ainda: nasce com a coleta diária devida agora, como na coleta.
-        await tx.metricSync.create({
-          data: { accountId, locationId, nextRunAt: new Date(), nativeSeenAt: latest },
-        });
-        return;
-      }
-      if (sync.nativeSeenAt && sync.nativeSeenAt >= latest) return;
-      await tx.metricSync.update({ where: { accountId }, data: { nativeSeenAt: latest } });
-    });
-  }
-
   // ── Erros e fila ──────────────────────────────────────────────────────────────────────────────
 
   /**
@@ -593,7 +760,7 @@ export class HistoryRunner {
     });
     if (count === 0) return 'SKIPPED';
     const delayMin = HISTORY_RETRY_DELAYS_MIN[attempts - 1] ?? HISTORY_RETRY_DELAYS_MIN.at(-1)!;
-    const name = row.cursor === HISTORY_PAGES_DONE ? HISTORY_ACCOUNT_DAYS_JOB : HISTORY_PAGE_JOB;
+    const name = historyDaysWindow(row.cursor) === null ? HISTORY_PAGE_JOB : HISTORY_ACCOUNT_DAYS_JOB;
     await this.enqueueNext(job, name, delayMin * 60_000);
     return 'RETRY';
   }
@@ -622,7 +789,7 @@ export class HistoryRunner {
     await this.queue.enqueue(
       name,
       { agencyId: job.agencyId, locationId: job.locationId, importId: job.importId },
-      historyStepJobId(name, job.importId, row.updatedAt),
+      historyStepJobId(job.importId, row.updatedAt),
       delayMs,
     );
   }

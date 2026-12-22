@@ -15,9 +15,10 @@ import { REDIS } from '../../infra/redis/redis.module';
 import { SystemPrismaService } from '../../prisma/system-prisma.service';
 import {
   HISTORY_PAGE_JOB,
+  HISTORY_QUEUE,
   type HistoryJob,
   historyJobOptions,
-  historyResumeJobId,
+  historyStepJobId,
 } from '../history/history-queue';
 import {
   COLLECT_ACCOUNT_JOB,
@@ -38,6 +39,8 @@ const ENQUEUE_TIMEOUT_MS = 3_000;
 const DAY_MS = 86_400_000;
 /** Importação sem movimento há mais que isto é retomada (HIS-NF2). */
 export const HISTORY_STALE_MS = 15 * 60_000;
+/** Estados do BullMQ em que o passo da importação ainda vai rodar (ou está rodando). */
+const HISTORY_PENDING_STATES = new Set(['waiting', 'delayed', 'prioritized', 'active', 'waiting-children']);
 
 const tenant = (row: { locationId: string; location: { agencyId: string } }) => ({
   agencyId: row.location.agencyId,
@@ -72,7 +75,8 @@ export class MetricsSweepService {
 
   constructor(
     private readonly system: SystemPrismaService,
-    @InjectQueue(METRICS_QUEUE) private readonly queue: Queue<MetricsJob | HistoryJob>,
+    @InjectQueue(METRICS_QUEUE) private readonly queue: Queue<MetricsJob>,
+    @InjectQueue(HISTORY_QUEUE) private readonly historyQueue: Queue<HistoryJob>,
     @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
@@ -177,9 +181,11 @@ export class MetricsSweepService {
 
   /**
    * Retomada da importação do histórico (HIS-NF2, spec 15): `QUEUED` ou `RUNNING` sem mudar há mais
-   * de 15 min (o job se perdeu). Lê só `id`, `location_id`, `status` e `updated_at`; o worker relê
-   * o cursor com RLS e continua da última página gravada. O `jobId` sai do `updated_at`: a mesma
-   * parada nunca é retomada duas vezes.
+   * de 15 min. Lê só `id`, `location_id`, `status` e `updated_at`; o worker relê o cursor com RLS e
+   * continua da última página gravada. O passo pendente de cada importação tem o `jobId` do
+   * `updated_at` (`historyStepJobId`): se ele ainda está na fila (esperando a vez, com espera ou
+   * rodando), a importação só está na fila e nada é recolocado; se terminou sem avançar (erro
+   * inesperado) ou sumiu (Redis fora, worker caído), volta com o mesmo `jobId`. Nunca duas sequências.
    */
   private sweepHistoryImports(now: Date): Promise<number> {
     return forEachBatch(
@@ -195,11 +201,18 @@ export class MetricsSweepService {
           take,
         }),
       async (row) => {
+        const jobId = historyStepJobId(row.id, row.updatedAt);
+        const existing = await this.historyQueue.getJob(jobId);
+        if (existing) {
+          if (HISTORY_PENDING_STATES.has(await existing.getState())) return false;
+          await existing.remove();
+        }
         await this.enqueue(
           HISTORY_PAGE_JOB,
           { ...tenant(row), importId: row.id },
-          historyResumeJobId(row.id, row.updatedAt),
-          historyJobOptions(historyResumeJobId(row.id, row.updatedAt)),
+          jobId,
+          historyJobOptions(jobId),
+          this.historyQueue,
         );
         return true;
       },
@@ -212,6 +225,7 @@ export class MetricsSweepService {
     data: MetricsJob | HistoryJob,
     jobId: string,
     options: JobsOptions = METRICS_JOB_OPTIONS,
+    target: Queue<MetricsJob> | Queue<HistoryJob> = this.queue,
   ): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
@@ -219,7 +233,7 @@ export class MetricsSweepService {
     });
     const queue = {
       add: (jobName: string, payload: MetricsJob | HistoryJob, opts?: { jobId?: string }) =>
-        this.queue.add(jobName, payload, { ...options, ...opts }),
+        (target as Queue<MetricsJob | HistoryJob>).add(jobName, payload, { ...options, ...opts }),
     };
     try {
       await Promise.race([enqueueForTenant(queue, name, data, { jobId }), timeout]);

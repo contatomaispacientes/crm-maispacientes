@@ -150,6 +150,12 @@ const envShape = z.object({
   /** Limitador da fila `metrics`: coletas por minuto no app inteiro (spec 04, seção 4.5). */
   METRICS_QUEUE_RATE: publishQueueRate(120),
   /**
+   * Limitador da fila `history` (spec 15, HIS-05.5): jobs por minuto da importação do histórico e da
+   * detecção diária, com concorrência 1. Cada job faz poucas chamadas (página de 5 posts, janela de
+   * 10 dias), então 12 jobs/min ficam perto de 130 chamadas/min no pior caso.
+   */
+  HISTORY_QUEUE_RATE: publishQueueRate(12),
+  /**
    * Logo da agência no relatório mensal em PDF (spec 07, decisão 2): caminho de um PNG ou JPEG no
    * contêiner. Vazio ou ausente = só o nome da agência em texto.
    */

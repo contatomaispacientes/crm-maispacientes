@@ -1,4 +1,9 @@
-import { HISTORY_IMPORT_ACTIVE_STATUSES, type HistoryImportView, localDate } from '@crmsociais/shared';
+import {
+  HISTORY_DAYS,
+  HISTORY_IMPORT_ACTIVE_STATUSES,
+  type HistoryImportView,
+  localDate,
+} from '@crmsociais/shared';
 import type { HistoryImport } from '../../generated/prisma/client';
 import type { AppPrismaService, TenantTx } from '../../prisma/app-prisma.service';
 
@@ -8,6 +13,45 @@ import type { AppPrismaService, TenantTx } from '../../prisma/app-prisma.service
  * retomada (HIS-NF2) sabe de onde continuar só com o id da importação.
  */
 export const HISTORY_PAGES_DONE = 'crm:pages-done';
+
+/** Dias de histórico diário por job (HIS-05.5): o Instagram faz uma chamada por dia. */
+export const HISTORY_DAYS_WINDOW = 10;
+/** Janelas do histórico diário: `HISTORY_DAYS` dias em blocos de `HISTORY_DAYS_WINDOW`. */
+export const HISTORY_DAYS_WINDOWS = Math.ceil(HISTORY_DAYS / HISTORY_DAYS_WINDOW);
+const DAYS_CURSOR_PREFIX = 'crm:days:';
+
+/** Marca da fase diária com `done` janelas já gravadas (`HISTORY_PAGES_DONE` = nenhuma). */
+export const historyDaysCursor = (done: number) =>
+  done === 0 ? HISTORY_PAGES_DONE : `${DAYS_CURSOR_PREFIX}${done}`;
+
+/** Janela diária da vez, ou `null` se o cursor ainda é de páginas de posts. */
+export function historyDaysWindow(cursor: string | null): number | null {
+  if (cursor === HISTORY_PAGES_DONE) return 0;
+  if (!cursor?.startsWith(DAYS_CURSOR_PREFIX)) return null;
+  const done = Number(cursor.slice(DAYS_CURSOR_PREFIX.length));
+  return Number.isInteger(done) && done >= 0 && done < HISTORY_DAYS_WINDOWS ? done : null;
+}
+
+/**
+ * `metric_syncs.native_seen_at` (HIS-04.1) só avança, nunca recua: cria a linha se faltar (sem
+ * corrida: `ON CONFLICT DO NOTHING`, com a coleta diária devida agora, como na coleta) e grava
+ * `latest` só onde ele é mais novo.
+ */
+export async function markNativeSeen(
+  tx: TenantTx,
+  accountId: string,
+  locationId: string,
+  latest: Date,
+): Promise<void> {
+  await tx.metricSync.createMany({
+    data: [{ accountId, locationId, nextRunAt: new Date(), nativeSeenAt: latest }],
+    skipDuplicates: true,
+  });
+  await tx.metricSync.updateMany({
+    where: { accountId, OR: [{ nativeSeenAt: null }, { nativeSeenAt: { lt: latest } }] },
+    data: { nativeSeenAt: latest },
+  });
+}
 
 /** Primeiro dia local do período pedido (`months` meses antes de hoje, no fuso da sub-conta). */
 export function historySinceDate(now: Date, months: number, timeZone: string): string {
@@ -21,6 +65,27 @@ export function historySinceDate(now: Date, months: number, timeZone: string): s
 
 /** Coluna `date` (Postgres `date`) a partir de `YYYY-MM-DD`. */
 export const dbDate = (date: string) => new Date(`${date}T00:00:00.000Z`);
+
+/**
+ * Capas importadas de um post nativo que saiu do CRM (spec 15, HIS-02.4): a ligação com o post sai
+ * e o asset volta a `PENDING`, então a limpeza diária dos uploads não confirmados (FND-09.5) apaga a
+ * linha e o objeto no storage, com as novas tentativas da fila `media`. Só capas importadas
+ * (`imported = true`); mídia enviada por alguém nunca é tocada.
+ */
+export async function releaseImportedCovers(tx: TenantTx, postId: string): Promise<number> {
+  const media = await tx.postMedia.findMany({
+    where: { postId, asset: { imported: true } },
+    select: { assetId: true },
+  });
+  if (media.length === 0) return 0;
+  const assetIds = media.map((m) => m.assetId);
+  await tx.postMedia.deleteMany({ where: { postId, assetId: { in: assetIds } } });
+  const { count } = await tx.asset.updateMany({
+    where: { id: { in: assetIds }, imported: true, usedIn: { none: {} } },
+    data: { status: 'PENDING' },
+  });
+  return count;
+}
 
 /** O OWNER ativo mais antigo da agência: autor da importação que veio de um convite (HIS-02.1). */
 export async function oldestOwnerId(
