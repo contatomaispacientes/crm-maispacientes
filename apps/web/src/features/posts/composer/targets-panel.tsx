@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Loader, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  type CollabInvite,
   NATIVE_POST_REMOVE_CONFIRM,
   PLATFORM_LABELS,
   type PostCommentStatus,
@@ -21,6 +22,7 @@ import { ReuseInQueueButton } from '@/features/queues/reuse-in-queue';
 import { useCan } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { formatDateTimeIn } from '../calendar/calendar-format';
+import { CollabInvites, targetCollaborators } from '../collab';
 import { holdMessage, postErrorMessage } from '../post-errors';
 import { STATUS_TONE_CLASS, TARGET_STATUS_LABEL, type StatusTone } from '../post-labels';
 import { postsApi, postsKeys } from '../posts-api';
@@ -217,6 +219,7 @@ export function TargetsPanel({
           <TargetItem
             key={target.id}
             target={target}
+            invites={(post.collabInvites ?? []).filter((invite) => invite.targetId === target.id)}
             locationId={locationId}
             timeZone={timeZone}
             canPublish={canPublish}
@@ -302,6 +305,7 @@ export function TargetsPanel({
 
 function TargetItem({
   target,
+  invites,
   locationId,
   timeZone,
   canPublish,
@@ -312,6 +316,8 @@ function TargetItem({
   onCancel,
 }: {
   target: PostTargetView;
+  /** Convites de colaboração lidos deste destino (COL-03.2). */
+  invites: readonly CollabInvite[];
   locationId: string;
   timeZone: string;
   canPublish: boolean;
@@ -326,6 +332,7 @@ function TargetItem({
   const lock = LOCK_REASON[target.status];
   const when = target.publishedAt ?? target.runAt;
   const comment = target.comment;
+  const collaborators = target.platform === 'INSTAGRAM' ? targetCollaborators(target) : [];
   return (
     <li
       aria-label={`${target.accountName} (${PLATFORM_LABELS[target.platform]})`}
@@ -366,6 +373,21 @@ function TargetItem({
           <Lock aria-hidden className="mt-0.5 size-3.5 shrink-0" />
           <span>Só leitura. {lock}</span>
         </p>
+      )}
+
+      {target.status === 'PUBLISHED' ? (
+        <CollabInvites
+          collaborators={collaborators}
+          invites={invites}
+          formatDate={(iso) => formatDateTimeIn(iso, timeZone)}
+        />
+      ) : (
+        collaborators.length > 0 && (
+          <p className="text-sm">
+            <span className="text-muted-foreground">Colaboradores: </span>
+            {collaborators.map((handle) => `@${handle}`).join(', ')}
+          </p>
+        )
       )}
 
       {comment && (

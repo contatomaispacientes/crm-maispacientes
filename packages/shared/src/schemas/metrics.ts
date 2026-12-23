@@ -1,3 +1,4 @@
+import { COLLAB_FILTERS } from '../collab.js';
 import {
   KPIS,
   type Kpi,
@@ -17,7 +18,6 @@ import {
   type CategoryColor,
   type PostOrigin,
 } from '../labels.js';
-import { COLLAB_FILTERS } from '../collab.js';
 import type { PostFormat } from '../posts.js';
 import { z } from '../zod.js';
 import { paginationShape, UuidSchema } from './common.js';
@@ -52,7 +52,7 @@ const filterShape = {
     .optional(),
   /** Categoria, tags e origem (CAT-05.1): valem para overview, daily, posts, export e breakdown. */
   ...labelFilterShape,
-  /** Em colaboração: o destino tem colaboradores (COL-04.2). */
+  /** "Em colaboração" (COL-04.2). */
   collab: z.enum(COLLAB_FILTERS).optional(),
 };
 

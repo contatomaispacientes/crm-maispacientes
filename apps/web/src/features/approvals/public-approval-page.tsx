@@ -16,6 +16,7 @@ import { ErrorState, LoadingState } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PostPreviews, type PreviewMedia, type PreviewTarget } from '@/features/posts/previews';
+import { CollabBadge, postCollaborators } from '@/features/posts/collab';
 import { TextArea } from '@/features/posts/composer/fields';
 import { ApiError } from '@/lib/http';
 import { APP_NAME, useDocumentTitle } from '@/lib/use-document-title';
@@ -358,7 +359,10 @@ function PostCard({
         <h3 id={titleId} className="font-semibold">
           {time} · {platforms}
         </h3>
-        {status && <Badge tone={status.tone}>{status.label}</Badge>}
+        <span className="flex flex-wrap items-center gap-2">
+          <CollabBadge collaborators={postCollaborators(post.targets)} />
+          {status && <Badge tone={status.tone}>{status.label}</Badge>}
+        </span>
       </header>
 
       {changed && (

@@ -44,6 +44,8 @@ export interface NetworkValues {
   madeForKids: '' | 'sim' | 'nao';
   /** YouTube, separadas por vírgula. */
   tags: string;
+  /** Instagram: colaboradores já normalizados, sem `@` (COL-01.1). */
+  collaborators: string[];
 }
 
 export interface ComposerValues {
@@ -75,6 +77,7 @@ export const emptyNetwork = (): NetworkValues => ({
   title: '',
   madeForKids: '',
   tags: '',
+  collaborators: [],
 });
 
 const emptyNetworks = () =>
@@ -137,6 +140,9 @@ export function postValues(post: PostDetail, media: AssetDto[], timeZone: string
       title: typeof options.title === 'string' ? options.title : '',
       madeForKids: options.madeForKids === true ? 'sim' : options.madeForKids === false ? 'nao' : '',
       tags: tags.join(', '),
+      collaborators: Array.isArray(options.collaborators)
+        ? options.collaborators.filter((item): item is string => typeof item === 'string')
+        : [],
     };
     if (target.captionOverride !== null || target.firstCommentOverride !== null) customize = true;
   }
@@ -195,7 +201,8 @@ export function networkOptions(platform: SocialPlatform, network: NetworkValues)
       };
     }
     case 'INSTAGRAM':
-      return {};
+      // Colaboradores (COL-01.6): só quando há, para o destino sem collab seguir com `{}`.
+      return network.collaborators.length > 0 ? { collaborators: [...network.collaborators] } : {};
   }
 }
 

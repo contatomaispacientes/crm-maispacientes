@@ -15,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { PlatformIcon } from '@/features/connections/platform-icon';
 import { AccountAvatar, CheckRow, FilterButton, toggle } from '@/features/posts/calendar/calendar-toolbar';
 import { formatCalendarDate } from '@/features/posts/calendar/calendar-format';
+import { CollabFilterSelect } from '@/features/posts/collab';
 import { cn } from '@/lib/utils';
 import { LabelFilters } from './label-filters';
 import {
@@ -111,6 +112,7 @@ export function MetricsToolbar({
       </div>
 
       <LabelFilters state={state} categories={categories} tags={tags} onChange={onChange} />
+      <CollabFilterSelect value={state.collab} onChange={(collab) => onChange({ collab })} />
 
       {updatedText && (
         <p className="flex w-full items-center gap-1.5 text-xs text-muted-foreground sm:ml-auto sm:w-auto">

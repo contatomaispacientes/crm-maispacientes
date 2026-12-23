@@ -39,18 +39,6 @@ export function collaboratorsOf(options: unknown): string[] {
 export const supportsCollaborators = (platform: SocialPlatform, format: PostFormat): boolean =>
   COLLAB_FORMATS[platform]?.includes(format) ?? false;
 
-/**
- * Filtro "Em colaboração" (COL-04.2) no calendário, na lista e nas Estatísticas: `yes` = algum destino
- * com colaboradores (nas Estatísticas, o próprio destino); `no` = nenhum.
- */
-export const COLLAB_FILTERS = ['yes', 'no'] as const;
-export type CollabFilter = (typeof COLLAB_FILTERS)[number];
-
-export const COLLAB_FILTER_LABELS: Readonly<Record<CollabFilter, string>> = Object.freeze({
-  yes: 'Em colaboração',
-  no: 'Sem colaboração',
-});
-
 /** Status de cada convite depois da publicação (COL-03.1). */
 export const COLLAB_INVITE_STATUSES = ['PENDING', 'ACCEPTED', 'DECLINED', 'UNKNOWN'] as const;
 export type CollabInviteStatus = (typeof COLLAB_INVITE_STATUSES)[number];
@@ -141,3 +129,12 @@ export function collaboratorIssues(input: CollaboratorCheckInput): PostIssue[] {
   });
   return issues;
 }
+
+/** Filtro "Em colaboração" (COL-04.2) no calendário, na lista e nas Estatísticas: `?collab=yes|no`. */
+export const COLLAB_FILTERS = ['yes', 'no'] as const;
+export type CollabFilter = (typeof COLLAB_FILTERS)[number];
+
+export const COLLAB_FILTER_LABELS: Readonly<Record<CollabFilter, string>> = Object.freeze({
+  yes: 'Sim',
+  no: 'Não',
+});
