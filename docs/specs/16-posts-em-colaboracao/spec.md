@@ -1,0 +1,154 @@
+# 16 — Posts em colaboração (collab) no Instagram e no Facebook (modo entrega) · Spec
+
+> Status: **Aprovado** (23/12/2026, modo entrega) · Prefixo: `COL` · Depende de: 02 (Motor), 03 (Composer), 14 (Conector MCP) · Afeta: 08 (Aprovação: prévia do cliente), 15 (Histórico: posts nativos) · Marco: O1 (publicar no horário)
+> Modo entrega: um documento só (requisitos, design e tarefas), aprovado uma vez. Pedida pelo dono em 23/12/2026: "Preciso que dê para colocar posts em collab no insta e facebook."
+
+## 1. Contexto e escopo
+
+Hoje um post sai só no perfil da sub-conta. Em clínicas é comum publicar **em colaboração**: o post sai no perfil do médico e no da clínica (ou de um parceiro), com os dois nomes no topo, somando alcance e seguidores.
+
+**O que a Meta oferece pela API (conferido em 23/12/2026):**
+- **Instagram:** a criação do container (`POST /{ig-user-id}/media`) aceita `collaborators`, uma lista de até **3 nomes de usuário**. Funciona em foto, carrossel (no container pai) e reel; não funciona em stories. A conta convidada recebe um convite, e o post só aparece no perfil dela depois que ela aceita. O status de cada convite (pendente, aceito, recusado) pode ser lido em `GET /{ig-media-id}/collaborators`. Há relatos de que o aviso do convite nem sempre chega ao convidado.
+- **Facebook:** a documentação oficial **não** tem convite de colaborador para post comum de Página (feed, foto, vídeo). Um intermediário de mercado (Ayrshare) diz que só **Reels do Facebook** aceitam um colaborador (o id de uma Página), e que a Meta às vezes recusa o convite em silêncio. Isso ainda não foi confirmado na documentação da Meta. Além disso, hoje o sistema não publica Reel no Facebook: os vídeos vão para `/{page}/videos`.
+
+**Entra:**
+- **Instagram:** escolher até 3 colaboradores (pelo @) num post de foto, carrossel ou reel, no composer e no conector MCP. Eles vão junto na publicação.
+- O andamento de cada convite (Pendente, Aceito, Recusado), visto no post publicado e atualizado junto com a coleta de métricas.
+- Selo "Collab" no calendário, na lista, na prévia de aprovação do cliente e nas Estatísticas, mais o filtro "Em colaboração".
+- **Facebook:** uma **verificação** primeiro (tarefa 5). Se a Meta oferecer oficialmente colaborador em Reel do Facebook, entram a publicação de Reel no Facebook e um colaborador (uma Página). Se não oferecer, o Facebook fica fora, e a tela explica isso (decisão 2).
+
+**Fora desta entrega:**
+- Aceitar ou recusar, pelo CRM, convites de colaboração que outras contas mandam para os clientes. A API do Instagram permite, mas fica para depois (decisão 4).
+- Collab em stories (a API não aceita) e em TikTok e YouTube (as redes não oferecem).
+- "Parceria paga" ou conteúdo de marca (`branded content`): é outra função, com outras regras.
+- Marcar pessoas na foto (`user_tags`). É diferente de colaboração e pode virar uma spec curta depois.
+
+## 2. Requisitos (EARS)
+
+### COL-01 — Escolher colaboradores (Instagram)
+- COL-01.1 — No composer, o destino Instagram nos formatos Foto, Carrossel e Reel DEVE ter o campo "Colaboradores (até 3)". Cada um é digitado como @usuário e vira um chip removível.
+- COL-01.2 — Cada colaborador DEVE ser validado como nome de usuário do Instagram: 1 a 30 caracteres, só letras, números, ponto e sublinhado, sem ponto no início ou no fim nem ponto duplo. O `@` inicial é retirado e tudo é guardado em minúsculas. Também valem estas regras:
+  - repetição é recusada;
+  - o próprio @ da conta que publica é recusado;
+  - um 4º colaborador é recusado.
+  Os erros aparecem em pt-BR, ao lado do campo.
+- COL-01.3 — Em formato sem colaboração (Texto, Link, Vídeo de feed, se existir) o campo NÃO DEVE aparecer. Se o formato mudar para um sem suporte, os colaboradores saem e um aviso explica isso.
+- COL-01.4 — A tela DEVE explicar: "Cada conta convidada recebe um convite no Instagram. O post só aparece no perfil dela depois que ela aceitar. Peça para conferir em Atividade → Convites de colaboração."
+- COL-01.5 — O conector MCP DEVE aceitar `colaboradores` (lista de @, mesmas regras) em `criar_post`, `criar_posts_em_lote` e `editar_post`, para destinos Instagram, e `regras_das_redes` DEVE descrever a regra.
+- COL-01.6 — Os colaboradores DEVEM ficar nas opções do destino (`post_targets.options`) e entrar na versão do post: mudar colaboradores é editar o post (refaz a aprovação, como qualquer edição).
+
+### COL-02 — Publicar
+- COL-02.1 — QUANDO o destino Instagram com colaboradores for publicado, o publisher DEVE enviar `collaborators` na criação do container. No carrossel, só no container pai.
+- COL-02.2 — SE a rede recusar por causa de um colaborador (conta inexistente, privada, que não aceita convites, ou nome inválido), ENTÃO o destino DEVE falhar com `CONTENT_REJECTED` e a mensagem pt-BR "O Instagram recusou um colaborador. Confira os @ e se as contas aceitam convites de colaboração." Isso NÃO conta como falha temporária e não gera nova tentativa automática.
+- COL-02.3 — A idempotência e a retomada do container (spec 02, `reusable`) DEVEM continuar valendo. Os colaboradores não mudam o fluxo de "nunca criar um segundo container".
+- COL-02.4 — Depois da publicação, os colaboradores NÃO podem mudar (o motor já bloqueia editar destino publicado).
+
+### COL-03 — Andamento dos convites
+- COL-03.1 — Depois da publicação, o sistema DEVE ler o status de cada convite (`GET /{media-id}/collaborators`) junto com cada coleta de métricas do destino (T+1h, T+24h, T+7d). Para cada @ grava o status: Pendente, Aceito, Recusado ou Desconhecido (o @ não veio na resposta).
+- COL-03.2 — O post publicado DEVE mostrar, por colaborador, o @ e o status com a data da última leitura. Também DEVE mostrar a dica "Se o convite não chegou, peça para a conta abrir o perfil dela → Atividade → Convites de colaboração."
+- COL-03.3 — SE a leitura do status falhar, ENTÃO o último status gravado continua e a falha não conta como erro de métricas: a coleta das métricas segue normalmente.
+
+### COL-04 — Selo e filtros
+- COL-04.1 — Calendário, lista, prévia de aprovação interna e link de aprovação do cliente DEVEM mostrar o selo "Collab", com os @ no rótulo acessível e na dica.
+- COL-04.2 — O filtro "Em colaboração" (sim ou não) DEVE existir no calendário, na lista e nas Estatísticas, e entrar no CSV como coluna "Colaboradores".
+
+### COL-05 — Facebook (condicionado à tarefa 5)
+- COL-05.1 — A tarefa 5 DEVE confirmar, na documentação oficial da Meta e com a Pagina Teste em modo de desenvolvimento, se `POST /{page-id}/video_reels` aceita colaborador. O resultado vai para o Changelog com o link da documentação.
+- COL-05.2 — ONDE a verificação confirmar o suporte, o sistema DEVE:
+  - ganhar o formato Reel no Facebook (upload em 3 fases do `video_reels`, com as regras de vídeo da Meta);
+  - ganhar o campo "Colaborador (uma Página)" no destino Facebook Reel, escolhido entre as Páginas conectadas na agência ou pelo id da Página;
+  - aplicar ao Facebook as mesmas regras de COL-02 e COL-03 que a API permitir.
+- COL-05.3 — ENQUANTO o Facebook não oferecer colaboração, o destino Facebook DEVE mostrar a nota "O Facebook não permite convidar colaboradores por integração neste tipo de post." Se o mesmo post tiver Instagram em collab, a nota lembra que só o Instagram sai em colaboração.
+
+### COL-06 — Acesso e segurança
+- COL-06.1 — Os colaboradores são texto validado por zod `strict()` e nunca viram URL nem consulta livre. A leitura do status usa só o id da mídia guardado.
+- COL-06.2 — Os @ dos colaboradores não são dados sensíveis, mas não vão para os logs junto com tokens. Os logs do publisher continuam sem payload.
+- COL-06.3 — Recurso de outra sub-conta continua respondendo 404. As rotas existentes, que ganham o campo, continuam na suíte de isolamento.
+
+### Não funcionais
+- COL-NF1 — Ler o status dos convites deve custar no máximo 1 chamada a mais por coleta de destino com colaboradores. Destinos sem colaboradores não fazem a chamada.
+
+## 3. Design
+
+### 3.1 Contratos
+- **Shared:**
+  - `InstagramOptions` ganha `collaborators: z.array(InstagramHandle).max(3).default([])`, onde `InstagramHandle` normaliza (tira o `@`, põe em minúsculas) e valida pelo regex de COL-01.2. Os formatos permitidos ficam em `COLLAB_FORMATS.INSTAGRAM = ['PHOTO','CAROUSEL','REEL']`.
+  - A validação cruzada (sem repetição, sem o próprio @ da conta, só nos formatos permitidos) fica em `validateTargetOptions`, reaproveitada pelo composer, pela api e pelo MCP.
+  - Enum `CollabInviteStatus` (`PENDING`, `ACCEPTED`, `DECLINED`, `UNKNOWN`) com rótulos pt-BR, e as mensagens de COL-01.4, COL-02.2, COL-03.2 e COL-05.3.
+  - `PostSummary`, `CalendarItem`, `PostDetail` e `MetricsPostItem` ganham `collaborators: string[]` por destino. `PostDetail` ganha também `collabInvites: { username, status, checkedAt }[]`.
+- **MCP:** `McpConta` ganha `colaboradores?: string[]` (só Instagram).
+- **Adapter:**
+  - O publisher do Instagram lê `options.collaborators` e envia `collaborators` (lista separada por vírgula) no container de foto, de reel ou no pai do carrossel.
+  - Método novo `collabInvites(credentials, mediaId): Promise<{ username, status }[]>` no adapter de métricas do Instagram (e no falso). Mapeia `Accepted` / `Pending` / `Declined` (o formato exato da resposta é conferido no sandbox e anotado nos fixtures).
+- **Erros:** o código de erro da Meta para colaborador recusado é mapeado no `instagram.publisher` para `ContentRejectedError` com a mensagem de COL-02.2. A lista de códigos e subcódigos é conferida no sandbox; até lá, o mapeamento vale para erros de parâmetro `collaborators` da Meta (código 100 com o campo citado).
+
+### 3.2 Dados (migration `…_colaboracao`, com `data-model.md` no mesmo commit)
+- Enum `collab_invite_status` (`PENDING`, `ACCEPTED`, `DECLINED`, `UNKNOWN`).
+- **`post_collaborators`**, classe Tenant (`ENABLE` + `FORCE`):
+
+  | Coluna | Tipo e regra |
+  | --- | --- |
+  | `target_id` | FK composta (`target_id`, `location_id`) → `post_targets`, `ON DELETE CASCADE` |
+  | `location_id` | uuid |
+  | `username` | text, CHECK pelo mesmo regex, em minúsculas |
+  | `status` | `collab_invite_status` |
+  | `checked_at` | timestamptz |
+
+  PK (`target_id`, `username`). Uma linha por convite lido depois da publicação. Antes de publicar, os colaboradores vivem só em `options`.
+- Roles: `crm_app` com DML; `crm_system` sem acesso (`REVOKE ALL`).
+- O filtro "Em colaboração" usa `jsonb_array_length(options->'collaborators') > 0`, com índice parcial (`location_id`) onde há colaboradores, se a medição pedir.
+
+### 3.3 Coleta
+`collect.service` chama `collabInvites` depois de `postMetrics` quando o destino é Instagram, está publicado e tem colaboradores. O resultado vai para `post_collaborators` com upsert. Uma falha só registra o erro no log, sem token nem payload (COL-03.3).
+
+### 3.4 Web
+- **Composer:** campo de chips no destino Instagram, com validação ao vivo e a nota COL-01.4. No Facebook, a nota COL-05.3 até a tarefa 5 dizer o contrário.
+- **Post publicado (composer em leitura e detalhe):** lista dos convites com o status e a dica.
+- **Calendário, lista, prévia e link do cliente:** o selo "Collab". Nas Estatísticas, o filtro.
+
+## 4. Tarefas
+
+> Regras do modo entrega: cada tarefa cabe num agente, com testes e `graphify update .`, commit `feat(colaboracao): <resumo> [IDs]`. A **onda 1** roda em paralelo; a **onda 2**, depois da 1; a **onda 3** fecha.
+
+### Onda 1 (em paralelo)
+- [ ] 1. **Shared e MCP:** `InstagramHandle`, `collaborators` nas opções, `COLLAB_FORMATS`, a validação cruzada, `CollabInviteStatus`, mensagens, campos nas respostas, `colaboradores` no MCP e em `regras_das_redes`. _COL-01.2, COL-01.3, COL-01.5, COL-01.6, COL-06.1_
+- [ ] 2. **Dados:** migration `…_colaboracao` (3.2), `data-model.md`. _COL-03.1, COL-06.3_
+- [ ] 5. **Verificação do Facebook:** documentação oficial da Meta sobre `video_reels` com colaborador, e um roteiro curto para o dono testar com a Pagina Teste em modo de desenvolvimento. Resultado e decisão no Changelog. _COL-05.1_
+
+### Onda 2 (em paralelo, depois da 1)
+- [ ] 3. **Servidor:**
+  - `collaborators` no publisher do Instagram;
+  - o erro de colaborador recusado;
+  - `collabInvites` no adapter e no falso, com a leitura junto da coleta;
+  - colaboradores nas respostas de post, calendário, métricas e CSV, e o filtro;
+  - testes de publicação, falha, idempotência, isolamento e MCP.
+  _COL-01.5, COL-01.6, COL-02.1–02.4, COL-03.1, COL-03.3, COL-04.2, COL-06.1–06.3, COL-NF1_
+- [ ] 4. **Web:**
+  - campo de colaboradores no composer, com as notas;
+  - convites no post publicado;
+  - selo e filtro no calendário, na lista, na aprovação e nas Estatísticas.
+  _COL-01.1–01.4, COL-03.2, COL-04.1, COL-04.2, COL-05.3_
+
+### Onda 3
+- [ ] 6. **Fechamento:**
+  - E2E (adapter falso);
+  - roteiro `docs/testes/colaboracao-sandbox.md`;
+  - deploy;
+  - um post de teste em collab entre a conta de teste e uma segunda conta, conferindo o convite e o status;
+  - se a tarefa 5 confirmar o Facebook, uma spec curta ou uma extensão desta para o Reel do Facebook.
+  _todos_
+
+## 5. Decisões para o dono aprovar
+
+1. **Instagram agora, com até 3 colaboradores** em foto, carrossel e reel, pelo composer e pelo Claude (MCP). É o que a API oficial permite.
+2. **Facebook depende de uma verificação.** A Meta não documenta colaboração em post comum de Página, só há relatos de colaborador em Reel do Facebook. Primeiro confirmamos na documentação oficial e com a Pagina Teste. Se funcionar, entram o Reel do Facebook e um colaborador. Se não, o Facebook fica fora, com uma nota na tela, para não prometer o que a rede não entrega.
+3. **Andamento dos convites** lido junto com a coleta de métricas (T+1h, T+24h, T+7d), sem chamadas extras para posts sem collab. Como o aviso do convite nem sempre chega ao convidado, a tela orienta onde ele aceita.
+4. **Aceitar convites recebidos pelos clientes** (outra conta convida o médico) fica para depois. A API permite, mas é outra tela e outro fluxo.
+5. **Mudar colaboradores é editar o post:** entra na versão e, com aprovação ligada, pede aprovação de novo.
+
+## Changelog
+
+| Data | Mudança |
+| --- | --- |
+| 23/12/2026 | Versão inicial em modo entrega (collab no Instagram; Facebook condicionado a uma verificação da API oficial). |
+| 23/12/2026 | Aprovada pelo dono, com as cinco decisões da seção 5. |
