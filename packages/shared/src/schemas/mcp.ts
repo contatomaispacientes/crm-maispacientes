@@ -32,7 +32,12 @@ import { SOCIAL_ACCOUNT_STATUSES, SOCIAL_ACCOUNT_TYPES, SOCIAL_PLATFORMS } from 
 import { z } from '../zod.js';
 import { safeText, UuidSchema } from './common.js';
 import { TagName } from './labels.js';
-import type { CreatePostInput, TargetInputData, UpdatePostInput } from './posts.js';
+import {
+  type CreatePostInput,
+  InstagramCollaborators,
+  type TargetInputData,
+  type UpdatePostInput,
+} from './posts.js';
 
 const hasNoRepeats = (values: readonly unknown[]) => new Set(values).size === values.length;
 const NO_REPEATS_ERROR = { error: 'Há itens repetidos' };
@@ -340,11 +345,14 @@ const McpConta = z
     youtube: McpYouTubeOptions.optional(),
     tiktok: McpTikTokOptions.optional(),
     facebook: McpFacebookOptions.optional(),
+    colaboradores: InstagramCollaborators.optional().describe(
+      'Só Instagram, em foto, carrossel ou reel: até 3 @ de contas convidadas para o post em colaboração (sem repetir e sem a própria conta)',
+    ),
   })
-  .refine((v) => [v.youtube, v.tiktok, v.facebook].filter((o) => o !== undefined).length <= 1, {
-    error: 'Informe as opções de uma rede só por conta',
-    path: ['youtube'],
-  });
+  .refine(
+    (v) => [v.youtube, v.tiktok, v.facebook, v.colaboradores].filter((o) => o !== undefined).length <= 1,
+    { error: 'Informe as opções de uma rede só por conta', path: ['youtube'] },
+  );
 
 const McpModo = z.enum(['rascunho', 'agendar']);
 
@@ -520,6 +528,9 @@ function toTarget(conta: McpContaData): TargetInputData {
     });
   } else if (conta.facebook) {
     options = defined({ link: conta.facebook.link });
+  } else if (conta.colaboradores) {
+    // COL-01.5: a rede e o formato são conferidos pela validação do destino (`collaboratorIssues`).
+    options = { collaborators: conta.colaboradores };
   }
   return {
     accountId: conta.conta_id,

@@ -189,6 +189,8 @@ export interface MetricsPostItem {
   origin?: PostOrigin;
   /** Post importado da rede (spec 15, HIS-02.9); o servidor sempre preenche. */
   native?: boolean;
+  /** Colaboradores do destino (spec 16). Opcional até o servidor preencher (tarefa 3 da spec 16). */
+  collaborators?: string[];
 }
 
 export interface MetricsBreakdownGroup {

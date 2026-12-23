@@ -4,6 +4,7 @@
  * "Instruções para o Claude". Os schemas de entrada e saída ficam em `schemas/mcp.ts`.
  */
 import { APPROVAL_MODE_LABELS, type ApprovalMode, type ApprovalStatus } from './approval.js';
+import { COLLAB_FORMATS, COLLAB_MAX } from './collab.js';
 import { MB } from './media-limits.js';
 import type { Permission } from './permissions.js';
 import { COMMENT_RULES, POST_RULES, type TextCount } from './post-rules.js';
@@ -372,7 +373,13 @@ export interface McpNetworkRules {
   nome: string;
   formatos: McpFormatRules[];
   primeiro_comentario: { maximo: number; hashtags?: number; mencoes?: number } | null;
+  /** Posts em colaboração (COL-01.5): só nas redes que aceitam. */
+  colaboradores?: { maximo: number; formatos: PostFormat[]; regra: string };
 }
+
+/** Regra dos colaboradores em pt-BR (COL-01.5). */
+export const MCP_COLLAB_RULE =
+  'Informe "colaboradores" na conta do Instagram com até 3 nomes de usuário (@), sem repetir e sem o @ da própria conta. Só vale em foto, carrossel e reel. Cada conta convidada recebe um convite no Instagram, e o post só aparece no perfil dela depois que ela aceitar.';
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
@@ -385,6 +392,7 @@ export function mcpNetworkRules(platforms: readonly SocialPlatform[]): McpNetwor
       (typeof POST_RULES)[SocialPlatform][PostFormat],
     ][];
     const comment = COMMENT_RULES[platform];
+    const collabFormats = COLLAB_FORMATS[platform];
     return {
       rede: platform,
       nome: PLATFORM_LABELS[platform],
@@ -430,6 +438,9 @@ export function mcpNetworkRules(platforms: readonly SocialPlatform[]): McpNetwor
             ...(comment.maxMentions !== undefined && { mencoes: comment.maxMentions }),
           }
         : null,
+      ...(collabFormats && {
+        colaboradores: { maximo: COLLAB_MAX, formatos: [...collabFormats], regra: MCP_COLLAB_RULE },
+      }),
     };
   });
 }
@@ -527,6 +538,7 @@ export function buildMcpInstructions(input: McpInstructionsInput): string {
       if (rule.primeiro_comentario) {
         lines.push(`  - primeiro comentário: até ${fmtNumber(rule.primeiro_comentario.maximo)} caracteres.`);
       }
+      if (rule.colaboradores) lines.push(`  - colaboradores: ${rule.colaboradores.regra}`);
     }
   }
   return lines.join('\n');

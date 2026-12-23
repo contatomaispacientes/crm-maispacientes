@@ -61,7 +61,7 @@ const TOOLS: Readonly<Record<McpToolName, { title: string; description: string }
   regras_das_redes: {
     title: 'Regras das redes',
     description:
-      'Devolve os limites que o CRM confere em cada rede conectada da sub-conta: tamanho da legenda, hashtags, menções, mídias por post, formatos, tipos, proporções e primeiro comentário. Consulte antes de montar os posts.',
+      'Devolve os limites que o CRM confere em cada rede conectada da sub-conta: tamanho da legenda, hashtags, menções, mídias por post, formatos, tipos, proporções, primeiro comentário e colaboradores do Instagram (posts em colaboração). Consulte antes de montar os posts.',
   },
   criar_post: {
     title: 'Criar post',

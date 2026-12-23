@@ -24,4 +24,5 @@ export * from './queues.js';
 export * from './labels.js';
 export * from './mcp.js';
 export * from './history.js';
+export * from './collab.js';
 export * from './schemas/index.js';
