@@ -23,9 +23,13 @@ export function targetCollaborators(target: object): string[] {
   return list.filter((item): item is string => typeof item === 'string' && item !== '');
 }
 
-/** Todos os colaboradores do post, sem repetir (um post pode ter mais de uma conta do Instagram). */
+/**
+ * Todos os colaboradores do post, sem repetir (um post pode ter mais de uma conta do Instagram).
+ * Destino cancelado fica de fora, como no filtro "Em colaboração" do servidor (COL-04.1, COL-04.2).
+ */
 export function postCollaborators(targets: readonly object[]): string[] {
-  return [...new Set(targets.flatMap(targetCollaborators))];
+  const live = targets.filter((target) => (target as { status?: unknown }).status !== 'CANCELED');
+  return [...new Set(live.flatMap(targetCollaborators))];
 }
 
 export const collabLabel = (collaborators: readonly string[]) =>

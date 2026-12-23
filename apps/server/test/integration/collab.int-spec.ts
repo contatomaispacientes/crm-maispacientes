@@ -211,6 +211,36 @@ describe('[COL-01] colaboradores na gravação', () => {
     expect(same.body.version).toBe(2);
   });
 
+  it('[COL-01.6] destino antigo com options `{}`: salvar sem mudança não sobe a versão nem reinicia a aprovação', async () => {
+    await db.location.update({ where: { id: ids.locationA1 }, data: { approvalMode: 'CLIENT' } });
+    const { postId, targetId } = await seedPost({ collaborators: null });
+    await db.post.update({ where: { id: postId }, data: { approvalStatus: 'APPROVED', approvedVersion: 1 } });
+    await db.postTarget.update({ where: { id: targetId }, data: { preparedVersion: 1 } });
+
+    // O front pode mandar as opções vazias ou já com o padrão: nenhum dos dois é mudança.
+    for (const options of [{}, { collaborators: [] }]) {
+      const res = await call('patch', `/posts/${postId}`).send({
+        version: 1,
+        targets: [{ accountId: ig, format: 'PHOTO', options }],
+      });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ version: 1, approvalStatus: 'APPROVED' });
+    }
+    const kept = await db.postTarget.findUniqueOrThrow({ where: { id: targetId } });
+    expect(kept).toMatchObject({ preparedVersion: 1, options: {} });
+
+    // Só o comentário do destino: a regra de antes (APR-04.1, Regra 1.8) — versão +1 e nova
+    // aprovação, mas a preparação passa para a versão nova sem ser descartada.
+    const comment = await call('patch', `/posts/${postId}`).send({
+      version: 1,
+      targets: [{ accountId: ig, format: 'PHOTO', options: {}, firstCommentOverride: 'Oi' }],
+    });
+    expect(comment.status).toBe(200);
+    expect(comment.body).toMatchObject({ version: 2, approvalStatus: 'PENDING_CLIENT' });
+    const after = await db.postTarget.findUniqueOrThrow({ where: { id: targetId } });
+    expect(after.preparedVersion).toBe(2);
+  });
+
   it('[COL-02.4] depois da publicação os colaboradores não mudam (POST_LOCKED)', async () => {
     const { postId } = await seedPost({ collaborators: ['ana'], status: 'PUBLISHED' });
     const res = await call('patch', `/posts/${postId}`).send({ version: 1, targets: [igTarget(['bia'])] });

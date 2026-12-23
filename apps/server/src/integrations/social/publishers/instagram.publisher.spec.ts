@@ -445,6 +445,30 @@ describe('InstagramPublisher: colaboradores (spec 16)', () => {
     await expect(publisher.publish(ctx)).rejects.toMatchObject({ messageKey: 'COLLABORATOR_REJECTED' });
   });
 
+  it('[COL-02.2] recusa do colaborador só no media_publish → CONTENT_REJECTED, sem nova tentativa', async () => {
+    const calls = graph(
+      created(CONTAINER),
+      status('finished'),
+      metaError({ code: 210, error_subcode: 2207066, message: 'User not visible' }),
+    );
+    const { ctx } = withCollab('PHOTO', [image('a1')]);
+
+    const thrown = await publisher.publish(ctx).catch((e: unknown) => e);
+    expect(path(calls[2]!)).toBe(`${IG_USER}/media_publish`);
+    expect(thrown).toBeInstanceOf(ProviderRejectedError);
+    expect(thrown).toMatchObject({ kind: 'CONTENT', messageKey: 'COLLABORATOR_REJECTED' });
+  });
+
+  it('[COL-02.2] no media_publish sem colaboradores, o mesmo erro segue a regra geral', async () => {
+    graph(
+      created(CONTAINER),
+      status('finished'),
+      metaError({ code: 100, message: 'Param collaborators is invalid' }),
+    );
+    const { ctx } = context('PHOTO', [image('a1')]);
+    await expect(publisher.publish(ctx)).rejects.toBeInstanceOf(ProviderTemporaryError);
+  });
+
   it('[COL-02.2] o mesmo erro num destino sem colaboradores segue a regra geral (temporário)', async () => {
     graph(metaError({ code: 100, message: 'Param collaborators is invalid' }));
     const { ctx } = context('PHOTO', [image('a1')]);

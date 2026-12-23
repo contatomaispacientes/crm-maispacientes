@@ -1369,8 +1369,19 @@ function preparedDiffers(row: LockedRow, next: ResolvedTarget): boolean {
   return (
     row.format !== next.format ||
     row.captionOverride !== next.captionOverride ||
-    canonical(row.options) !== canonical(next.options)
+    canonical(normalizedOptions(next.platform, row.options)) !==
+      canonical(normalizedOptions(next.platform, next.options))
   );
+}
+
+/**
+ * Opções no schema da rede, com os padrões aplicados: um destino gravado antes de um campo com
+ * padrão existir (`{}` no Instagram antes da spec 16) equivale ao mesmo destino com o padrão
+ * (`{collaborators: []}`) e não conta como mudança (COL-01.6). Sem passar no schema, o valor cru.
+ */
+function normalizedOptions(platform: SocialPlatform, options: unknown): unknown {
+  const parsed = POST_OPTIONS_SCHEMAS[platform].safeParse(options ?? {});
+  return parsed.success ? parsed.data : options;
 }
 
 function differs(row: LockedRow, next: ResolvedTarget): boolean {

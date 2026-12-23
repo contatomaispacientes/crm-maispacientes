@@ -157,6 +157,13 @@ export function instagramErrorMap(error: MetaError): Error | undefined {
   return undefined;
 }
 
+/** Com colaboradores, a recusa deles é definitiva (COL-02.2); sem, só o mapa da rede. */
+function errorMapFor(target: PublishTarget): MetaErrorMap {
+  return collaboratorsOf(target.options).length > 0
+    ? (error) => collaboratorErrorMap(error) ?? instagramErrorMap(error)
+    : instagramErrorMap;
+}
+
 export class InstagramPublisher implements SocialPublisher {
   readonly platform = 'INSTAGRAM' as const;
   private readonly graph: MetaGraph;
@@ -207,7 +214,8 @@ export class InstagramPublisher implements SocialPublisher {
         'ig_media_publish',
         `${credentials.externalId}/media_publish`,
         { creation_id: state.containerId },
-        instagramErrorMap,
+        // COL-02.2: a recusa do colaborador também pode vir só no `media_publish`.
+        errorMapFor(target),
         'graph',
         MEDIA_PUBLISH_TIMEOUT_MS,
       ),
@@ -340,10 +348,7 @@ export class InstagramPublisher implements SocialPublisher {
     const collaborators = collaboratorsOf(target.options);
     const collab: Record<string, string> =
       collaborators.length > 0 ? { collaborators: JSON.stringify(collaborators) } : {};
-    const map: MetaErrorMap =
-      collaborators.length > 0
-        ? (error) => collaboratorErrorMap(error) ?? instagramErrorMap(error)
-        : instagramErrorMap;
+    const map = errorMapFor(target);
     if (target.format === 'CAROUSEL') {
       const childIds: string[] = [];
       for (const item of target.media) {

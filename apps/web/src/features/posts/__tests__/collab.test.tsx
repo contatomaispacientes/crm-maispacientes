@@ -16,6 +16,7 @@ import {
 } from '@crmsociais/shared';
 import { json, mockApi, type MockRequest } from '@/test/fetch-mock';
 import { LOCATION_A, location, renderApp, signIn } from '@/test/render';
+import { postCollaborators } from '../collab';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 
@@ -487,5 +488,17 @@ describe('aprovação: selo "Collab"', () => {
 
     const badge = await screen.findByRole('img', { name: 'Em colaboração com @dra.beta' });
     expect(badge.closest('article')).not.toBeNull();
+  });
+});
+
+describe('selo: destinos cancelados', () => {
+  it('[COL-04.1] postCollaborators ignora destino cancelado, como o filtro do servidor', () => {
+    const targets = [
+      { status: 'CANCELED', collaborators: ['cancelado.ig'] },
+      { status: 'SCHEDULED', collaborators: ['vivo.ig'] },
+      { collaborators: ['sem.status'] },
+    ];
+    expect(postCollaborators(targets)).toEqual(['vivo.ig', 'sem.status']);
+    expect(postCollaborators([{ status: 'CANCELED', collaborators: ['so.cancelado'] }])).toEqual([]);
   });
 });
