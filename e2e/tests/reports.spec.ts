@@ -68,6 +68,8 @@ test('[REL-02.1] "Exportar CSV" nas Estatísticas baixa um .csv com o cabeçalho
       'Categoria',
       'Tags',
       'Origem',
+      // Spec 16 (COL-04.2): a coluna dos colaboradores no fim.
+      'Colaboradores',
     ].join(';'),
   );
 });

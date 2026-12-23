@@ -34,6 +34,16 @@ export interface E2EData {
     systemCaption: string;
     natives: E2ENativePost[];
   };
+  /**
+   * Sub-conta da colaboração (spec 16): o Instagram com grant e o @ dele (recusado como colaborador),
+   * a foto da biblioteca e o post agendado sem colaboradores.
+   */
+  collab: {
+    accountName: string;
+    username: string;
+    assetName: string;
+    plainCaption: string;
+  };
 }
 
 /** Post nativo do adapter falso, em JSON (`publishedAt` em ISO). */

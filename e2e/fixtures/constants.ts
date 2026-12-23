@@ -17,6 +17,10 @@ export const E2E = {
   mcpLocationId: 'e2e00000-0000-4000-8000-000000000017',
   /** Sub-conta do E2E do histórico das redes (spec 15): só o Instagram falso, com grant. */
   historyLocationId: 'e2e00000-0000-4000-8000-000000000018',
+  /** Sub-conta do E2E da colaboração (spec 16): só o Instagram falso, com grant, e uma foto pronta. */
+  collabLocationId: 'e2e00000-0000-4000-8000-000000000019',
+  /** Foto `READY` da sub-conta da colaboração, escolhida na biblioteca do composer. */
+  collabAssetId: 'e2e00000-0000-4000-8000-0000000001c1',
   managerEmail: 'e2e-manager@e2e.local',
   perfEmail: 'e2e-perf@e2e.local',
   loopEmail: 'e2e-loop@e2e.local',
@@ -29,6 +33,8 @@ export const E2E = {
   mcpMemberEmail: 'e2e-claude@e2e.local',
   /** MANAGER da sub-conta do histórico (spec 15): importa e vê o andamento. */
   historyEmail: 'e2e-historico@e2e.local',
+  /** MANAGER da sub-conta da colaboração (spec 16): cria, publica e vê os convites. */
+  collabEmail: 'e2e-colab@e2e.local',
   /** EDITOR e MANAGER da sub-conta da aprovação (spec 08). */
   editorEmail: 'e2e-editor@e2e.local',
   approverEmail: 'e2e-approver@e2e.local',
