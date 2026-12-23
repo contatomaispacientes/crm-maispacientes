@@ -43,7 +43,7 @@ Os cenários Gherkin de `docs/reference/spec-gestao-marketing-crm.md` (seções 
 | 13 | [Metas e alertas](13-metas-e-alertas/) (spec enxuta, modo entrega: metas mensais, progresso nas Estatísticas e no PDF, alertas de sem posts, queda de engajamento e metas abaixo do ritmo) | MTA | Implementado (spec.md única) | Aprovado | Aprovado · 6/6 | M8 |
 | 14 | [Conector MCP para o Claude](14-conector-mcp/) (spec enxuta, modo entrega: um Claude da agência cria posts e envia mídia em todas as sub-contas, sem aprovar nem publicar na hora) | MCP | Aprovado (spec.md única) | Aprovado | Aprovado · 5/6 | M7 (O5) |
 | 15 | [Histórico das redes](15-historico-das-redes/) (spec enxuta, modo entrega: importar posts e métricas de antes da plataforma nas quatro redes, detecção diária de posts nativos, somente leitura no CRM) | HIS | Implementado (spec.md única) | Aprovado | Aprovado · 7/7 | O2 + O5 |
-| 16 | [Posts em colaboração](16-posts-em-colaboracao/) (spec enxuta, modo entrega: collab no Instagram com até 3 contas e o andamento dos convites; Facebook condicionado a uma verificação da API) | COL | Aprovado (spec.md única) | Aprovado | Aprovado · 0/6 | O1 |
+| 16 | [Posts em colaboração](16-posts-em-colaboracao/) (spec enxuta, modo entrega: collab no Instagram com até 3 contas e o andamento dos convites; Facebook condicionado a uma verificação da API) | COL | Aprovado (spec.md única) | Aprovado | Aprovado · 5/6 | O1 |
 
 ## Roadmap
 
