@@ -1,0 +1,8 @@
+{
+  "data": [
+    { "id": "90010000000000001", "username": "dra.ana", "invite_status": "Accepted" },
+    { "id": "90010000000000002", "username": "Clinica_X", "invite_status": "pending" },
+    { "id": "90010000000000003", "username": "parceiro", "invite_status": "DECLINED" },
+    { "id": "90010000000000004", "username": "outro", "invite_status": "Accpeted" }
+  ]
+}

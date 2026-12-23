@@ -1,5 +1,6 @@
 import {
   addDays,
+  collaboratorsOf,
   dueMetricStage,
   fromZonedParts,
   localDate,
@@ -10,12 +11,14 @@ import {
   metricRetryDelayMin,
 } from '@crmsociais/shared';
 import { Injectable, Logger } from '@nestjs/common';
+import type { PublishCredentials } from '../../integrations/social/publishers/social-publisher';
 import {
   InsightsNotConfiguredError,
   InsightsPermissionError,
   InsightsTargetGoneError,
   lastCompleteMetaDays,
   type MetricValues,
+  type SocialInsights,
 } from '../../integrations/social/insights/social-insights';
 import { InsightsRegistry } from '../../integrations/social/insights/insights-registry';
 import { ProviderAuthError, ProviderTemporaryError } from '../../integrations/social/social-provider';
@@ -134,9 +137,9 @@ export class MetricsCollectService {
     try {
       // Antes do token: rede sem app configurado não renova token nem repete a cada ciclo.
       const adapter = this.insights.get(target.platform);
-      const credentials = await this.tokens.getCredentials(target.accountId, now);
+      const credentials = publishCredentials(await this.tokens.getCredentials(target.accountId, now));
       const { resolved, ...values } = await adapter.postMetrics(
-        publishCredentials(credentials),
+        credentials,
         target.externalId,
         target.format,
         { privateVideo: isPrivateVideo(target.platform, target.options) },
@@ -149,9 +152,45 @@ export class MetricsCollectService {
         resolved && { from: target.externalId, ...resolved },
       );
       this.log('metrics_post_collected', job, { stage: job.stage, resolved: Boolean(resolved) });
+      // COL-03.1: depois das métricas, o status dos convites, só com colaboradores (COL-NF1).
+      await this.syncCollabInvites(job, adapter, credentials, target, now);
       return 'COLLECTED';
     } catch (error) {
       return this.onPostError(job, target, metric?.failures ?? 0, error, now);
+    }
+  }
+
+  /**
+   * COL-03.1, COL-03.3, COL-NF1: uma chamada a mais por coleta de destino do Instagram com
+   * colaboradores; upsert por @ da opção, e o @ que não voltou fica `UNKNOWN`. Falha só vai ao log
+   * (sem token nem payload): o último status continua e a coleta das métricas não muda.
+   */
+  private async syncCollabInvites(
+    job: CollectPostJob,
+    adapter: SocialInsights,
+    credentials: PublishCredentials,
+    target: { id: string; locationId: string; platform: string; externalId: string | null; options: unknown },
+    now: Date,
+  ): Promise<void> {
+    const handles = collaboratorsOf(target.options);
+    if (target.platform !== 'INSTAGRAM' || handles.length === 0 || !target.externalId) return;
+    if (!adapter.collabInvites) return;
+    try {
+      const invites = await adapter.collabInvites(credentials, target.externalId);
+      const statusOf = new Map(invites.map((invite) => [invite.username, invite.status]));
+      await this.prisma.tenantTransaction(async (tx) => {
+        for (const username of handles) {
+          const status = statusOf.get(username) ?? 'UNKNOWN';
+          await tx.postCollaborator.upsert({
+            where: { targetId_username: { targetId: target.id, username } },
+            create: { targetId: target.id, locationId: target.locationId, username, status, checkedAt: now },
+            update: { status, checkedAt: now },
+          });
+        }
+      });
+      this.log('collab_invites_read', job, { invites: handles.length });
+    } catch (error) {
+      this.log('collab_invites_error', job, { error: errorKind(error) });
     }
   }
 

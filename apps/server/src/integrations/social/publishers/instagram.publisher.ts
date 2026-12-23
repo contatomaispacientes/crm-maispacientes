@@ -5,8 +5,8 @@
  * nosso storage por link assinado, AGE-07.6) → espera `FINISHED` → `media_publish` (ponto sem volta)
  * → id e link. Containers não podem ser apagados: os não usados vencem em 24 h (sem `discardPrepared`).
  */
-import { type PostFailureMessageKey, z } from '@crmsociais/shared';
-import { MetaGraph, type MetaAppConfig, type MetaError, parse } from '../meta-graph';
+import { collaboratorsOf, type PostFailureMessageKey, z } from '@crmsociais/shared';
+import { MetaGraph, type MetaAppConfig, type MetaError, type MetaErrorMap, parse } from '../meta-graph';
 import { ProviderAuthError, ProviderTemporaryError } from '../social-provider';
 import {
   COMMENT_VERIFY_LIMIT,
@@ -130,6 +130,25 @@ const SUBCODES: Record<number, () => Error> = {
 
 /** Códigos de recusa da mídia sem subcódigo próprio. */
 const MEDIA_CODES = new Set([352, 36000, 36001, 36003, 36004]);
+
+/** Subcódigo relatado para colaborador recusado ("User not visible", não documentado; COL-02.2). */
+export const COLLABORATOR_REJECTED_SUBCODE = 2207066;
+
+const citesCollaborators = (error: MetaError) =>
+  [error.message, error.error_user_title, error.error_user_msg].some((text) =>
+    text?.toLowerCase().includes('collaborator'),
+  );
+
+/**
+ * COL-02.2: a Meta recusou um colaborador (código 210/2207066, ou erro de parâmetro `#100` que cita
+ * `collaborators`). Só vale quando o destino tem colaboradores: falha definitiva, sem nova tentativa.
+ */
+export function collaboratorErrorMap(error: MetaError): Error | undefined {
+  const rejected =
+    (error.code === 210 && error.error_subcode === COLLABORATOR_REJECTED_SUBCODE) ||
+    (error.code === 100 && citesCollaborators(error));
+  return rejected ? new ProviderRejectedError('CONTENT', 'COLLABORATOR_REJECTED') : undefined;
+}
 
 export function instagramErrorMap(error: MetaError): Error | undefined {
   const bySubcode = error.error_subcode !== undefined ? SUBCODES[error.error_subcode] : undefined;
@@ -317,6 +336,14 @@ export class InstagramPublisher implements SocialPublisher {
     target: PublishTarget,
   ): Promise<InstagramState> {
     const createdAt = this.now();
+    // COL-02.1: colaboradores só no container que vai para o `media_publish` (no carrossel, o pai).
+    const collaborators = collaboratorsOf(target.options);
+    const collab: Record<string, string> =
+      collaborators.length > 0 ? { collaborators: JSON.stringify(collaborators) } : {};
+    const map: MetaErrorMap =
+      collaborators.length > 0
+        ? (error) => collaboratorErrorMap(error) ?? instagramErrorMap(error)
+        : instagramErrorMap;
     if (target.format === 'CAROUSEL') {
       const childIds: string[] = [];
       for (const item of target.media) {
@@ -326,11 +353,11 @@ export class InstagramPublisher implements SocialPublisher {
       }
       // Os filhos processam antes do pai ser aceito.
       for (const child of childIds) await this.waitFinished(credentials, child);
-      const containerId = await this.create(credentials, {
-        media_type: 'CAROUSEL',
-        children: childIds.join(','),
-        caption: target.caption,
-      });
+      const containerId = await this.create(
+        credentials,
+        { media_type: 'CAROUSEL', children: childIds.join(','), caption: target.caption, ...collab },
+        map,
+      );
       return { containerId, childIds, createdAt };
     }
 
@@ -340,17 +367,25 @@ export class InstagramPublisher implements SocialPublisher {
       target.format === 'REEL'
         ? { media_type: 'REELS', video_url: await item.signedUrl() }
         : { image_url: await item.signedUrl() };
-    const containerId = await this.create(credentials, { ...params, caption: target.caption });
+    const containerId = await this.create(
+      credentials,
+      { ...params, caption: target.caption, ...collab },
+      map,
+    );
     return { containerId, createdAt };
   }
 
-  private async create(credentials: PublishCredentials, form: Record<string, string>): Promise<string> {
+  private async create(
+    credentials: PublishCredentials,
+    form: Record<string, string>,
+    map: MetaErrorMap = instagramErrorMap,
+  ): Promise<string> {
     const body = await this.graph.postAs(
       credentials.accessToken,
       'ig_create_container',
       `${credentials.externalId}/media`,
       form,
-      instagramErrorMap,
+      map,
     );
     return parse(idSchema, body).id;
   }

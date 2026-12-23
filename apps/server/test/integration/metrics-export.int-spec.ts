@@ -249,7 +249,7 @@ describe('[REL-02] arquivo', () => {
     const text = body.toString('utf8');
     expect(text.split('\r\n')[0]).toBe(
       '﻿Data e hora;Rede;Conta;Formato;Legenda;Link;Visualizações;Alcance;Curtidas;Comentários;' +
-        'Compartilhamentos;Salvamentos;Engajamento;Taxa de engajamento (%);Coleta;Categoria;Tags;Origem',
+        'Compartilhamentos;Salvamentos;Engajamento;Taxa de engajamento (%);Coleta;Categoria;Tags;Origem;Colaboradores',
     );
 
     const [first, second] = readCsv(body);

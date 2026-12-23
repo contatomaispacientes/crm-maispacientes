@@ -51,6 +51,10 @@ const errorSchema = z.object({
     code: z.number(),
     error_subcode: z.number().optional(),
     is_transient: z.boolean().optional(),
+    // Só para os mapas de erro conferirem o campo citado (ex.: `collaborators`); nunca vão a log.
+    message: z.string().optional(),
+    error_user_title: z.string().optional(),
+    error_user_msg: z.string().optional(),
   }),
 });
 

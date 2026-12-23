@@ -35,6 +35,7 @@ import {
   startOfDayInTimeZone,
 } from '@crmsociais/shared';
 import { Inject, Injectable } from '@nestjs/common';
+import { collaboratorsSql, hasCollaboratorsSql } from '../../common/db/collab';
 import { postOriginSql } from '../../common/db/post-origin';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
@@ -76,6 +77,8 @@ interface Scope {
   /** Tags (ids validados): o post entra se tiver qualquer uma; `null` = sem filtro. */
   tagIds: string[] | null;
   origins: readonly PostOrigin[] | null;
+  /** "Em colaboração" (COL-04.2): o destino tem colaboradores; `null` = sem filtro. */
+  collab: 'yes' | 'no' | null;
 }
 
 interface TotalsRow {
@@ -118,6 +121,7 @@ interface ItemRow {
   category_name: string | null;
   category_color: CategoryColor | null;
   tags: LabelTag[];
+  collaborators: string[];
 }
 
 interface ExportRowRaw {
@@ -139,6 +143,7 @@ interface ExportRowRaw {
   origin: PostOrigin;
   category_name: string | null;
   tag_names: string[];
+  collaborators: string[];
 }
 
 /** Uma linha do CSV ainda sem formatação; nulo = métrica ausente (célula vazia, REL-02.2). */
@@ -163,6 +168,8 @@ export interface MetricsExportRow {
   categoryName: string | null;
   tagNames: string[];
   origin: PostOrigin;
+  /** COL-04.2: colaboradores do destino, sem o `@`. */
+  collaborators: string[];
 }
 
 export interface MetricsExport {
@@ -327,7 +334,7 @@ export class MetricsService {
                b.engagement::float8 AS engagement, b.engagement_rate,
                fm.kind::text AS media_kind, fm.storage_key AS media_key,
                b.origin, b.category_id, c.name AS category_name, c.color::text AS category_color,
-               ${tagsJson(scope)} AS tags
+               ${tagsJson(scope)} AS tags, b.collaborators
         FROM base b
         ${categoryJoin(scope)}
         LEFT JOIN LATERAL (
@@ -368,6 +375,7 @@ export class MetricsService {
         origin: row.origin,
         // HIS-02.9: o selo "Publicado na rede" na tabela e no ranking.
         native: row.origin === 'NATIVE',
+        collaborators: row.collaborators,
       }));
       return { items, total: totals.posts, totals };
     });
@@ -394,7 +402,7 @@ export class MetricsService {
                b.permalink, b.collected_at, s.name AS account_name,
                b.views, b.reach, b.likes, b.comments, b.shares, b.saves,
                b.engagement::float8 AS engagement, b.engagement_rate,
-               b.origin, c.name AS category_name,
+               b.origin, c.name AS category_name, b.collaborators,
                coalesce((
                  SELECT array_agg(tg.name ORDER BY tg.name_key, tg.id)
                  FROM post_tag_links l
@@ -431,6 +439,7 @@ export class MetricsService {
           categoryName: row.category_name,
           tagNames: row.tag_names,
           origin: row.origin,
+          collaborators: row.collaborators,
         })),
       };
     }, EXPORT_TX);
@@ -486,6 +495,7 @@ export class MetricsService {
       noCategory: filter.categoryIds?.includes(NO_CATEGORY) ?? false,
       tagIds: filter.tagIds ?? null,
       origins: filter.origins ?? null,
+      collab: filter.collab ?? null,
     };
   }
 }
@@ -505,7 +515,7 @@ function baseCte(scope: Scope, window: Window): Prisma.Sql {
     WITH base AS (
       SELECT t.id AS target_id, t.post_id, t.account_id, t.platform, t.format, t.published_at, t.permalink,
              coalesce(t.caption_override, p.caption) AS caption,
-             p.category_id, ${origin} AS origin,
+             p.category_id, ${origin} AS origin, ${collaboratorsSql(Prisma.sql`t`)} AS collaborators,
              m.stage, m.collected_at, coalesce(m.done, false) AS done,
              m.views, m.reach, m.likes, m.comments, m.shares, m.saves,
              e.engagement, eb.base,
@@ -531,7 +541,15 @@ function baseCte(scope: Scope, window: Window): Prisma.Sql {
         AND p.deleted_at IS NULL
         ${accounts}
         ${labelFilterSql(scope, origin)}
+        ${collabFilterSql(scope)}
     )`;
+}
+
+/** COL-04.2: nas Estatísticas, o filtro vale por destino (a linha da tabela). */
+function collabFilterSql(scope: Scope): Prisma.Sql {
+  if (scope.collab === null) return Prisma.empty;
+  const has = hasCollaboratorsSql(Prisma.sql`t`);
+  return scope.collab === 'yes' ? Prisma.sql`AND ${has}` : Prisma.sql`AND NOT ${has}`;
 }
 
 /**

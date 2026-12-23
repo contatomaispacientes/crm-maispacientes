@@ -1,4 +1,4 @@
-import type { PostDetail, PostSummary, PostThumbnail } from '@crmsociais/shared';
+import { collaboratorsOf, type PostDetail, type PostSummary, type PostThumbnail } from '@crmsociais/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { LABELS_SELECT, labelsOf, originOf } from '../labels/label-store';
 
@@ -31,6 +31,11 @@ export const POST_DETAIL_INCLUDE = {
     include: {
       account: { select: { name: true } },
       comment: { select: { status: true, permalink: true, failureMessage: true } },
+      // Convites de colaboração lidos depois da publicação (COL-03.2).
+      collaborators: {
+        orderBy: { username: 'asc' },
+        select: { username: true, status: true, checkedAt: true },
+      },
     },
   },
 } satisfies Prisma.PostInclude;
@@ -41,7 +46,7 @@ export const POST_SUMMARY_INCLUDE = {
   _count: { select: { media: true } },
   targets: {
     orderBy: TARGET_ORDER,
-    select: { id: true, accountId: true, platform: true, status: true, permalink: true },
+    select: { id: true, accountId: true, platform: true, status: true, permalink: true, options: true },
   },
   // Categoria e tags (CAT-04.1).
   ...LABELS_SELECT,
@@ -110,7 +115,16 @@ export function toPostDetail(post: PostWithDetail, mediaPublicUrl: string): Post
       publishedAt: iso(target.publishedAt),
       permalink: target.permalink,
       comment: target.comment,
+      collaborators: collaboratorsOf(target.options),
     })),
+    collabInvites: post.targets.flatMap((target) =>
+      target.collaborators.map((invite) => ({
+        targetId: target.id,
+        username: invite.username,
+        status: invite.status,
+        checkedAt: invite.checkedAt.toISOString(),
+      })),
+    ),
   };
 }
 
@@ -125,7 +139,10 @@ export function toPostSummary(post: PostWithSummary, mediaPublicUrl: string): Po
     thumbnailAssetId: post.media[0]?.assetId ?? null,
     thumbnail: thumbnailOf(post.media[0], mediaPublicUrl),
     mediaCount: post._count.media,
-    targets: post.targets,
+    targets: post.targets.map(({ options, ...target }) => ({
+      ...target,
+      collaborators: collaboratorsOf(options),
+    })),
     createdBy: post.creator,
     updatedAt: post.updatedAt.toISOString(),
     seriesId: post.seriesId,

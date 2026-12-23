@@ -21,7 +21,7 @@ export const POST_FORMAT_LABELS: Readonly<Record<PostFormat, string>> = {
   VIDEO: 'Vídeo',
 };
 
-/** Colunas na ordem de REL-02.1, mais categoria, tags e origem no fim (CAT-05.4). */
+/** Colunas na ordem de REL-02.1, mais categoria, tags e origem (CAT-05.4) e colaboradores (COL-04.2) no fim. */
 export const METRICS_CSV_HEADER = [
   'Data e hora',
   'Rede',
@@ -41,6 +41,7 @@ export const METRICS_CSV_HEADER = [
   'Categoria',
   'Tags',
   'Origem',
+  'Colaboradores',
 ] as const;
 
 /** Separador das tags na célula: o mesmo `|` da importação CSV (CAT-03.4), com espaços. */
@@ -80,6 +81,7 @@ export function metricsCsv({ rows, timezone }: MetricsExport): string {
       row.categoryName ?? '',
       row.tagNames.join(TAGS_SEPARATOR),
       POST_ORIGIN_LABELS[row.origin],
+      row.collaborators.map((handle) => `@${handle}`).join(' '),
     ]),
   ]);
 }

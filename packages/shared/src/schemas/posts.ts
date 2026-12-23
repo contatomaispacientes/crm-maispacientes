@@ -106,11 +106,23 @@ export const FirstComment = z
   .max(8_000)
   .refine((value) => !value.includes('\u0000'), { error: 'Contém um caractere inválido' });
 
+/**
+ * A união das opções recusada por causa dos colaboradores traz a mensagem deles (COL-01.2), não a
+ * genérica "Entrada inválida". Sem erro de colaborador, a mensagem padrão.
+ */
+function collabUnionMessage(issue: { code?: string; errors?: unknown }): string | undefined {
+  if (issue.code !== 'invalid_union' || !Array.isArray(issue.errors)) return undefined;
+  const nested = (issue.errors as { path?: PropertyKey[]; message?: string }[][]).flat();
+  return nested.find((problem) => problem.path?.[0] === 'collaborators')?.message;
+}
+
 export const TargetInput = z.strictObject({
   accountId: UuidSchema,
   format: PostFormatEnum,
   captionOverride: Caption.nullable().default(null),
-  options: z.union([FacebookOptions, TikTokOptions, YouTubeOptions, InstagramOptions]).default({}),
+  options: z
+    .union([FacebookOptions, TikTokOptions, YouTubeOptions, InstagramOptions], { error: collabUnionMessage })
+    .default({}),
   /** Comentário próprio do destino; `null` usa o comentário-base (CMP-11.1). */
   firstCommentOverride: FirstComment.nullable().default(null),
 });

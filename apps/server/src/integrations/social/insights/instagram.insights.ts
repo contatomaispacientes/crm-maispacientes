@@ -13,6 +13,8 @@ import {
   type AccountDay,
   type AccountHistoryDay,
   type AccountMetrics,
+  type CollabInviteRead,
+  collabInviteStatusOf,
   count,
   EMPTY_METRICS,
   httpsUrl,
@@ -51,6 +53,11 @@ const fallbackSchema = z.object({
 const countsSchema = z.object({ like_count: z.number().optional(), comments_count: z.number().optional() });
 
 const followersSchema = z.object({ followers_count: z.number().optional() });
+
+/** `GET /{ig-media-id}/collaborators` (COL-03.1); formato a conferir no sandbox. */
+const collaboratorsSchema = z.object({
+  data: z.array(z.object({ username: z.string().optional(), invite_status: z.string().optional() })),
+});
 
 const mediaListSchema = z.object({
   data: z.array(
@@ -200,6 +207,28 @@ export class InstagramInsights implements SocialInsights {
       range.until,
     );
     return days.map((day) => ({ ...day, followers: null }));
+  }
+
+  /**
+   * Convites de colaboração da mídia (COL-03.1): `GET /{ig-media-id}/collaborators`. Só voltam as
+   * contas com a marcação de colaborador ligada; quem não vier fica `UNKNOWN` na coleta. Uma chamada.
+   */
+  async collabInvites(credentials: PublishCredentials, mediaId: string): Promise<CollabInviteRead[]> {
+    const { data } = parse(
+      collaboratorsSchema,
+      await this.graph.getAs(
+        credentials.accessToken,
+        'ig_media_collaborators',
+        `${mediaId}/collaborators`,
+        { fields: 'id,username,invite_status' },
+        insightsErrorMap('post', { fallback: true }),
+      ),
+    );
+    return data.flatMap((item) =>
+      item.username
+        ? [{ username: item.username.toLowerCase(), status: collabInviteStatusOf(item.invite_status) }]
+        : [],
+    );
   }
 
   /**

@@ -5,6 +5,7 @@ import type { PostFormat } from '@crmsociais/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appSecretProof } from '../http';
 import { ProviderAuthError, ProviderTemporaryError } from '../social-provider';
+import { COLLAB_MESSAGES, POST_FAILURE_MESSAGES } from '@crmsociais/shared';
 import { InstagramPublisher, type InstagramState } from './instagram.publisher';
 import {
   type CommentContext,
@@ -338,6 +339,122 @@ describe('InstagramPublisher.publish', () => {
     graph(ok('publish-container'), status('finished'), ok('publish-media'), { status: 500, body: {} });
     const { ctx } = context('PHOTO', [image('a1')]);
     await expect(publisher.publish(ctx)).resolves.toEqual({ externalId: MEDIA_ID, permalink: null });
+  });
+});
+
+describe('InstagramPublisher: colaboradores (spec 16)', () => {
+  const withCollab = (format: PostFormat, media: PublishMedia[], state: PublishState | null = null) => {
+    const built = context(format, media, state);
+    built.ctx.target = { ...built.ctx.target, options: { collaborators: ['dra.ana', 'clinica_x'] } };
+    return built;
+  };
+  const metaError = (error: Record<string, unknown>): Reply => ({
+    status: 400,
+    body: { error: { type: 'OAuthException', fbtrace_id: 'x', ...error } },
+  });
+
+  it('[COL-02.1] foto: collaborators como lista JSON no container', async () => {
+    const calls = graph(created(CONTAINER), status('finished'), ok('publish-media'), ok('publish-permalink'));
+    const { ctx } = withCollab('PHOTO', [image('a1')]);
+
+    await expect(publisher.publish(ctx)).resolves.toMatchObject({ externalId: MEDIA_ID });
+    expect(calls[0]!.form.get('collaborators')).toBe('["dra.ana","clinica_x"]');
+    expect(calls[0]!.form.get('image_url')).toContain('/a1');
+    // O media_publish só leva o container.
+    expect(calls[2]!.form.has('collaborators')).toBe(false);
+  });
+
+  it('[COL-02.1] reel: collaborators no container do reel', async () => {
+    const calls = graph(created(CONTAINER), status('finished'), ok('publish-media'), ok('publish-permalink'));
+    const { ctx } = withCollab('REEL', [video('v1')]);
+
+    await publisher.publish(ctx);
+    expect(calls[0]!.form.get('media_type')).toBe('REELS');
+    expect(calls[0]!.form.get('collaborators')).toBe('["dra.ana","clinica_x"]');
+  });
+
+  it('[COL-02.1] carrossel: collaborators só no container pai, nunca nos filhos', async () => {
+    const calls = graph(
+      created('child-1'),
+      created('child-2'),
+      status('finished'),
+      status('finished'),
+      created(CONTAINER),
+      status('finished'),
+      ok('publish-media'),
+      ok('publish-permalink'),
+    );
+    const { ctx } = withCollab('CAROUSEL', [image('a1'), image('a2')]);
+
+    await publisher.publish(ctx);
+    expect(calls[0]!.form.has('collaborators')).toBe(false);
+    expect(calls[1]!.form.has('collaborators')).toBe(false);
+    expect(calls[4]!.form.get('media_type')).toBe('CAROUSEL');
+    expect(calls[4]!.form.get('collaborators')).toBe('["dra.ana","clinica_x"]');
+  });
+
+  it('[COL-02.1] sem colaboradores (ou options antigas vazias) o parâmetro não vai', async () => {
+    const calls = graph(created(CONTAINER), status('finished'), ok('publish-media'), ok('publish-permalink'));
+    const { ctx } = context('PHOTO', [image('a1')]);
+    ctx.target = { ...ctx.target, options: { collaborators: [] } };
+
+    await publisher.publish(ctx);
+    expect(calls[0]!.form.has('collaborators')).toBe(false);
+  });
+
+  it('[COL-02.3] container guardado em FINISHED é reaproveitado com colaboradores, sem criar outro', async () => {
+    const prepared: InstagramState = { containerId: CONTAINER, createdAt: NOW - 60_000 };
+    const calls = graph(status('finished'), ok('publish-media'), ok('publish-permalink'));
+    const { ctx } = withCollab('PHOTO', [image('a1')], prepared);
+
+    await expect(publisher.publish(ctx)).resolves.toMatchObject({ externalId: MEDIA_ID });
+    expect(calls.filter((c) => path(c) === `${IG_USER}/media`)).toHaveLength(0);
+  });
+
+  it.each([
+    ['210/2207066 (User not visible)', { code: 210, error_subcode: 2207066, message: 'User not visible' }],
+    [
+      '#100 citando collaborators',
+      { code: 100, message: 'Invalid parameter', error_user_title: 'Invalid collaborators' },
+    ],
+    [
+      '#100 com a mensagem sobre o parâmetro',
+      { code: 100, message: '(#100) Param collaborators is invalid' },
+    ],
+  ])(
+    '[COL-02.2] colaborador recusado (%s) → CONTENT_REJECTED com a mensagem pt-BR, sem nova tentativa',
+    async (_label, error) => {
+      graph(metaError(error));
+      const { ctx } = withCollab('PHOTO', [image('a1')]);
+
+      const thrown = await publisher.publish(ctx).catch((e: unknown) => e);
+      expect(thrown).toBeInstanceOf(ProviderRejectedError);
+      expect(thrown).toMatchObject({ kind: 'CONTENT', messageKey: 'COLLABORATOR_REJECTED' });
+      expect(POST_FAILURE_MESSAGES.COLLABORATOR_REJECTED).toBe(COLLAB_MESSAGES.REJECTED);
+      expect(ctx.markSendStarted).not.toHaveBeenCalled();
+    },
+  );
+
+  it('[COL-02.2] no carrossel, a recusa vem do container pai', async () => {
+    graph(
+      created('child-1'),
+      status('finished'),
+      metaError({ code: 210, error_subcode: 2207066, message: 'User not visible' }),
+    );
+    const { ctx } = withCollab('CAROUSEL', [image('a1')]);
+    await expect(publisher.publish(ctx)).rejects.toMatchObject({ messageKey: 'COLLABORATOR_REJECTED' });
+  });
+
+  it('[COL-02.2] o mesmo erro num destino sem colaboradores segue a regra geral (temporário)', async () => {
+    graph(metaError({ code: 100, message: 'Param collaborators is invalid' }));
+    const { ctx } = context('PHOTO', [image('a1')]);
+    await expect(publisher.publish(ctx)).rejects.toBeInstanceOf(ProviderTemporaryError);
+  });
+
+  it('[COL-02.2] outro erro de parâmetro com colaboradores não vira recusa de colaborador', async () => {
+    graph(metaError({ code: 100, message: 'Invalid image_url' }));
+    const { ctx } = withCollab('PHOTO', [image('a1')]);
+    await expect(publisher.publish(ctx)).rejects.toBeInstanceOf(ProviderTemporaryError);
   });
 });
 

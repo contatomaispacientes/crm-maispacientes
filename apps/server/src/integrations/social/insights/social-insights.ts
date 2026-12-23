@@ -4,7 +4,7 @@
  * pelos erros abaixo e pelos de `social-provider.ts` (`ProviderAuthError` → reconexão,
  * `ProviderTemporaryError` → espera crescente).
  */
-import type { PostFormat } from '@crmsociais/shared';
+import type { CollabInviteStatus, PostFormat } from '@crmsociais/shared';
 import { z } from '@crmsociais/shared';
 import type { MetaError } from '../meta-graph';
 import type { PublishCredentials } from '../publishers/social-publisher';
@@ -103,7 +103,32 @@ export interface SocialInsights {
     credentials: PublishCredentials,
     range: { since: Date; until: Date },
   ): Promise<AccountHistoryDay[]>;
+  /**
+   * Status dos convites de colaboração da mídia (spec 16, COL-03.1). Só no Instagram; `mediaId` é o
+   * `post_targets.external_id` guardado, nunca um valor do cliente (COL-06.1).
+   */
+  collabInvites?(credentials: PublishCredentials, mediaId: string): Promise<CollabInviteRead[]>;
 }
+
+/** Um convite lido na rede: o @ em minúsculas e o status (COL-03.1). */
+export interface CollabInviteRead {
+  username: string;
+  status: CollabInviteStatus;
+}
+
+/** `invite_status` da Meta → status, sem diferenciar maiúsculas; o resto vira `UNKNOWN`. */
+export const collabInviteStatusOf = (value: string | undefined): CollabInviteStatus => {
+  switch (value?.trim().toLowerCase()) {
+    case 'accepted':
+      return 'ACCEPTED';
+    case 'pending':
+      return 'PENDING';
+    case 'declined':
+      return 'DECLINED';
+    default:
+      return 'UNKNOWN';
+  }
+};
 
 // ── Histórico (spec 15) ─────────────────────────────────────────────────────────────────────
 

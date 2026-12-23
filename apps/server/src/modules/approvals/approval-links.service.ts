@@ -9,6 +9,7 @@ import {
   type ApprovalMode,
   type ApprovalPostView,
   approvalIncludesClient,
+  collaboratorsOf,
   startOfDayInTimeZone,
 } from '@crmsociais/shared';
 import { Inject, Injectable } from '@nestjs/common';
@@ -374,6 +375,7 @@ export class ApprovalLinksService {
                 format: true,
                 captionOverride: true,
                 firstCommentOverride: true,
+                options: true,
                 account: { select: { name: true, avatarKey: true } },
               },
             },
@@ -409,6 +411,7 @@ export class ApprovalLinksService {
               firstComment: FIRST_COMMENT_PLATFORMS.has(target.platform)
                 ? (target.firstCommentOverride ?? post.firstComment)
                 : null,
+              collaborators: collaboratorsOf(target.options),
             })),
             media: post.media.flatMap(({ asset }) =>
               asset.kind === 'IMAGE' || asset.kind === 'VIDEO'

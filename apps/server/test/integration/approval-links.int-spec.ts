@@ -348,6 +348,7 @@ describe('[APR-03] link de aprovação: página do cliente', () => {
           format: 'PHOTO',
           caption: 'Legenda 2027-05-01T03:30:00Z',
           firstComment: null,
+          collaborators: [],
         },
       ],
       media: [

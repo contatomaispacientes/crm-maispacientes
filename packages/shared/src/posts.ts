@@ -1,4 +1,5 @@
 /** Contratos do motor de agendamento (design da spec 02). */
+import { COLLAB_MESSAGES } from './collab.js';
 
 export const POST_FORMATS = ['PHOTO', 'CAROUSEL', 'REEL', 'TEXT', 'LINK', 'VIDEO'] as const;
 export type PostFormat = (typeof POST_FORMATS)[number];
@@ -92,6 +93,8 @@ export const POST_FAILURE_MESSAGES = Object.freeze({
   VIDEO_DURATION_UNSUPPORTED: 'A duração do vídeo não é aceita pela rede.',
   PRIVACY_NOT_ALLOWED: 'A privacidade escolhida não está disponível para esta conta.',
   QUOTA_EXCEEDED: 'A cota diária de publicações do app na rede acabou. Tente amanhã.',
+  /** COL-02.2: a rede recusou um colaborador do post. */
+  COLLABORATOR_REJECTED: COLLAB_MESSAGES.REJECTED,
 } as const);
 export type PostFailureMessageKey = keyof typeof POST_FAILURE_MESSAGES;
 

@@ -21,6 +21,7 @@ const row = (overrides: Partial<MetricsExportRow> = {}): MetricsExportRow => ({
   categoryName: null,
   tagNames: [],
   origin: 'COMPOSER',
+  collaborators: [],
   ...overrides,
 });
 
@@ -29,7 +30,7 @@ describe('metricsCsv', () => {
     const text = metricsCsv({ locationName: 'X', timezone: 'America/Sao_Paulo', rows: [row()] });
     const line = text.split('\r\n')[1];
     expect(line).toBe(
-      '10/03/2027 23:30;Instagram;Dra. Alfa;Carrossel;Legenda;https://rede.example/p/1;1234;0;;2;;;2;;;;;Composer',
+      '10/03/2027 23:30;Instagram;Dra. Alfa;Carrossel;Legenda;https://rede.example/p/1;1234;0;;2;;;2;;;;;Composer;',
     );
   });
 
@@ -39,7 +40,7 @@ describe('metricsCsv', () => {
       timezone: 'UTC',
       rows: [row({ engagementRate: 0.04567, collectedAt: new Date('2027-03-12T08:05:00Z') })],
     });
-    expect(text.split('\r\n')[1]!.split(';').slice(-5, -3)).toEqual(['4,57', '12/03/2027 08:05']);
+    expect(text.split('\r\n')[1]!.split(';').slice(-6, -4)).toEqual(['4,57', '12/03/2027 08:05']);
   });
 
   it('[REL-02.1] legenda cortada em 200 caracteres (sem partir emoji)', () => {
@@ -59,8 +60,23 @@ describe('categoria, tags e origem', () => {
       rows: [row({ categoryName: 'Dica de saúde', tagNames: ['cardiologia', 'verão'], origin: 'QUEUE' })],
     });
     const [header, line] = text.split('\r\n');
-    expect(header!.split(';').slice(-3)).toEqual(['Categoria', 'Tags', 'Origem']);
-    expect(line!.split(';').slice(-3)).toEqual(['Dica de saúde', 'cardiologia | verão', 'Fila']);
+    expect(header!.split(';').slice(-4, -1)).toEqual(['Categoria', 'Tags', 'Origem']);
+    expect(line!.split(';').slice(-4, -1)).toEqual(['Dica de saúde', 'cardiologia | verão', 'Fila']);
+  });
+});
+
+describe('colaboradores', () => {
+  it('[COL-04.2] coluna Colaboradores no fim, com os @ separados por espaço; vazia sem collab', () => {
+    // A célula começa com `@`: o `toCsv` põe o `'` da proteção contra fórmulas (REL-02.5).
+    const text = metricsCsv({
+      locationName: 'X',
+      timezone: 'UTC',
+      rows: [row({ collaborators: ['dra.ana', 'clinica_x'] }), row()],
+    });
+    const [header, withCollab, without] = text.split('\r\n');
+    expect(header!.split(';').at(-1)).toBe('Colaboradores');
+    expect(withCollab!.split(';').at(-1)).toBe("'@dra.ana @clinica_x");
+    expect(without!.split(';').at(-1)).toBe('');
   });
 });
 

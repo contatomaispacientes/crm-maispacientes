@@ -1,6 +1,8 @@
 import {
   APPROVAL_FILTER_STATUSES,
   BULK_MAX_POSTS,
+  COLLAB_MESSAGES,
+  collaboratorIssues,
   type CreatePostInput,
   can,
   commentPermissionIssue,
@@ -34,13 +36,14 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
 import { tenantContext } from '../../common/tenant/tenant-context';
-import type { Prisma, SocialPlatform } from '../../generated/prisma/client';
+import { Prisma, type SocialPlatform } from '../../generated/prisma/client';
 import { AppPrismaService, type TenantTx } from '../../prisma/app-prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { releaseImportedCovers } from '../history/history-store';
 import { DispatchService, type PreparedToDiscard } from './dispatch.service';
 import { PostDispatcher } from './post-dispatcher';
 import { escapeLike } from '../../common/db/escape-like';
+import { postCollabFilterSql } from '../../common/db/collab';
 import { POST_DETAIL_INCLUDE, POST_SUMMARY_INCLUDE, toPostDetail, toPostSummary } from './post-view';
 import {
   accountNotActive,
@@ -883,7 +886,8 @@ export class PostsService {
 
   /** Filtros da lista e dos ids (AGE-11.1, CMP-03.1, CMP-03.2). */
   private async listWhere(locationId: string, query: ListPostsQueryInput): Promise<Prisma.PostWhereInput> {
-    const { from, to, status, accountIds, platform, q, approval, categoryIds, tagIds, origins } = query;
+    const { from, to, status, accountIds, platform, q, approval, categoryIds, tagIds, origins, collab } =
+      query;
     // CAT-06.2: categoria ou tag de outra sub-conta (ou apagada) no filtro → 404.
     await assertLabelFilterExists(this.prisma.db, locationId, { categoryIds, tagIds });
     let range: Prisma.DateTimeNullableFilter | undefined;
@@ -907,6 +911,8 @@ export class PostsService {
         ...(range ? [{ OR: [{ scheduledAt: range }, { scheduledAt: null, plannedAt: range }] }] : []),
         // CAT-04.2: categoria (ou "Sem categoria"), qualquer uma das tags, origem.
         ...labelFilterWhere({ categoryIds, tagIds, origins }),
+        // COL-04.2: "Em colaboração" pelos destinos com colaboradores (lista dos posts com collab).
+        ...(collab ? [await this.collabWhere(locationId, collab)] : []),
       ],
       ...(status && { status: { in: status } }),
       // APR-02.5: "Aguardando aprovação" junta a etapa interna e a do cliente.
@@ -919,6 +925,21 @@ export class PostsService {
         },
       }),
     };
+  }
+
+  /**
+   * COL-04.2: posts da sub-conta com algum destino em colaboração, por SQL parametrizado (o filtro de
+   * `jsonb` não tem forma no Prisma). `yes` → entre eles; `no` → fora deles.
+   */
+  private async collabWhere(locationId: string, collab: 'yes' | 'no'): Promise<Prisma.PostWhereInput> {
+    const rows = await this.prisma.tenantTransaction(
+      (tx) => tx.$queryRaw<{ id: string }[]>`
+        SELECT p.id FROM posts p
+        WHERE p.location_id = ${locationId}::uuid AND p.deleted_at IS NULL
+          AND ${postCollabFilterSql('yes', Prisma.sql`p`)}`,
+    );
+    const ids = rows.map((row) => row.id);
+    return collab === 'yes' ? { id: { in: ids } } : { id: { notIn: ids } };
   }
 
   /** AGE-11.2, AGE-11.3 */
@@ -1126,6 +1147,13 @@ export class PostsService {
       ).map((a) => [a.id, a]),
     );
 
+    // COL-01.2: o próprio @ da conta que publica não pode ser colaborador.
+    const usernames = await this.instagramUsernames(
+      tx,
+      locationId,
+      targets.filter((t) => t.platform === 'INSTAGRAM').map((t) => t.accountId),
+    );
+
     const problems: TargetIssues[] = [];
     for (const t of targets) {
       const format = t.format as Parameters<typeof validateTarget>[0]['format'];
@@ -1135,6 +1163,7 @@ export class PostsService {
         caption: t.captionOverride ?? base.caption,
         media,
         options: t.options,
+        account: { username: usernames.get(t.accountId) ?? null },
       });
       const comment = commentOf(t);
       if (comment !== '') {
@@ -1202,22 +1231,54 @@ export class PostsService {
   ): Promise<ResolvedTarget[]> {
     const accounts = await tx.socialAccount.findMany({
       where: { id: { in: inputs.map((t) => t.accountId) }, locationId },
-      select: { id: true, platform: true },
+      select: { id: true, platform: true, username: true },
     });
-    const platformOf = new Map(accounts.map((a) => [a.id, a.platform]));
+    const accountOf = new Map(accounts.map((a) => [a.id, a]));
     const resolved: ResolvedTarget[] = [];
     for (const [index, input] of inputs.entries()) {
-      const platform = platformOf.get(input.accountId);
-      if (!platform) throw socialAccountNotFound();
+      const account = accountOf.get(input.accountId);
+      if (!account) throw socialAccountNotFound();
+      const { platform } = account;
+      const path = `targets.${index}.options`;
       const options = POST_OPTIONS_SCHEMAS[platform].safeParse(input.options);
       if (!options.success) {
         throw validationError('As opções não são desta rede', {
-          issues: [{ path: `targets.${index}.options`, message: 'Opções de outra rede' }],
+          issues: optionIssues(platform, input.options, options.error.issues, path),
         });
       }
-      resolved.push({ ...input, platform, options: options.data as Record<string, unknown> });
+      const data = options.data as Record<string, unknown>;
+      // COL-01.2, COL-01.3: formato, quantidade, repetição e o próprio @ da conta, já na gravação.
+      const collab = collaboratorIssues({
+        platform,
+        format: input.format,
+        collaborators: Array.isArray(data.collaborators) ? (data.collaborators as string[]) : [],
+        accountUsername: account.username,
+      });
+      if (collab.length > 0) {
+        throw validationError('Colaboradores inválidos', {
+          issues: collab.map((issue) => ({
+            path: `targets.${index}.${issue.field}`,
+            message: issue.message,
+          })),
+        });
+      }
+      resolved.push({ ...input, platform, options: data });
     }
     return resolved;
+  }
+
+  /** `@` das contas do Instagram (COL-01.2), para recusar o próprio @ como colaborador. */
+  private async instagramUsernames(
+    tx: TenantTx,
+    locationId: string,
+    accountIds: string[],
+  ): Promise<Map<string, string | null>> {
+    if (accountIds.length === 0) return new Map();
+    const rows = await tx.socialAccount.findMany({
+      where: { id: { in: accountIds }, locationId },
+      select: { id: true, username: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.username]));
   }
 
   /** Regra 1, passo 2 (AGE-01.3). */
@@ -1351,4 +1412,29 @@ const auditTarget = (target: ResolvedTarget) => ({
 async function markActedBy(tx: TenantTx, postId: string): Promise<void> {
   const { userId } = tenantContext.get();
   if (userId) await tx.post.update({ where: { id: postId }, data: { updatedBy: userId } });
+}
+
+/**
+ * Problemas das opções recusadas pelo schema da rede. Colaboradores têm a mensagem da spec 16
+ * (COL-01.2, COL-01.3); o resto, a genérica "Opções de outra rede".
+ */
+function optionIssues(
+  platform: SocialPlatform,
+  raw: unknown,
+  problems: readonly { path: PropertyKey[]; message: string }[],
+  path: string,
+): { path: string; message: string }[] {
+  const hasCollaborators =
+    typeof raw === 'object' && raw !== null && 'collaborators' in (raw as Record<string, unknown>);
+  if (platform !== 'INSTAGRAM' && hasCollaborators) {
+    return [{ path: `${path}.collaborators`, message: COLLAB_MESSAGES.ONLY_INSTAGRAM }];
+  }
+  const collab = problems.filter((problem) => problem.path[0] === 'collaborators');
+  if (collab.length > 0) {
+    return collab.map((problem) => ({
+      path: `${path}.${problem.path.map(String).join('.')}`,
+      message: problem.message,
+    }));
+  }
+  return [{ path, message: 'Opções de outra rede' }];
 }

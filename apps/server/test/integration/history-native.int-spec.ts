@@ -478,7 +478,8 @@ describe('[HIS-03.7] CSV e PDF com a origem', () => {
     const csv = await http.binary('/metrics/posts.csv', { from: day, to: day, sort: 'engagement' });
     expect(csv.status).toBe(200);
     const lines = (csv.body as Buffer).toString('utf8').split('\r\n').filter(Boolean);
-    const origins = lines.slice(1).map((line) => line.split(';').at(-1));
+    // Origem é a penúltima coluna (Colaboradores, da spec 16, é a última).
+    const origins = lines.slice(1).map((line) => line.split(';').at(-2));
     expect(origins.sort()).toEqual(['Composer', 'Publicado na rede']);
 
     const pdf = await http.binary('/reports/monthly', { month: day.slice(0, 7) });
