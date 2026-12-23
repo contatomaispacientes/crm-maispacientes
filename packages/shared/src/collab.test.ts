@@ -205,7 +205,7 @@ describe('[COL-03.1] CollabInviteStatus', () => {
       'Cada conta convidada recebe um convite no Instagram. O post só aparece no perfil dela depois que ela aceitar. Peça para conferir em Atividade → Convites de colaboração.',
     );
     expect(COLLAB_MESSAGES.REJECTED).toBe(
-      'O Instagram recusou um colaborador. Confira os @ e se as contas aceitam convites de colaboração.',
+      'O Instagram recusou um colaborador. Confira os @ e se as contas são públicas e aceitam convites de colaboração.',
     );
     expect(COLLAB_MESSAGES.INVITE_HINT).toBe(
       'Se o convite não chegou, peça para a conta abrir o perfil dela → Atividade → Convites de colaboração.',

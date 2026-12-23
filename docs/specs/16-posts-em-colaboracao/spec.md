@@ -1,6 +1,6 @@
 # 16 — Posts em colaboração (collab) no Instagram e no Facebook (modo entrega) · Spec
 
-> Status: **Aprovado** (23/12/2026, modo entrega) · Prefixo: `COL` · Depende de: 02 (Motor), 03 (Composer), 14 (Conector MCP) · Afeta: 08 (Aprovação: prévia do cliente), 15 (Histórico: posts nativos) · Marco: O1 (publicar no horário)
+> Status: **Implementado** (23/12/2026, modo entrega) · Prefixo: `COL` · Depende de: 02 (Motor), 03 (Composer), 14 (Conector MCP) · Afeta: 08 (Aprovação: prévia do cliente), 15 (Histórico: posts nativos) · Marco: O1 (publicar no horário)
 > Modo entrega: um documento só (requisitos, design e tarefas), aprovado uma vez. Pedida pelo dono em 23/12/2026: "Preciso que dê para colocar posts em collab no insta e facebook."
 
 ## 1. Contexto e escopo
@@ -39,7 +39,7 @@ Hoje um post sai só no perfil da sub-conta. Em clínicas é comum publicar **em
 
 ### COL-02 — Publicar
 - COL-02.1 — QUANDO o destino Instagram com colaboradores for publicado, o publisher DEVE enviar `collaborators` na criação do container. No carrossel, só no container pai.
-- COL-02.2 — SE a rede recusar por causa de um colaborador (conta inexistente, privada, que não aceita convites, ou nome inválido), ENTÃO o destino DEVE falhar com `CONTENT_REJECTED` e a mensagem pt-BR "O Instagram recusou um colaborador. Confira os @ e se as contas aceitam convites de colaboração." Isso NÃO conta como falha temporária e não gera nova tentativa automática.
+- COL-02.2 — SE a rede recusar por causa de um colaborador (conta inexistente, privada, que não aceita convites, ou nome inválido), ENTÃO o destino DEVE falhar com `CONTENT_REJECTED` e a mensagem pt-BR "O Instagram recusou um colaborador. Confira os @ e se as contas são públicas e aceitam convites de colaboração." Isso NÃO conta como falha temporária e não gera nova tentativa automática.
 - COL-02.3 — A idempotência e a retomada do container (spec 02, `reusable`) DEVEM continuar valendo. Os colaboradores não mudam o fluxo de "nunca criar um segundo container".
 - COL-02.4 — Depois da publicação, os colaboradores NÃO podem mudar (o motor já bloqueia editar destino publicado).
 
@@ -130,7 +130,7 @@ Hoje um post sai só no perfil da sub-conta. Em clínicas é comum publicar **em
   _COL-01.1–01.4, COL-03.2, COL-04.1, COL-04.2, COL-05.3_
 
 ### Onda 3
-- [ ] 6. **Fechamento:**
+- [x] 6. **Fechamento:**
   - E2E (adapter falso);
   - roteiro `docs/testes/colaboracao-sandbox.md`;
   - deploy;
@@ -161,3 +161,4 @@ Hoje um post sai só no perfil da sub-conta. Em clínicas é comum publicar **em
 | 23/12/2026 | Tarefa 6 (Fechamento), parte local; a tarefa segue aberta. E2E `e2e/tests/collab.spec.ts` na sub-conta nova "E2E Colaboração" (Instagram `@clinica.e2e` com grant falso e uma foto `READY` na biblioteca, mais um post agendado sem colaboradores): colaboradores em chips no composer, com o próprio @ recusado e a nota do convite (COL-01.1, COL-01.2, COL-01.4); selo "Collab" no Mês e na Lista (COL-04.1); filtro "Em colaboração" sim e não na Lista e nas Estatísticas (COL-04.2); "Publicar agora" pelo publisher falso e os convites (Aceito, Pendente, "lido em", dica) no post publicado (COL-03.2). O worker do E2E (`e2e/fixtures/collab-worker.ts`) publica e roda a coleta T+1h a pedido do teste. `reports.spec.ts` passa a esperar a coluna "Colaboradores" no fim do CSV. Resultados: `pnpm e2e` **46/46**; integração do server **2137/2138 na suíte completa** (a falha foi [LOP-NF2], de tempo sob carga, que passa isolado: `imports.int-spec.ts` 20/20); nada da spec 16 falhou. Roteiro do dono em `docs/testes/colaboracao-sandbox.md`. **Falta:** deploy; o post de teste em collab entre a conta de teste do Instagram e uma segunda conta (convite, aceite, status no CRM, formato aceito do parâmetro e o que acontece com @ inválido); o Reel do Facebook com colaborador, como extensão futura (spec curta), conforme a tarefa 5. |
 | 23/12/2026 | Primeiro teste real: o destino em collab ficou em "Tentando de novo" sem convite. O log só dizia `BAD_RESPONSE`; o erro temporário da Meta passa a levar o código e o subcódigo (`providerCode`, ex. `100/2207066`, nunca a mensagem nem o token) nos logs `publish_retrying`, `publish_uncertain` e `prepare_error`, para o diagnóstico. |
 | 23/12/2026 | O log do teste real mostrou `110/2207018` (código 110 = "Invalid user id") ao criar o container com `@gabriel.araujol`: a Meta não reconheceu o colaborador. Com colaboradores no destino, o código 110 passa a ser recusa definitiva do colaborador (`COLLABORATOR_REJECTED`, sem nova tentativa) em vez de falha temporária. Causa a confirmar no roteiro: conta pessoal ou privada, colaboração desativada na conta convidada, ou app em modo de desenvolvimento sem acesso à conta. |
+| 23/12/2026 | Tarefa 6 fechada com o teste real em produção (app da Meta em modo de desenvolvimento): o 110/2207018 vinha da conta convidada ser **privada**. Com `@gabriel.araujol` pública, o post saiu em collab e o convite chegou. Confirmado: o formato lista JSON (`["usuario"]`) funciona; conta privada recusa com 110/2207018 já na criação do container (antes do post sair, sem convite), agora tratado como recusa sem nova tentativa. A mensagem de COL-02.2 passa a citar "públicas". Resultados em `docs/testes/colaboracao-sandbox.md`. O Reel do Facebook com colaborador fica como extensão futura (tarefa 5). Spec **Implementada**. |

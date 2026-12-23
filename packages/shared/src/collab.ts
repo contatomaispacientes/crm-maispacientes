@@ -66,7 +66,7 @@ export const COLLAB_MESSAGES = Object.freeze({
     'Cada conta convidada recebe um convite no Instagram. O post só aparece no perfil dela depois que ela aceitar. Peça para conferir em Atividade → Convites de colaboração.',
   /** COL-02.2: a rede recusou um colaborador. */
   REJECTED:
-    'O Instagram recusou um colaborador. Confira os @ e se as contas aceitam convites de colaboração.',
+    'O Instagram recusou um colaborador. Confira os @ e se as contas são públicas e aceitam convites de colaboração.',
   /** COL-03.2: dica no post publicado. */
   INVITE_HINT:
     'Se o convite não chegou, peça para a conta abrir o perfil dela → Atividade → Convites de colaboração.',

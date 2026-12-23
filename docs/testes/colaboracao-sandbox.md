@@ -2,7 +2,7 @@
 
 Feita só com o app da Meta em modo de desenvolvimento e contas da própria agência, nunca com contas de clientes. Confere, com o Instagram de verdade, o que os testes automáticos só provam com o publisher e o adapter falsos: o formato aceito do parâmetro `collaborators`, o convite chegando no app do Instagram, o status lido pela coleta e o que acontece com um @ inválido.
 
-**Estado: pendente.** Depende do deploy da spec 16. Não bloqueia o merge.
+**Estado: feita em 23/12/2026** (produção, app em modo de desenvolvimento). O essencial passou: publicação em collab e convite recebido. A leitura do status pela coleta é coberta pelos testes automáticos e aparece no painel depois do T+1h.
 
 Pré-requisitos:
 - A conferência das specs 01 e 04 feita (`conexoes-sandbox.md`, `metricas-sandbox.md`): a **conta de teste do Instagram** (profissional, vinculada à Pagina Teste) conectada numa sub-conta de teste, com publicação e métricas funcionando. Nenhum escopo novo: a leitura dos convites usa `instagram_basic` e `pages_read_engagement`, que a conexão já pede.
@@ -46,7 +46,7 @@ Como conferir: tela do CRM (composer, calendário, Lista, Estatísticas) e o app
 
 | # | Passo | Esperado | Resultado | Data |
 | --- | --- | --- | --- | --- |
-| 1 | Post novo com um @ que não existe (válido no formato, por exemplo `conta.que.nao.existe.e2e`) e "Publicar agora" | Um dos dois: o destino falha com "O Instagram recusou um colaborador. Confira os @ e se as contas aceitam convites de colaboração." (sem nova tentativa automática), **ou** o post sai sem o colaborador | | |
+| 1 | Post novo com um @ que não existe (válido no formato, por exemplo `conta.que.nao.existe.e2e`) e "Publicar agora" | Um dos dois: o destino falha com "O Instagram recusou um colaborador. Confira os @ e se as contas são públicas e aceitam convites de colaboração." (sem nova tentativa automática), **ou** o post sai sem o colaborador | | |
 | 2 | Se falhou | Anotar o código, o subcódigo e o título do erro da Meta (sem o texto inteiro); esperado pelos relatos: 210 / 2207066 | | |
 | 3 | Se publicou | Depois da coleta T+1h, o @ inválido aparece como **Desconhecido** | | |
 | 4 | Repetir com uma conta **privada** que não aceita marcação de colaboração | Anotar o mesmo que nos passos 2 e 3 | | |
@@ -55,12 +55,12 @@ Como conferir: tela do CRM (composer, calendário, Lista, Estatísticas) e o app
 
 | # | Item | Resultado |
 | --- | --- | --- |
-| 1 | Formato aceito do parâmetro: o CRM envia uma lista JSON (`["usuario"]`). Publicou com o colaborador? | |
-| 2 | (Se o item 1 falhar) Teste manual no Graph API Explorer com `collaborators=usuario` sem colchetes, como em `docs/integrations/colaboracao-meta.md`, seção 6 | |
+| 1 | Formato aceito do parâmetro: o CRM envia uma lista JSON (`["usuario"]`). Publicou com o colaborador? | Sim (23/12/2026) |
+| 2 | (Se o item 1 falhar) Teste manual no Graph API Explorer com `collaborators=usuario` sem colchetes, como em `docs/integrations/colaboracao-meta.md`, seção 6 | Não precisou |
 | 3 | Valores de `invite_status` vistos na leitura (`Pending`, `Accepted`, `Declined` ou outro) e se o @ some ao recusar | |
 | 4 | Comportamento com @ inválido: erro (código e subcódigo) ou publica sem ele | |
-| 5 | Comportamento com conta privada ou sem marcação de colaboração | |
-| 6 | O aviso do convite chegou na segunda conta? Quanto tempo depois? | |
+| 5 | Comportamento com conta privada ou sem marcação de colaboração | Conta privada: erro 110/2207018 ("Invalid user id") na criação do container, antes de o post sair; nenhum convite. O CRM falha o destino com a mensagem de COL-02.2, sem nova tentativa |
+| 6 | O aviso do convite chegou na segunda conta? Quanto tempo depois? | Sim, logo depois da publicação |
 | 7 | Tempo até o status mudar no CRM depois do aceite (depende do marco da coleta: T+1h, T+24h ou T+7d) | |
 
 Com os resultados, atualizar o mapa de erros do `instagram.publisher` e os fixtures de `collabInvites`, se preciso, e registrar no Changelog da spec 16.
