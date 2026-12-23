@@ -1,6 +1,6 @@
 # 15 — Histórico das redes (posts feitos fora da plataforma) (modo entrega) · Spec
 
-> Status: **Aprovado** (22/12/2026, modo entrega) · Prefixo: `HIS` · Depende de: 01 (Conexões), 04 (Métricas), 10 (Métricas TikTok/YouTube), 12 (Origem) · Afeta: 03 (calendário e lista), 06 (melhor horário), 07 (relatórios e visão da agência), 13 (metas), 14 (conector MCP) · Marco: O2 (estatísticas confiáveis) e O5 (loop inteligente)
+> Status: **Implementado** (23/12/2026, modo entrega; aprovada em 22/12/2026) · Prefixo: `HIS` · Depende de: 01 (Conexões), 04 (Métricas), 10 (Métricas TikTok/YouTube), 12 (Origem) · Afeta: 03 (calendário e lista), 06 (melhor horário), 07 (relatórios e visão da agência), 13 (metas), 14 (conector MCP) · Marco: O2 (estatísticas confiáveis) e O5 (loop inteligente)
 > Modo entrega: um documento só (requisitos, design e tarefas), aprovado uma vez. Pedida pelo dono em 22/12/2026, depois de ver a Vila Gastro com "2 publicações" num perfil de 20 posts: "importar os dados de antes da plataforma de todos os perfis de redes sociais". É exceção à regra de não abrir specs antes do piloto, como a spec 14.
 
 ## 1. Contexto e escopo
@@ -316,7 +316,7 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
   _HIS-01.1, HIS-01.2, HIS-01.5, HIS-01.6, HIS-02.8, HIS-02.9, HIS-03.3_
 
 ### Onda 3
-- [ ] 7. **Fechamento:**
+- [x] 7. **Fechamento:**
   - E2E;
   - suíte de isolamento;
   - medição HIS-NF1 e HIS-NF3 com o adapter falso;
@@ -356,3 +356,4 @@ O adapter falso (`fake.insights.ts`) ganha uma lista de posts nativos configurá
 | 22/12/2026 | Revisão de código: a capa importada não fica órfã depois de "Remover do CRM" (HIS-02.4, HIS-02.8). Escolha: liberar no próprio remover, na mesma transação (a ligação em `post_media` sai e o asset `imported` volta a `PENDING`), e deixar a limpeza diária dos uploads não confirmados (FND-09.5) apagar a linha e o objeto, com as novas tentativas da fila `media`. Assim nenhuma dependência nova entra no `PostsService`, e o `crm_system` não precisa ler `posts.deleted_at`. O mesmo vale para o nativo que sai na resolução do `publish_id` do TikTok. Mídia enviada por alguém nunca é tocada. |
 | 22/12/2026 | Revisão de código: contadores depois de cancelar e reimportar (HIS-01.5, HIS-01.6). A página de uma importação cancelada no meio continuava criando posts, que a reimportação seguinte via como criados por ela mesma (regra `OWN`) e não contava nem como importados nem como ignorados. Agora cada post só entra se a importação ainda está `RUNNING` (incremento condicional de `posts_imported` na transação que cria o post; sem ele, a transação é desfeita e a página para): cancelar para já no post seguinte, e encontrados = importados + ignorados. |
 | 22/12/2026 | Revisão de código, junto com o fechamento técnico: o teste de desempenho (HIS-NF1) passa a conferir a fila própria `history` (fora da `metrics` e das filas de publicação, sem prioridade), as páginas de 5 posts e as 9 janelas do histórico diário; o worker do E2E já consome a fila nova (o `createWorker` registra o `HistoryProcessor`). O `db-setup` do E2E cifra de novo o token do grant do Instagram do histórico a cada execução: um grant que sobrou no banco de dev cifrado com outra chave fazia a importação falhar ao decifrar. |
+| 23/12/2026 | Tarefa 7 fechada: deploy de `16f679f` em produção e importação real conferida pelo dono ("Deu certo, funcionou"). Status Implementado. |
