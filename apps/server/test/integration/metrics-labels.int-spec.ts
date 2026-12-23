@@ -387,14 +387,14 @@ describe('[CAT-03.6][CAT-05.4] categoria, tags e origem na tabela e no CSV', () 
     const res = await api.csv({ ...RANGE, sort: 'engagement', order: 'desc' });
     expect(res.status).toBe(200);
     const lines = (res.body as Buffer).toString('utf8').split('\r\n').filter(Boolean);
-    expect(lines[0]!.split(';').slice(-3)).toEqual(['Categoria', 'Tags', 'Origem']);
-    expect(lines[1]!.split(';').slice(-3)).toEqual(['Dica de saúde', 'cardiologia | verão', 'Composer']);
-    expect(lines[2]!.split(';').slice(-3)).toEqual(['', '', 'Fila']);
+    expect(lines[0]!.split(';').slice(-4, -1)).toEqual(['Categoria', 'Tags', 'Origem']);
+    expect(lines[1]!.split(';').slice(-4, -1)).toEqual(['Dica de saúde', 'cardiologia | verão', 'Composer']);
+    expect(lines[2]!.split(';').slice(-4, -1)).toEqual(['', '', 'Fila']);
 
     const filtered = await api.csv({ ...RANGE, origins: 'QUEUE' });
     const rows = (filtered.body as Buffer).toString('utf8').split('\r\n').filter(Boolean);
     expect(rows).toHaveLength(2);
-    expect(rows[1]!.endsWith(';Fila')).toBe(true);
+    expect(rows[1]!.endsWith(';Fila;')).toBe(true);
   });
 });
 

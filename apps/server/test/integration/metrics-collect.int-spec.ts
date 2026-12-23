@@ -537,3 +537,82 @@ describe('[MET-NF3] tenant e payload dos jobs', () => {
     expect(await metric(row.id)).toBeNull();
   });
 });
+
+describe('[COL-03] convites de colaboração junto da coleta (spec 16)', () => {
+  /** Destino Instagram publicado há 2 h com os colaboradores nas opções. */
+  async function seedCollab(collaborators: string[]) {
+    const row = await seedPublished();
+    return db.postTarget.update({ where: { id: row.id }, data: { options: { collaborators } } });
+  }
+  const invites = (targetId: string) =>
+    db.postCollaborator.findMany({ where: { targetId }, orderBy: { username: 'asc' } });
+
+  it('[COL-03.1][COL-NF1] depois das métricas, uma chamada e upsert por @; quem não veio fica UNKNOWN', async () => {
+    const row = await seedCollab(['ana', 'bia', 'carla']);
+    ig.collabValues.set(row.externalId!, [
+      { username: 'ana', status: 'ACCEPTED' },
+      { username: 'bia', status: 'PENDING' },
+      // Conta fora da opção: não é gravada.
+      { username: 'intrusa', status: 'ACCEPTED' },
+    ]);
+
+    expect(await collectPost(row.id, 'T1H')).toBe('COLLECTED');
+    expect(ig.collabCalls).toEqual([{ accountId: igAccount, mediaId: row.externalId }]);
+    const first = await invites(row.id);
+    expect(first.map((i) => [i.username, i.status, i.locationId])).toEqual([
+      ['ana', 'ACCEPTED', ids.locationA1],
+      ['bia', 'PENDING', ids.locationA1],
+      ['carla', 'UNKNOWN', ids.locationA1],
+    ]);
+
+    // Próximo marco: atualiza o status e a data da leitura, sem duplicar.
+    await db.postTarget.update({ where: { id: row.id }, data: { publishedAt: ago(25 * HOUR) } });
+    ig.collabValues.set(row.externalId!, [
+      { username: 'ana', status: 'ACCEPTED' },
+      { username: 'bia', status: 'DECLINED' },
+      { username: 'carla', status: 'ACCEPTED' },
+    ]);
+    expect(await collectPost(row.id, 'T24H')).toBe('COLLECTED');
+    const second = await invites(row.id);
+    expect(second.map((i) => [i.username, i.status])).toEqual([
+      ['ana', 'ACCEPTED'],
+      ['bia', 'DECLINED'],
+      ['carla', 'ACCEPTED'],
+    ]);
+    expect(second[0]!.checkedAt.getTime()).toBeGreaterThanOrEqual(first[0]!.checkedAt.getTime());
+    expect(ig.collabCalls).toHaveLength(2);
+  });
+
+  it('[COL-NF1] destino sem colaboradores (ou com options antigas) não faz a chamada', async () => {
+    const old = await seedPublished();
+    const empty = await seedCollab([]);
+    const facebook = await seedPublished({ platform: 'FACEBOOK' });
+    expect(await collectPost(old.id, 'T1H')).toBe('COLLECTED');
+    expect(await collectPost(empty.id, 'T1H')).toBe('COLLECTED');
+    expect(await collectPost(facebook.id, 'T1H')).toBe('COLLECTED');
+    expect(ig.collabCalls).toEqual([]);
+    expect(fb.collabCalls).toEqual([]);
+    expect(await db.postCollaborator.count({ where: { locationId: ids.locationA1 } })).toBe(0);
+  });
+
+  it('[COL-03.3] falha na leitura: o último status continua e a coleta das métricas segue normal', async () => {
+    const row = await seedCollab(['ana']);
+    ig.collabValues.set(row.externalId!, [{ username: 'ana', status: 'PENDING' }]);
+    expect(await collectPost(row.id, 'T1H')).toBe('COLLECTED');
+
+    await db.postTarget.update({ where: { id: row.id }, data: { publishedAt: ago(25 * HOUR) } });
+    ig.willCollab({ type: 'temporary' });
+    expect(await collectPost(row.id, 'T24H')).toBe('COLLECTED');
+
+    expect((await invites(row.id)).map((i) => [i.username, i.status])).toEqual([['ana', 'PENDING']]);
+    expect(await metric(row.id)).toMatchObject({ stage: 'T24H', failures: 0, lastError: null });
+    expect(await sync(igAccount)).toMatchObject({ failures: 0, lastError: null });
+
+    // Erro de acesso na leitura dos convites também não derruba a conta.
+    const other = await seedCollab(['bia']);
+    ig.willCollab({ type: 'auth', reason: 'TOKEN_REVOKED' });
+    expect(await collectPost(other.id, 'T1H')).toBe('COLLECTED');
+    expect((await account(igAccount)).status).toBe('ACTIVE');
+    expect(await invites(other.id)).toEqual([]);
+  });
+});

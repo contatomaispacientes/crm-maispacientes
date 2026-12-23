@@ -3,16 +3,27 @@ import {
   COLLAB_FORMATS,
   COLLAB_INVITE_STATUS_LABELS,
   COLLAB_INVITE_STATUSES,
+  COLLAB_FILTERS,
   COLLAB_MESSAGES,
   collaboratorIssues,
+  collaboratorsOf,
   isValidInstagramHandle,
   normalizeInstagramHandle,
   supportsCollaborators,
 } from './collab.js';
 import { MCP_COLLAB_RULE, buildMcpInstructions, mcpNetworkRules } from './mcp.js';
+import { POST_FAILURE_MESSAGES } from './posts.js';
 import { validateTarget, type MediaForValidation } from './post-rules.js';
+import { MetricsPostsQuery } from './schemas/metrics.js';
 import { McpEditarPostArgs, McpPostInput, mcpEditToUpdate, mcpPostToCreateBody } from './schemas/mcp.js';
-import { InstagramHandle, InstagramOptions, POST_OPTIONS_SCHEMAS, TargetInput } from './schemas/posts.js';
+import {
+  CalendarQuery,
+  InstagramHandle,
+  InstagramOptions,
+  ListPostsQuery,
+  POST_OPTIONS_SCHEMAS,
+  TargetInput,
+} from './schemas/posts.js';
 
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111';
 const POST_ID = '22222222-2222-4222-8222-222222222222';
@@ -253,5 +264,44 @@ describe('[COL-01.5] MCP', () => {
       platforms: ['INSTAGRAM'],
     });
     expect(text).toContain(`colaboradores: ${MCP_COLLAB_RULE}`);
+  });
+});
+
+describe('[COL-01.2] mensagens dos colaboradores na entrada da api', () => {
+  it('[COL-01.2] a união das opções recusada pelos colaboradores traz a mensagem deles', () => {
+    const parse = (collaborators: string[]) =>
+      TargetInput.safeParse({ accountId: ACCOUNT_ID, format: 'PHOTO', options: { collaborators } });
+    expect(parse(['ana..bia']).error?.issues[0]?.message).toBe(COLLAB_MESSAGES.HANDLE_INVALID);
+    expect(parse(['a', 'b', 'c', 'd']).error?.issues[0]?.message).toBe(COLLAB_MESSAGES.TOO_MANY);
+    // Opção de outra rede segue a mensagem padrão.
+    const other = TargetInput.safeParse({ accountId: ACCOUNT_ID, format: 'PHOTO', options: { foo: 1 } });
+    expect(other.error?.issues[0]?.message).not.toBe(COLLAB_MESSAGES.HANDLE_INVALID);
+  });
+});
+
+describe('[COL-01.6] collaboratorsOf', () => {
+  it('[COL-01.6] lê options.collaborators; options antigas ou fora do formato viram []', () => {
+    expect(collaboratorsOf({ collaborators: ['ana', 'bia'] })).toEqual(['ana', 'bia']);
+    expect(collaboratorsOf({})).toEqual([]);
+    expect(collaboratorsOf(null)).toEqual([]);
+    expect(collaboratorsOf({ collaborators: 'ana' })).toEqual([]);
+  });
+});
+
+describe('[COL-02.2] mensagem da recusa', () => {
+  it('[COL-02.2] POST_FAILURE_MESSAGES.COLLABORATOR_REJECTED é a mensagem da spec', () => {
+    expect(POST_FAILURE_MESSAGES.COLLABORATOR_REJECTED).toBe(COLLAB_MESSAGES.REJECTED);
+  });
+});
+
+describe('[COL-04.2] filtro "Em colaboração"', () => {
+  it('[COL-04.2] `collab=yes|no` na lista, no calendário e nas Estatísticas; outro valor é recusado', () => {
+    expect(COLLAB_FILTERS).toEqual(['yes', 'no']);
+    expect(ListPostsQuery.parse({ collab: 'yes' }).collab).toBe('yes');
+    expect(ListPostsQuery.safeParse({ collab: 'sim' }).success).toBe(false);
+    const range = { from: '2026-12-01', to: '2026-12-10' };
+    expect(CalendarQuery.parse({ ...range, collab: 'no' }).collab).toBe('no');
+    expect(MetricsPostsQuery.parse({ ...range, collab: 'yes' }).collab).toBe('yes');
+    expect(MetricsPostsQuery.safeParse({ ...range, collab: 'YES' }).success).toBe(false);
   });
 });

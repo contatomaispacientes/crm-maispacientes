@@ -337,3 +337,30 @@ describe('InstagramInsights.accountHistory (spec 15)', () => {
     await expect(insights.accountHistory(credentials, days)).rejects.toBeInstanceOf(InsightsPermissionError);
   });
 });
+
+describe('InstagramInsights.collabInvites (spec 16)', () => {
+  it('[COL-03.1][COL-06.1] uma chamada em /{media-id}/collaborators; status sem diferenciar maiúsculas', async () => {
+    const calls = graph(ok(fixture('collab-collaborators')));
+
+    const invites = await insights.collabInvites(credentials, MEDIA_ID);
+
+    expect(calls).toHaveLength(1);
+    expect(path(calls[0]!)).toBe(`${MEDIA_ID}/collaborators`);
+    expect(calls[0]!.searchParams.get('fields')).toBe('id,username,invite_status');
+    expect(calls[0]!.searchParams.get('appsecret_proof')).toBe(appSecretProof(TOKEN, SECRET));
+    expect(invites).toEqual([
+      { username: 'dra.ana', status: 'ACCEPTED' },
+      { username: 'clinica_x', status: 'PENDING' },
+      { username: 'parceiro', status: 'DECLINED' },
+      // Valor fora da lista (o "Accpeted" do exemplo da Meta) → UNKNOWN.
+      { username: 'outro', status: 'UNKNOWN' },
+    ]);
+  });
+
+  it('[COL-03.3] erro da rede é lançado para a coleta decidir (ela só registra no log)', async () => {
+    graph({ status: 500, body: {} });
+    await expect(insights.collabInvites(credentials, MEDIA_ID)).rejects.toBeInstanceOf(
+      ProviderTemporaryError,
+    );
+  });
+});

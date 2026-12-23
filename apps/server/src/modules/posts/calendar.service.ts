@@ -9,8 +9,10 @@ import {
   POST_CONFLICT_WINDOW_MIN,
   type PostConflict,
   type PostTargetStatus,
+  collaboratorsOf,
   startOfDayInTimeZone,
 } from '@crmsociais/shared';
+import { postCollabFilterSql } from '../../common/db/collab';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Env } from '../../config/env';
 import { ENV } from '../../config/env.module';
@@ -158,6 +160,7 @@ export class CalendarService {
             holdReason: true,
             failureReason: true,
             permalink: true,
+            options: true,
           },
         },
       },
@@ -177,7 +180,10 @@ export class CalendarService {
         captionPreview: captionPreview(post.caption),
         thumbnail: thumbnailOf(post.media[0], mediaUrl),
         mediaCount: post._count.media,
-        targets: post.targets,
+        targets: post.targets.map(({ options, ...target }) => ({
+          ...target,
+          collaborators: collaboratorsOf(options),
+        })),
         seriesId: post.seriesId,
         queueId: post.queueId,
         approvalStatus: post.approvalStatus,
@@ -226,6 +232,8 @@ function filtersSql(locationId: string, { start, end }: Range, query: CalendarQu
   if (query.q) parts.push(Prisma.sql`p.search_text LIKE ${`%${escapeLike(normalizeSearch(query.q))}%`}`);
   // CAT-04.2: categoria (ou "Sem categoria"), qualquer uma das tags e origem.
   parts.push(...labelFilterSql(query));
+  // COL-04.2: "Em colaboração" pelos destinos com colaboradores.
+  if (query.collab) parts.push(postCollabFilterSql(query.collab, Prisma.sql`p`));
   return Prisma.join(parts, ' AND ');
 }
 

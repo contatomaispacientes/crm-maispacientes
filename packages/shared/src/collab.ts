@@ -25,9 +25,31 @@ export const normalizeInstagramHandle = (value: string): string =>
 export const isValidInstagramHandle = (value: string): boolean =>
   INSTAGRAM_HANDLE_REGEX.test(normalizeInstagramHandle(value));
 
+/**
+ * Colaboradores de um destino, lidos de `options.collaborators` (COL-01.6). Destinos antigos têm
+ * `options = {}`: ausente ou fora do formato vira lista vazia.
+ */
+export function collaboratorsOf(options: unknown): string[] {
+  if (typeof options !== 'object' || options === null) return [];
+  const list = (options as { collaborators?: unknown }).collaborators;
+  return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : [];
+}
+
 /** O formato aceita colaboradores na rede (COL-01.3). */
 export const supportsCollaborators = (platform: SocialPlatform, format: PostFormat): boolean =>
   COLLAB_FORMATS[platform]?.includes(format) ?? false;
+
+/**
+ * Filtro "Em colaboração" (COL-04.2) no calendário, na lista e nas Estatísticas: `yes` = algum destino
+ * com colaboradores (nas Estatísticas, o próprio destino); `no` = nenhum.
+ */
+export const COLLAB_FILTERS = ['yes', 'no'] as const;
+export type CollabFilter = (typeof COLLAB_FILTERS)[number];
+
+export const COLLAB_FILTER_LABELS: Readonly<Record<CollabFilter, string>> = Object.freeze({
+  yes: 'Em colaboração',
+  no: 'Sem colaboração',
+});
 
 /** Status de cada convite depois da publicação (COL-03.1). */
 export const COLLAB_INVITE_STATUSES = ['PENDING', 'ACCEPTED', 'DECLINED', 'UNKNOWN'] as const;

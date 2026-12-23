@@ -4,6 +4,7 @@ import {
   type AccountHistoryDay,
   type AccountMetrics,
   addDays,
+  type CollabInviteRead,
   EMPTY_METRICS,
   InsightsPermissionError,
   InsightsTargetGoneError,
@@ -44,6 +45,11 @@ export interface FakeAccountCall {
   until: Date;
 }
 
+export interface FakeCollabCall {
+  accountId: string;
+  mediaId: string;
+}
+
 export interface FakeListCall extends ListNativePostsOptions {
   accountId: string;
 }
@@ -78,6 +84,10 @@ export class FakeInsights implements SocialInsights {
   readonly accountCalls: FakeAccountCall[] = [];
   readonly listCalls: FakeListCall[] = [];
   readonly historyCalls: FakeAccountCall[] = [];
+  /** Convites por id da mídia (spec 16); sem entrada, lista vazia (a coleta grava `UNKNOWN`). */
+  readonly collabValues = new Map<string, CollabInviteRead[]>();
+  readonly collabCalls: FakeCollabCall[] = [];
+  private collabScript: FakeInsightsOutcome[] = [];
   private postScript: FakeInsightsOutcome[] = [];
   private accountScript: FakeInsightsOutcome[] = [];
   private listScript: FakeInsightsOutcome[] = [];
@@ -114,7 +124,16 @@ export class FakeInsights implements SocialInsights {
     return this;
   }
 
+  /** Próximos resultados de `collabInvites`, em ordem. */
+  willCollab(...outcomes: FakeInsightsOutcome[]): this {
+    this.collabScript.push(...outcomes);
+    return this;
+  }
+
   reset(): void {
+    this.collabValues.clear();
+    this.collabCalls.length = 0;
+    this.collabScript = [];
     this.nativePosts.clear();
     this.historyDays.clear();
     this.listCalls.length = 0;
@@ -172,6 +191,14 @@ export class FakeInsights implements SocialInsights {
     if (outcome.type === 'dailyPermission')
       return Promise.resolve({ followers, days: [], permissionMissing: true });
     return Promise.resolve({ followers, days });
+  }
+
+  /** Convites configurados da mídia (só Instagram, como o adapter real). */
+  collabInvites(credentials: PublishCredentials, mediaId: string): Promise<CollabInviteRead[]> {
+    this.collabCalls.push({ accountId: credentials.accountId, mediaId });
+    const outcome = this.collabScript.shift() ?? { type: 'ok' };
+    if (outcome.type !== 'ok') return Promise.reject(failure(outcome));
+    return Promise.resolve(this.collabValues.get(mediaId) ?? []);
   }
 
   /**

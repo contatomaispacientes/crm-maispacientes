@@ -1,4 +1,5 @@
 import { APPROVAL_FILTERS, type ApprovalMode, type ApprovalStatus } from '../approval.js';
+import { COLLAB_FILTERS } from '../collab.js';
 import {
   COLLAB_MAX,
   COLLAB_MESSAGES,
@@ -35,6 +36,8 @@ export const PostFailureReasonEnum = z.enum(POST_FAILURE_REASONS);
 export const PostHoldReasonEnum = z.enum(POST_HOLD_REASONS);
 /** Filtro de aprovação (APR-02.5): `PENDING` = interna ou do cliente. */
 const ApprovalFilter = z.enum(APPROVAL_FILTERS);
+/** "Em colaboração" (COL-04.2). */
+const CollabFilter = z.enum(COLLAB_FILTERS);
 
 /** O limite de cada rede é da validação (AGE-02); aqui só o teto do banco e o byte nulo. */
 const Caption = z
@@ -105,11 +108,23 @@ export const FirstComment = z
   .max(8_000)
   .refine((value) => !value.includes('\u0000'), { error: 'Contém um caractere inválido' });
 
+/**
+ * A união das opções recusada por causa dos colaboradores traz a mensagem deles (COL-01.2), não a
+ * genérica "Entrada inválida". Sem erro de colaborador, a mensagem padrão.
+ */
+function collabUnionMessage(issue: { code?: string; errors?: unknown }): string | undefined {
+  if (issue.code !== 'invalid_union' || !Array.isArray(issue.errors)) return undefined;
+  const nested = (issue.errors as { path?: PropertyKey[]; message?: string }[][]).flat();
+  return nested.find((problem) => problem.path?.[0] === 'collaborators')?.message;
+}
+
 export const TargetInput = z.strictObject({
   accountId: UuidSchema,
   format: PostFormatEnum,
   captionOverride: Caption.nullable().default(null),
-  options: z.union([FacebookOptions, TikTokOptions, YouTubeOptions, InstagramOptions]).default({}),
+  options: z
+    .union([FacebookOptions, TikTokOptions, YouTubeOptions, InstagramOptions], { error: collabUnionMessage })
+    .default({}),
   /** Comentário próprio do destino; `null` usa o comentário-base (CMP-11.1). */
   firstCommentOverride: FirstComment.nullable().default(null),
 });
@@ -217,6 +232,8 @@ export const ListPostsQuery = z
     /** Busca na legenda e nos ajustes, sem acento nem maiúsculas (CMP-03.2). */
     q: SearchTerm.optional(),
     approval: ApprovalFilter.optional(),
+    /** Em colaboração: algum destino com colaboradores (COL-04.2). */
+    collab: CollabFilter.optional(),
     /** Categoria, tags e origem (CAT-04.2). */
     ...labelFilterShape,
     ...paginationShape,
@@ -352,6 +369,8 @@ export const CalendarQuery = z
     platform: SocialPlatformEnum.optional(),
     q: SearchTerm.optional(),
     approval: ApprovalFilter.optional(),
+    /** Em colaboração: algum destino com colaboradores (COL-04.2). */
+    collab: CollabFilter.optional(),
     /** Categoria, tags e origem (CAT-04.2). */
     ...labelFilterShape,
   })

@@ -169,6 +169,8 @@ export interface ApprovalPostView {
     format: PostFormat;
     caption: string;
     firstComment: string | null;
+    /** Colaboradores do destino Instagram, para o selo "Collab" (COL-04.1); `[]` sem collab. */
+    collaborators?: string[];
   }>;
   media: Array<{ url: string; kind: 'IMAGE' | 'VIDEO'; width: number | null; height: number | null }>;
   /** Último comentário do próprio cliente (pedido de ajuste), se houver. */

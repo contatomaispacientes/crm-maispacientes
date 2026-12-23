@@ -25,3 +25,11 @@ troca o que divergir.
 página sem `next`, o erro `#100/2108006` de mídia anterior à conta profissional e a resposta só com
 `like_count`/`comments_count`. Montados a partir da documentação da Meta (v27.0, 22/12/2026) com ids
 fictícios; o subcódigo `2108006` é ⚠ e conferido no roteiro `docs/testes/historico-sandbox.md` (tarefa 7).
+
+## Colaboração (spec 16, tarefa 3)
+
+`collab-collaborators.json`: resposta de `GET /{ig-media-id}/collaborators?fields=id,username,invite_status`,
+montada a partir da documentação da Meta (v27.0, 23/12/2026) com ids fictícios. A documentação lista só
+`Accepted` e `Pending` (e o exemplo traz o erro de digitação `Accpeted`, mantido aqui para provar o
+`UNKNOWN`); `Declined` e as maiúsculas variadas são suposições. Conferir no roteiro
+`docs/testes/colaboracao-sandbox.md` (tarefa 6 da spec 16), que troca o que divergir.

@@ -1394,3 +1394,45 @@ describe('limites e logs (MCP-05.3, MCP-05.5)', () => {
     expect(everything).not.toContain(w.token);
   });
 });
+
+describe('colaboradores (spec 16, COL-01.5)', () => {
+  const igPost = (colaboradores: string[], extra: Record<string, unknown> = {}) => ({
+    subconta_id: w.locA1,
+    contas: [{ conta_id: w.igA1, formato: 'PHOTO', colaboradores }],
+    legenda: 'Post em collab',
+    ...extra,
+  });
+
+  it('[COL-01.5][COL-01.6] criar_post guarda os colaboradores normalizados nas opções; editar_post muda a versão', async () => {
+    const body = await toolOk<{ post_id: string; versao: number }>('criar_post', igPost(['@Dra.Ana', 'bia']));
+    const target = await db.postTarget.findFirstOrThrow({ where: { postId: body.post_id } });
+    expect(target.options).toEqual({ collaborators: ['dra.ana', 'bia'] });
+
+    const edited = await toolOk<{ versao: number }>('editar_post', {
+      subconta_id: w.locA1,
+      post_id: body.post_id,
+      versao: 1,
+      contas: [{ conta_id: w.igA1, formato: 'PHOTO', colaboradores: ['carla'] }],
+    });
+    expect(edited.versao).toBe(2);
+    const after = await db.postTarget.findFirstOrThrow({ where: { postId: body.post_id } });
+    expect(after.options).toEqual({ collaborators: ['carla'] });
+  });
+
+  it('[COL-01.5][COL-01.2] recusa @ inválido, 4º colaborador e o próprio @ da conta, sem criar nada', async () => {
+    for (const colaboradores of [['ana..bia'], ['a', 'b', 'c', 'd'], ['@Clinica']]) {
+      const error = await toolError('criar_post', igPost(colaboradores));
+      expect(error.codigo, colaboradores.join(',')).toBe('VALIDATION_ERROR');
+    }
+    expect(await db.post.count({ where: { locationId: w.locA1 } })).toBe(0);
+  });
+
+  it('[COL-01.5][COL-01.3] colaboradores numa conta do Facebook são recusados', async () => {
+    const error = await toolError(
+      'criar_post',
+      fbPost({ contas: [{ conta_id: w.fbA1, formato: 'TEXT', colaboradores: ['ana'] }] }),
+    );
+    expect(error.codigo).toBe('VALIDATION_ERROR');
+    expect(await db.post.count({ where: { locationId: w.locA1 } })).toBe(0);
+  });
+});
