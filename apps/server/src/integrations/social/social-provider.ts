@@ -92,7 +92,14 @@ export type ProviderTemporaryKind = 'TIMEOUT' | 'NETWORK' | 'SERVER_ERROR' | 'RA
 
 /** Falha passageira: tenta de novo mais tarde, sem mudar o status da conta (CON-05.2). */
 export class ProviderTemporaryError extends Error {
-  constructor(public readonly kind: ProviderTemporaryKind) {
+  /**
+   * `providerCode`: só o código e o subcódigo da rede (ex.: `100/2207066`), para o log do
+   * diagnóstico; nunca a mensagem, o token nem o payload.
+   */
+  constructor(
+    public readonly kind: ProviderTemporaryKind,
+    public readonly providerCode?: string,
+  ) {
     super(`Falha temporária da rede: ${kind}`);
     this.name = 'ProviderTemporaryError';
   }

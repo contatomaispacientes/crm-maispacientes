@@ -102,13 +102,14 @@ const classify = ({ status, body }: SocialResponse, map?: MetaErrorMap) => {
     const mapped = map?.(error);
     if (mapped) return mapped;
     if (error.is_transient || error.code === 1 || error.code === 2) {
-      return new ProviderTemporaryError('SERVER_ERROR');
+      return new ProviderTemporaryError('SERVER_ERROR', `${error.code}/${error.error_subcode ?? '-'}`);
     }
     const reason = reasonFor(error.code, error.error_subcode);
     if (reason) return new ProviderAuthError(reason);
   }
   if (status === 401 || status === 403) return new ProviderAuthError('AUTH_ERROR');
-  return new ProviderTemporaryError('BAD_RESPONSE');
+  const code = error ? `${error.code}/${error.error_subcode ?? '-'}` : `http_${status}`;
+  return new ProviderTemporaryError('BAD_RESPONSE', code);
 };
 
 export const parse = <T extends z.ZodType>(schema: T, body: unknown): z.output<T> => {

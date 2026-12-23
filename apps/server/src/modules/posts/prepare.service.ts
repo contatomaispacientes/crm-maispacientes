@@ -24,6 +24,7 @@ import { PostFailedNotifier } from './post-failed-mail';
 import { type DiscardJob, type PrepareJob, PublishQueue } from './publish-queue';
 import {
   errorKind,
+  providerCode,
   type LoadableTarget,
   lockPostOf,
   PublishTargetLoader,
@@ -132,6 +133,7 @@ export class PrepareService {
         targetId: job.targetId,
         version: job.version,
         error: errorKind(error),
+        providerCode: providerCode(error),
       });
       throw error;
     }

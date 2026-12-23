@@ -124,6 +124,11 @@ export function publishCredentials(credentials: AccountCredentials): PublishCred
 }
 
 /** Só o tipo do erro vai para log e auditoria: nunca a mensagem da rede. */
+/** Código da rede no erro temporário (ex.: `100/2207066`), só para o log do diagnóstico. */
+export function providerCode(error: unknown): string | undefined {
+  return error instanceof ProviderTemporaryError ? error.providerCode : undefined;
+}
+
 export function errorKind(error: unknown): string {
   if (error instanceof ProviderTemporaryError) return error.kind;
   if (error instanceof Error) return error.name;

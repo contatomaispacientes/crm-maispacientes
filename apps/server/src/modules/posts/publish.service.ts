@@ -26,7 +26,13 @@ import { type ApprovalHeld, ApprovalHeldNotifier } from './approval-held-notifie
 import { type HeldRow, recordTransitions } from './holds.service';
 import { PostFailedNotifier } from './post-failed-mail';
 import type { PublishJob } from './publish-queue';
-import { errorKind, lockPostOf, PublishTargetLoader, publishCredentials } from './publish-target.loader';
+import {
+  errorKind,
+  lockPostOf,
+  providerCode,
+  PublishTargetLoader,
+  publishCredentials,
+} from './publish-target.loader';
 
 /** Espera de cada nova tentativa automática, em minutos (Regra 8, AGE-08.1). */
 export const RETRY_DELAYS_MIN = [1, 2, 5, 10, 30] as const;
@@ -235,14 +241,15 @@ export class PublishService {
         attempt: target.attempt,
         platform: target.platform,
         error: errorKind(error),
+        providerCode: providerCode(error),
       });
       return;
     }
-    await this.retry(target, errorKind(error));
+    await this.retry(target, errorKind(error), providerCode(error));
   }
 
   /** Regra 8 (AGE-08.1, AGE-08.2). */
-  private async retry(target: Reserved, kind: string): Promise<void> {
+  private async retry(target: Reserved, kind: string, code?: string): Promise<void> {
     const delay = retryDelayMs(target.autoRetries);
     if (delay === null) {
       await this.fail(target, 'PLATFORM_UNAVAILABLE', 'PLATFORM_UNAVAILABLE');
@@ -256,6 +263,7 @@ export class PublishService {
       attempt: target.attempt,
       platform: target.platform,
       error: kind,
+      providerCode: code,
       retry: target.autoRetries + 1,
     });
     await this.transition(
