@@ -112,7 +112,7 @@ Hoje um post sai só no perfil da sub-conta. Em clínicas é comum publicar **em
 
 ### Onda 1 (em paralelo)
 - [ ] 1. **Shared e MCP:** `InstagramHandle`, `collaborators` nas opções, `COLLAB_FORMATS`, a validação cruzada, `CollabInviteStatus`, mensagens, campos nas respostas, `colaboradores` no MCP e em `regras_das_redes`. _COL-01.2, COL-01.3, COL-01.5, COL-01.6, COL-06.1_
-- [ ] 2. **Dados:** migration `…_colaboracao` (3.2), `data-model.md`. _COL-03.1, COL-06.3_
+- [x] 2. **Dados:** migration `…_colaboracao` (3.2), `data-model.md`. _COL-03.1, COL-06.3_
 - [ ] 5. **Verificação do Facebook:** documentação oficial da Meta sobre `video_reels` com colaborador, e um roteiro curto para o dono testar com a Pagina Teste em modo de desenvolvimento. Resultado e decisão no Changelog. _COL-05.1_
 
 ### Onda 2 (em paralelo, depois da 1)
@@ -152,3 +152,4 @@ Hoje um post sai só no perfil da sub-conta. Em clínicas é comum publicar **em
 | --- | --- |
 | 23/12/2026 | Versão inicial em modo entrega (collab no Instagram; Facebook condicionado a uma verificação da API oficial). |
 | 23/12/2026 | Aprovada pelo dono, com as cinco decisões da seção 5. |
+| 23/12/2026 | Tarefa 2 (Dados): migration `20261226000000_colaboracao` com `post_collaborators` (RLS, CHECK do @, FK composta em cascata com o destino) e `collab_invite_status`; `data-model.md` atualizado; testes `rls-colaboracao` e `rls-coverage`. COL-03.1, COL-06.3. |
