@@ -78,7 +78,7 @@ Hoje um post sai só no perfil da sub-conta. Em clínicas é comum publicar **em
   - `PostSummary`, `CalendarItem`, `PostDetail` e `MetricsPostItem` ganham `collaborators: string[]` por destino. `PostDetail` ganha também `collabInvites: { username, status, checkedAt }[]`.
 - **MCP:** `McpConta` ganha `colaboradores?: string[]` (só Instagram).
 - **Adapter:**
-  - O publisher do Instagram lê `options.collaborators` e envia `collaborators` (lista separada por vírgula) no container de foto, de reel ou no pai do carrossel.
+  - O publisher do Instagram lê `options.collaborators` e envia `collaborators` (lista JSON de @, como `["a","b"]`; a documentação só mostra uma lista entre colchetes, ver `docs/integrations/colaboracao-meta.md`, a conferir no sandbox) no container de foto, de reel ou no pai do carrossel.
   - Método novo `collabInvites(credentials, mediaId): Promise<{ username, status }[]>` no adapter de métricas do Instagram (e no falso). Mapeia `Accepted` / `Pending` / `Declined` (o formato exato da resposta é conferido no sandbox e anotado nos fixtures).
 - **Erros:** o código de erro da Meta para colaborador recusado é mapeado no `instagram.publisher` para `ContentRejectedError` com a mensagem de COL-02.2. A lista de códigos e subcódigos é conferida no sandbox; até lá, o mapeamento vale para erros de parâmetro `collaborators` da Meta (código 100 com o campo citado).
 
@@ -113,7 +113,7 @@ Hoje um post sai só no perfil da sub-conta. Em clínicas é comum publicar **em
 ### Onda 1 (em paralelo)
 - [ ] 1. **Shared e MCP:** `InstagramHandle`, `collaborators` nas opções, `COLLAB_FORMATS`, a validação cruzada, `CollabInviteStatus`, mensagens, campos nas respostas, `colaboradores` no MCP e em `regras_das_redes`. _COL-01.2, COL-01.3, COL-01.5, COL-01.6, COL-06.1_
 - [ ] 2. **Dados:** migration `…_colaboracao` (3.2), `data-model.md`. _COL-03.1, COL-06.3_
-- [ ] 5. **Verificação do Facebook:** documentação oficial da Meta sobre `video_reels` com colaborador, e um roteiro curto para o dono testar com a Pagina Teste em modo de desenvolvimento. Resultado e decisão no Changelog. _COL-05.1_
+- [x] 5. **Verificação do Facebook:** documentação oficial da Meta sobre `video_reels` com colaborador, e um roteiro curto para o dono testar com a Pagina Teste em modo de desenvolvimento. Resultado e decisão no Changelog. _COL-05.1_
 
 ### Onda 2 (em paralelo, depois da 1)
 - [ ] 3. **Servidor:**
@@ -152,3 +152,4 @@ Hoje um post sai só no perfil da sub-conta. Em clínicas é comum publicar **em
 | --- | --- |
 | 23/12/2026 | Versão inicial em modo entrega (collab no Instagram; Facebook condicionado a uma verificação da API oficial). |
 | 23/12/2026 | Aprovada pelo dono, com as cinco decisões da seção 5. |
+| 23/12/2026 | Tarefa 5 (COL-05.1), verificação na documentação oficial: **o Facebook aceita colaborador em Reel de Página**, numa chamada separada, não como parâmetro do `video_reels`: `POST /{video-id}/collaborators` com `target_id` (id de outra Página, só Página), 10 convites por Página em 24 h, status em `GET /{video-id}/collaborators` (`Accepted`, `Declined`, `Pending`). Link: https://developers.facebook.com/docs/video-api/guides/reels-publishing. Post comum de Página (feed, foto, vídeo) continua sem colaborador. Falta o teste prático com a Pagina Teste (roteiro em `docs/integrations/colaboracao-meta.md`). COL-05.2 vale em princípio, mas exige o Reel no Facebook (formato novo); fica para a spec curta ou extensão prevista na tarefa 6, fora desta entrega. Até lá, a nota de COL-05.3 continua nos formatos atuais do Facebook. No Instagram, a seção 3.1 passa a enviar `collaborators` como lista JSON (a documentação não mostra lista separada por vírgula); a leitura documenta só `Accepted` e `Pending` (o mapeamento aceita também `Declined`), e não há código de erro oficial para colaborador inválido (relatos: 210/2207066, ou publicação sem o @ inválido). |
