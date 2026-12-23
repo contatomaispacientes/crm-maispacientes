@@ -4,13 +4,13 @@
  *   tsx ../../e2e/fixtures/db-setup.ts <arquivo-de-saída.json>
  *   tsx ../../e2e/fixtures/db-setup.ts --clean   (global-teardown: apaga os posts do E2E)
  *
- * Agência própria ("Agência E2E"), isolada da agência do seed: nove sub-contas, nove MANAGER, um
+ * Agência própria ("Agência E2E"), isolada da agência do seed: dez sub-contas, dez MANAGER, um
  * EDITOR e um VIEWER (um login por arquivo de teste, para não esbarrar no limite de login nem na
  * rotação do refresh), um
  * OWNER com 2 etapas (segredo TOTP fixo do E2E, cifrado com a `TOKEN_ENCRYPTION_KEY` de dev), contas
  * falsas ACTIVE (as quatro redes na principal, só o Facebook nas outras; sem grant nem token: o
- * publisher é o falso, com `NODE_ENV=test`; o Instagram da sub-conta do histórico tem um grant com
- * token falso, que a importação da spec 15 lê).
+ * publisher é o falso, com `NODE_ENV=test`; o Instagram das sub-contas do histórico e da colaboração
+ * tem um grant com token falso, que a importação da spec 15 e a publicação da spec 16 leem).
  * A cada execução apaga os posts, as filas, as categorias e tags, as metas e os ajustes de alerta, as importações, os links de aprovação e o envio mensal das
  * sub-contas E2E, as notificações, as preferências de e-mail e as conexões do Claude da Agência E2E, volta o modo de aprovação a `NONE` (os outros E2E assumem sem aprovação) e recria
  * os posts de base.
@@ -44,7 +44,14 @@ const LOCATIONS = [
   E2E.goalsLocationId,
   E2E.mcpLocationId,
   E2E.historyLocationId,
+  E2E.collabLocationId,
 ] as const;
+
+/** Instagram com grant (token falso cifrado): o histórico (spec 15) e a colaboração (spec 16). */
+const GRANT_ACCOUNTS: Readonly<Record<string, { user: string; name: string; username: string | null }>> = {
+  [E2E.historyLocationId]: { user: 'historico', name: 'Instagram Histórico E2E', username: null },
+  [E2E.collabLocationId]: { user: 'colab', name: 'Instagram Collab E2E', username: 'clinica.e2e' },
+};
 
 /**
  * Apaga os posts da sub-conta (o post-modelo leva a série junto; o histórico de aprovação vai em
@@ -166,6 +173,7 @@ async function main() {
           [E2E.goalsLocationId, 'E2E Metas'],
           [E2E.mcpLocationId, 'E2E Claude'],
           [E2E.historyLocationId, 'E2E Histórico'],
+          [E2E.collabLocationId, 'E2E Colaboração'],
         ] as const) {
           await tx.location.upsert({
             where: { id },
@@ -186,6 +194,7 @@ async function main() {
           ['metas-leitura', E2E.goalsViewerEmail, E2E.goalsLocationId, 'VIEWER'],
           ['claude', E2E.mcpMemberEmail, E2E.mcpLocationId, 'MANAGER'],
           ['historico', E2E.historyEmail, E2E.historyLocationId, 'MANAGER'],
+          ['colab', E2E.collabEmail, E2E.collabLocationId, 'MANAGER'],
         ] as const) {
           const found = await tx.user.findUnique({ where: { email } });
           if (found && found.agencyId !== E2E.agencyId)
@@ -254,7 +263,7 @@ async function main() {
           const wanted =
             locationId === E2E.locationId
               ? ACCOUNTS
-              : locationId === E2E.historyLocationId
+              : GRANT_ACCOUNTS[locationId]
                 ? ACCOUNTS.filter((a) => a.platform === 'INSTAGRAM')
                 : ACCOUNTS.slice(0, 1);
           for (const account of wanted) {
@@ -277,12 +286,13 @@ async function main() {
               update: { status: 'ACTIVE', statusReason: null, name: account.name },
             });
             ids[account.platform] = row.id;
-            if (locationId === E2E.historyLocationId) {
-              // A importação lê o token pelo grant (GrantTokensService): o Instagram do histórico
+            const granted = GRANT_ACCOUNTS[locationId];
+            if (granted) {
+              // A importação e a publicação leem o token pelo grant (GrantTokensService): o Instagram
               // ganha um grant ACTIVE com um token falso cifrado. O adapter é o falso (NODE_ENV=test).
               // O token é cifrado de novo a cada execução: um grant que sobrou no banco de dev,
               // cifrado com outra chave, faria a importação falhar ao decifrar.
-              const externalUserId = 'e2e-historico-pessoa';
+              const externalUserId = `e2e-${granted.user}-pessoa`;
               const accessTokenEnc = new SecretCipher({ TOKEN_ENCRYPTION_KEY: encryptionKey }).encrypt(
                 'token-falso-do-e2e',
               );
@@ -302,15 +312,16 @@ async function main() {
                       status: 'ACTIVE',
                       accessTokenEnc,
                       scopes: [],
-                      createdByUserId: data.users['historico']!,
+                      createdByUserId: data.users[granted.user]!,
                     },
                   });
               await tx.socialAccount.update({
                 where: { id: row.id },
                 data: {
                   grantId: grant.id,
-                  name: 'Instagram Histórico E2E',
-                  connectedByUserId: data.users['historico']!,
+                  name: granted.name,
+                  username: granted.username,
+                  connectedByUserId: data.users[granted.user]!,
                 },
               });
             }
@@ -535,6 +546,56 @@ async function main() {
       }),
     );
 
+    // Colaboração (spec 16): uma foto 1080×1080 `READY` (o publisher falso não lê o arquivo) e um
+    // post do Instagram agendado no mês A sem colaboradores, que o filtro "Em colaboração: não" mostra.
+    const collabAccountId = accountIds[E2E.collabLocationId]!['INSTAGRAM']!;
+    const collabAssetName = 'colab-e2e.jpg';
+    const collabPlainCaption = 'E2E Instagram sem colaboração';
+    await runInTenant({ agencyId: E2E.agencyId, locationId: E2E.collabLocationId }, () =>
+      prisma.tenantTransaction(async (tx) => {
+        const locationId = E2E.collabLocationId;
+        const asset = {
+          locationId,
+          kind: 'IMAGE' as const,
+          fileName: collabAssetName,
+          storageKey: `locations/${locationId}/assets/${E2E.collabAssetId}`,
+          mime: 'image/jpeg',
+          sizeBytes: 120_000,
+          width: 1080,
+          height: 1080,
+          status: 'READY' as const,
+          createdBy: data.users['colab']!,
+        };
+        await tx.asset.upsert({
+          where: { id: E2E.collabAssetId },
+          create: { id: E2E.collabAssetId, ...asset },
+          update: asset,
+        });
+        const post = await tx.post.create({
+          data: {
+            locationId,
+            caption: collabPlainCaption,
+            searchText: normalizeSearch(collabPlainCaption),
+            createdBy: data.users['colab']!,
+          },
+        });
+        await tx.postMedia.create({
+          data: { postId: post.id, locationId, assetId: E2E.collabAssetId, position: 0 },
+        });
+        await tx.postTarget.create({
+          data: {
+            postId: post.id,
+            locationId,
+            accountId: collabAccountId,
+            platform: 'INSTAGRAM',
+            format: 'PHOTO',
+            status: 'SCHEDULED',
+            runAt: at(monthA, 12, 10),
+          },
+        });
+      }),
+    );
+
     writeFileSync(
       out,
       JSON.stringify(
@@ -557,6 +618,12 @@ async function main() {
             accountName: 'Instagram Histórico E2E',
             systemCaption: historySystemCaption,
             natives: historyNatives(Date.now()),
+          },
+          collab: {
+            accountName: GRANT_ACCOUNTS[E2E.collabLocationId]!.name,
+            username: GRANT_ACCOUNTS[E2E.collabLocationId]!.username!,
+            assetName: collabAssetName,
+            plainCaption: collabPlainCaption,
           },
         },
         null,
