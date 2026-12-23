@@ -87,6 +87,8 @@ model Location {
 
   historyImports HistoryImport[]
 
+  postCollaborators PostCollaborator[]
+
   // Alvo da FK composta de location_users: garante que o vínculo é da mesma agência.
   @@unique([id, agencyId])
   @@index([agencyId, status])
@@ -681,6 +683,8 @@ model PostTarget {
   comment   PostComment?
   metrics   PostMetric?
   snapshots PostMetricSnapshot[]
+
+  collaborators PostCollaborator[]
 
   @@unique([postId, accountId])
   @@unique([id, locationId])
@@ -1438,4 +1442,33 @@ model HistoryImport {
   @@index([locationId, createdAt(sort: Desc)])
   @@index([accountId])
   @@map("history_imports")
+}
+
+// ───────── Posts em colaboração (spec 16) ─────────
+// CHECK do @, RLS e permissões na migration (Prisma não expressa). Antes de publicar, os
+// colaboradores vivem só em post_targets.options.collaborators.
+
+enum CollabInviteStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  UNKNOWN
+
+  @@map("collab_invite_status")
+}
+
+/// Classe Tenant. Um convite de colaboração lido depois da publicação (COL-03.1).
+model PostCollaborator {
+  targetId   String             @map("target_id") @db.Uuid
+  locationId String             @map("location_id") @db.Uuid
+  /// @ do Instagram sem o "@", em minúsculas (CHECK pelo regex de COL-01.2).
+  username   String
+  status     CollabInviteStatus
+  checkedAt  DateTime           @map("checked_at") @db.Timestamptz
+
+  location Location   @relation(fields: [locationId], references: [id])
+  target   PostTarget @relation(fields: [targetId, locationId], references: [id, locationId], onDelete: Cascade)
+
+  @@id([targetId, username])
+  @@map("post_collaborators")
 }

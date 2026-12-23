@@ -740,6 +740,25 @@ Post nativo (publicado direto na rede e importado) é um post comum com a marca 
 
 Roles: `crm_app` com DML em `history_imports` e nas colunas novas (privilégios padrão); `crm_system` lê só `history_imports` (`id`, `location_id`, `status`, `updated_at`), para reenfileirar importações `RUNNING` paradas há mais de 15 min (HIS-NF2), com `REVOKE ALL` do privilégio padrão. As colunas novas de `posts`, `post_targets` e `metric_syncs` ficam fora dos grants por coluna do `crm_system`; `assets` segue legível pelo privilégio padrão da fundação.
 
+## Tabelas da spec 16 (Posts em colaboração) — spec aprovada
+
+Enum novo: `collab_invite_status` (`PENDING`, `ACCEPTED`, `DECLINED`, `UNKNOWN`).
+
+Classe Tenant (`ENABLE` + `FORCE`, política por `app.location_id`), com FK composta com `location_id` (ADR-018). Antes de publicar, os colaboradores vivem só em `post_targets.options.collaborators` (validados pelo shared); a tabela guarda o status de cada convite lido depois da publicação, junto da coleta de métricas (COL-03.1).
+
+### post_collaborators — classe Tenant · PK (`target_id`, `username`)
+| Coluna | Tipo | Regra |
+| --- | --- | --- |
+| target_id | uuid | FK composta (`target_id`, `location_id`) → post_targets (`id`, `location_id`), `ON DELETE CASCADE` |
+| location_id | uuid FK → locations | `ON DELETE RESTRICT`, como nas outras tabelas |
+| username | text | @ do Instagram sem o `@`: 1 a 30 caracteres, só `[a-z0-9._]` (minúsculas), sem ponto no início ou no fim nem ponto duplo (CHECK `post_collaborators_username_check`, regra de COL-01.2) |
+| status | `collab_invite_status` | `UNKNOWN` quando o @ não veio na resposta da rede |
+| checked_at | timestamptz | Horário da última leitura |
+
+O filtro "Em colaboração" usa `jsonb_array_length(options->'collaborators') > 0` em `post_targets`; o índice parcial (`location_id`) onde há colaboradores só entra se a medição pedir.
+
+Roles: `crm_app` com DML; `crm_system` sem acesso (`REVOKE ALL` do privilégio padrão). A leitura dos convites roda no worker, com RLS.
+
 ## Changelog
 
 | Data | Mudança |
@@ -764,3 +783,4 @@ Roles: `crm_app` com DML em `history_imports` e nas colunas novas (privilégios 
 | 17/12/2026 | Spec 13, tarefa 2 (migration `20261223000000_metas`): `location_goals` e `location_alert_settings` (classe Tenant), enum `goal_metric`, `notification_kind` + `NO_POSTS_SCHEDULED`, `ENGAGEMENT_DROP`, `GOALS_BEHIND` e `notification_group` + `ALERTS` (`ADD VALUE` na transação da migration, sem usar os valores nela); CHECKs de alvo positivo, N de 1 a 14 e X de 10 a 90; FKs para `locations` e `users` com `ON DELETE RESTRICT`, como nas outras tabelas (a spec não fixava); `crm_system` sem acesso às duas. |
 | 21/12/2026 | Spec 14, tarefa 2 (migration `20261224000000_mcp`): `mcp_clients`, `mcp_authorizations` (classe Agência), `mcp_auth_codes`, `mcp_tokens` e enum `mcp_token_kind`; além da seção 3.2: `agency_id` desnormalizado em `mcp_auth_codes` e `mcp_tokens` com FK composta para a autorização (o guard acha a linha pelo HMAC e precisa da agência para ler a autorização com RLS), por isso as duas entram na lista justificada do `rls-coverage`; único (`id`, `agency_id`) em `users` e FK composta de quem autorizou; `client_id` da autorização com `ON DELETE RESTRICT`; `created_at` em `mcp_auth_codes`; índices (`agency_id`, `created_at desc`), (`client_id`), (`family_id`) e de `expires_at`; CHECKs de nome, endereços, método e segredo do cliente, escopo `crm`, desafio `S256`, validades e `used_at` só em `REFRESH`; `crm_system` sem acesso às quatro. |
 | 22/12/2026 | Spec 15, tarefa 2 (migration `20261225000000_historico`): `history_imports` (classe Tenant), enum `history_import_status`, `metric_stage` + `IMPORT` (sem usar o valor na migration), `posts.native` com CHECK `posts_native_check`, único parcial `post_targets (account_id, external_id)` precedido de conferência de duplicados (`RAISE EXCEPTION`, nada é apagado), `assets.imported`, `metric_syncs.native_seen_at`; além da seção 4.3: padrões (`status` `QUEUED`, `auto` `false`, contadores e tentativas 0), índice (`account_id`) para a FK em cascata, `requested_by` e `location_id` com `ON DELETE RESTRICT`, como nas outras tabelas; `crm_system` lê só (`id`, `location_id`, `status`, `updated_at`) de `history_imports`. ADR-031. |
+| 23/12/2026 | Spec 16, tarefa 2 (migration `20261226000000_colaboracao`): `post_collaborators` (classe Tenant) e enum `collab_invite_status`; PK (`target_id`, `username`), FK composta com `post_targets` `ON DELETE CASCADE`, `location_id` com `ON DELETE RESTRICT` (a spec não fixava), CHECK do @ pelo regex de COL-01.2 em minúsculas; sem índice de jsonb por enquanto; `crm_system` sem acesso. |
