@@ -119,3 +119,12 @@ export function collaboratorIssues(input: CollaboratorCheckInput): PostIssue[] {
   });
   return issues;
 }
+
+/** Filtro "Em colaboração" (COL-04.2) no calendário, na lista e nas Estatísticas: `?collab=yes|no`. */
+export const COLLAB_FILTERS = ['yes', 'no'] as const;
+export type CollabFilter = (typeof COLLAB_FILTERS)[number];
+
+export const COLLAB_FILTER_LABELS: Readonly<Record<CollabFilter, string>> = Object.freeze({
+  yes: 'Sim',
+  no: 'Não',
+});

@@ -1,5 +1,6 @@
 import { APPROVAL_FILTERS, type ApprovalMode, type ApprovalStatus } from '../approval.js';
 import {
+  COLLAB_FILTERS,
   COLLAB_MAX,
   COLLAB_MESSAGES,
   type CollabInvite,
@@ -217,6 +218,8 @@ export const ListPostsQuery = z
     /** Busca na legenda e nos ajustes, sem acento nem maiúsculas (CMP-03.2). */
     q: SearchTerm.optional(),
     approval: ApprovalFilter.optional(),
+    /** "Em colaboração" (COL-04.2): `yes` = algum destino com colaboradores. */
+    collab: z.enum(COLLAB_FILTERS).optional(),
     /** Categoria, tags e origem (CAT-04.2). */
     ...labelFilterShape,
     ...paginationShape,
@@ -352,6 +355,8 @@ export const CalendarQuery = z
     platform: SocialPlatformEnum.optional(),
     q: SearchTerm.optional(),
     approval: ApprovalFilter.optional(),
+    /** "Em colaboração" (COL-04.2): `yes` = algum destino com colaboradores. */
+    collab: z.enum(COLLAB_FILTERS).optional(),
     /** Categoria, tags e origem (CAT-04.2). */
     ...labelFilterShape,
   })

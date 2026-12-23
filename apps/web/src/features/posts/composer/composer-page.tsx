@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import {
   COMMENT_RULES,
   PLATFORM_LABELS,
+  normalizeInstagramHandle,
   type AssetDto,
   type PostDetail,
   type PostLabels,
@@ -295,6 +296,12 @@ export function Composer({
     [native, targets, deferred, accounts, serverIssues],
   );
   const platforms = [...new Set(targets.map((target) => target.platform))];
+  const instagramUsernames = useMemo(() => {
+    const chosen = new Set(targets.filter((t) => t.platform === 'INSTAGRAM').map((t) => t.accountId));
+    return accounts.flatMap((account) =>
+      chosen.has(account.id) && account.username ? [normalizeInstagramHandle(account.username)] : [],
+    );
+  }, [targets, accounts]);
 
   // Os problemas do servidor valem para o que foi enviado: qualquer mudança os descarta.
   useEffect(() => {
@@ -600,7 +607,12 @@ export function Composer({
         issues={<FieldIssues id="composer-midia-erro" messages={mediaIssues} />}
       />
 
-      <NetworkSettings platforms={platforms} issues={issues} readOnly={readOnly} />
+      <NetworkSettings
+        platforms={platforms}
+        issues={issues}
+        readOnly={readOnly}
+        instagramUsernames={instagramUsernames}
+      />
 
       <PostLabelsField
         locationId={locationId}

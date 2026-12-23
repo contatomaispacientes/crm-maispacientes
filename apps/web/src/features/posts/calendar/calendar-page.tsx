@@ -91,6 +91,7 @@ export function CalendarPage() {
     ...(state.accountIds.length > 0 && { accountIds: state.accountIds }),
     ...(state.platform && { platform: state.platform }),
     ...(state.approval && { approval: state.approval }),
+    ...(state.collab && { collab: state.collab }),
     ...(state.q && { q: state.q }),
     ...(labels.categoryIds.length > 0 && { categoryIds: labels.categoryIds }),
     ...(labels.tagIds.length > 0 && { tagIds: labels.tagIds }),

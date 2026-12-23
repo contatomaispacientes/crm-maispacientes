@@ -12,9 +12,11 @@ import {
   UuidSchema,
   z,
   type MetricPlatform,
+  type CollabFilter,
   type MetricsSort,
   type PostOrigin,
 } from '@crmsociais/shared';
+import { COLLAB_URL_VALUES, readCollabParam } from '@/features/posts/collab';
 
 /** Período padrão ao abrir sem datas na URL. */
 export const DEFAULT_PRESET_DAYS = 30;
@@ -32,6 +34,8 @@ export interface MetricsState {
   categoryIds: string[];
   tagIds: string[];
   origins: PostOrigin[];
+  /** "Em colaboração" (COL-04.2): `yes`, `no` ou todos. */
+  collab: CollabFilter | null;
   sort: MetricsSort;
   order: 'asc' | 'desc';
   page: number;
@@ -105,6 +109,7 @@ export function readMetricsUrl(params: URLSearchParams, today: string): MetricsS
     categoryIds: parsed.categorias,
     tagIds: parsed.tags,
     origins: parsed.origens,
+    collab: readCollabParam(params.get('colab')),
     sort: parsed.ordem,
     order: parsed.dir,
     page: parsed.pagina,
@@ -119,6 +124,7 @@ export function metricsSearch(state: MetricsState): URLSearchParams {
   if (state.categoryIds.length > 0) params.set('categorias', state.categoryIds.join(','));
   if (state.tagIds.length > 0) params.set('tags', state.tagIds.join(','));
   if (state.origins.length > 0) params.set('origens', state.origins.join(','));
+  if (state.collab) params.set('colab', COLLAB_URL_VALUES[state.collab]);
   if (state.sort !== 'publishedAt') params.set('ordem', state.sort);
   if (state.order !== 'desc') params.set('dir', state.order);
   if (state.page > 1) params.set('pagina', String(state.page));

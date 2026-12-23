@@ -169,6 +169,8 @@ export interface ApprovalPostView {
     format: PostFormat;
     caption: string;
     firstComment: string | null;
+    /** Colaboradores do Instagram (COL-04.1). Opcional até o servidor preencher (tarefa 3 da spec 16). */
+    collaborators?: string[];
   }>;
   media: Array<{ url: string; kind: 'IMAGE' | 'VIDEO'; width: number | null; height: number | null }>;
   /** Último comentário do próprio cliente (pedido de ajuste), se houver. */

@@ -14,6 +14,7 @@ import {
 } from '@crmsociais/shared';
 import { PlatformIcon } from '@/features/connections/platform-icon';
 import { formatDateIn, formatDateTimeIn } from '@/features/posts/calendar/calendar-format';
+import { CollabBadge } from '@/features/posts/collab';
 import { ReuseInQueueButton } from '@/features/queues/reuse-in-queue';
 import { cn } from '@/lib/utils';
 import { CategoryDot } from './label-filters';
@@ -149,6 +150,7 @@ export function PostsTable({
                       <span className="truncate">
                         {accounts.get(item.accountId)?.name ?? PLATFORM_LABELS[item.platform]}
                       </span>
+                      <CollabBadge collaborators={item.collaborators ?? []} compact />
                     </p>
                   </div>
                 </div>

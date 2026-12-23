@@ -14,6 +14,7 @@ import { QueuePostIcon } from '@/features/queues/queue-post-icon';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
 import { POST_STATUS_LABEL, STATUS_TONE_CLASS, TARGET_STATUS_LABEL } from '../post-labels';
+import { CollabBadge, postCollaborators } from '../collab';
 import { SeriesIcon } from '../series-icon';
 import { formatDateTimeIn } from './calendar-format';
 
@@ -209,6 +210,7 @@ function StatusBadge({ post }: { post: PostSummary }) {
       </span>
       {isNativePost(post) && <NativeBadge />}
       <ApprovalBadge status={post.approvalStatus} />
+      <CollabBadge collaborators={postCollaborators(post.targets)} />
     </span>
   );
 }

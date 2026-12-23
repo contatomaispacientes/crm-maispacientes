@@ -15,10 +15,12 @@ import {
   weekStart,
   z,
   type ApprovalFilter,
+  type CollabFilter,
   type PostOrigin,
   type PostStatus,
   type SocialPlatform,
 } from '@crmsociais/shared';
+import { COLLAB_URL_VALUES, readCollabParam } from '../collab';
 
 /** Visões do calendário, como aparecem na URL (`?visao=`). */
 export const CALENDAR_VIEWS = ['mes', 'semana', 'dia', 'lista'] as const;
@@ -45,6 +47,8 @@ export interface CalendarState {
   platform: SocialPlatform | null;
   /** "Aguardando aprovação" ou "Ajuste pedido" (APR-02.5). */
   approval: ApprovalFilter | null;
+  /** "Em colaboração" (COL-04.2): `yes`, `no` ou todos. */
+  collab: CollabFilter | null;
   /** Busca na legenda; só existe com 3 caracteres ou mais (CMP-03.2). */
   q: string | null;
   /** Categorias (ids ou `NONE` = "Sem categoria"), tags e origens (CAT-04.2). */
@@ -105,6 +109,7 @@ export function readCalendarUrl(
       'contas',
       'rede',
       'aprovacao',
+      'colab',
       'q',
       'categorias',
       'tags',
@@ -120,6 +125,7 @@ export function readCalendarUrl(
     accountIds: parsed.contas,
     platform: parsed.rede,
     approval: parsed.aprovacao,
+    collab: readCollabParam(params.get('colab')),
     q: parsed.q,
     categoryIds: parsed.categorias,
     tagIds: parsed.tags,
@@ -135,6 +141,7 @@ export function calendarSearch(state: CalendarState): URLSearchParams {
   if (state.accountIds.length > 0) params.set('contas', state.accountIds.join(','));
   if (state.platform) params.set('rede', state.platform);
   if (state.approval) params.set('aprovacao', state.approval);
+  if (state.collab) params.set('colab', COLLAB_URL_VALUES[state.collab]);
   if (state.q) params.set('q', state.q);
   if (state.categoryIds.length > 0) params.set('categorias', state.categoryIds.join(','));
   if (state.tagIds.length > 0) params.set('tags', state.tagIds.join(','));
@@ -148,6 +155,7 @@ export const hasFilters = (state: CalendarState) =>
   state.accountIds.length > 0 ||
   state.platform !== null ||
   state.approval !== null ||
+  state.collab !== null ||
   state.q !== null ||
   state.categoryIds.length > 0 ||
   state.tagIds.length > 0 ||
@@ -160,6 +168,7 @@ export const clearFilters = (state: CalendarState): CalendarState => ({
   accountIds: [],
   platform: null,
   approval: null,
+  collab: null,
   q: null,
   categoryIds: [],
   tagIds: [],

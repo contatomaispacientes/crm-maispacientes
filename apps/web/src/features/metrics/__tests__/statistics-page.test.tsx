@@ -343,6 +343,28 @@ describe('Estatísticas: filtros na URL', () => {
     await waitFor(() => expect(lastQuery(calls, 'overview').platforms).toBe('INSTAGRAM,FACEBOOK'));
   });
 
+  it('[COL-04.2] o filtro "Em colaboração" vai para a URL e para as consultas; o selo aparece na tabela', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup({
+      postsHandler: () =>
+        json({ ...postsResponse, items: [item({ collaborators: ['dra.beta'] }), items[1]] }),
+    });
+    const { router } = renderApp(`${PAGE}?de=2026-12-01&ate=2026-12-07&colab=sim`);
+
+    await screen.findByTestId('kpi-reach-value');
+    expect(screen.getByRole('combobox', { name: 'Em colaboração' })).toHaveValue('yes');
+    expect(lastQuery(calls, 'overview')).toEqual({ from: '2026-12-01', to: '2026-12-07', collab: 'yes' });
+    expect(
+      (await screen.findAllByRole('img', { name: 'Em colaboração com @dra.beta' })).length,
+    ).toBeGreaterThan(0);
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Em colaboração' }), 'no');
+    expect(search(router).colab).toBe('nao');
+    await waitFor(() => expect(lastQuery(calls, 'posts').collab).toBe('no'));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Em colaboração' }), '');
+    expect(search(router).colab).toBeUndefined();
+  });
+
   it('[MTY-03.1] o filtro de contas lista as quatro redes com métricas', async () => {
     const user = userEvent.setup();
     setup();

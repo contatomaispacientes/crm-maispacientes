@@ -30,6 +30,7 @@ import { CategoryDot, useCategories, useTags } from '@/features/labels/labels-ui
 import { useCan } from '@/lib/permissions';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
+import { CollabFilterSelect } from '../collab';
 import { POST_STATUS_LABEL } from '../post-labels';
 import {
   CALENDAR_VIEWS,
@@ -163,6 +164,7 @@ export function CalendarToolbar({
             </Select>
           </div>
         )}
+        <CollabFilterSelect value={state.collab} onChange={(collab) => onChange({ collab })} />
         <Button variant="ghost" size="sm" disabled={!hasFilters(state)} onClick={onClear}>
           <X aria-hidden />
           Limpar filtros

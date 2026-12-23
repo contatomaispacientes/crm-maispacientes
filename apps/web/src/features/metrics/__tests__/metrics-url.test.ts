@@ -31,12 +31,21 @@ describe('estatísticas: URL ⇄ estado', () => {
       categoryIds: [],
       tagIds: [],
       origins: [],
+      collab: null,
       sort: 'engagement',
       order: 'asc',
       page: 2,
     });
     expect(metricsSearch(state).toString()).toBe(params.toString());
     expect(activePreset(state, TODAY, [7, 14, 30, 90])).toBeNull();
+  });
+
+  it('[COL-04.2] o filtro "Em colaboração" vai e volta pela URL; valor inválido vira "todos"', () => {
+    const params = new URLSearchParams('de=2026-10-01&ate=2026-10-31&colab=nao');
+    const state = readMetricsUrl(params, TODAY);
+    expect(state.collab).toBe('no');
+    expect(metricsSearch(state).toString()).toBe(params.toString());
+    expect(readMetricsUrl(new URLSearchParams('colab=talvez'), TODAY).collab).toBeNull();
   });
 
   it('[MET-04.1] período invertido ou com mais de 93 dias cai no padrão; valores inválidos são ignorados', () => {

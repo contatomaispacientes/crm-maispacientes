@@ -18,6 +18,7 @@ import { CategoryName, originLabel, TagChips } from '@/features/labels/labels-ui
 import { QueuePostIcon } from '@/features/queues/queue-post-icon';
 import { cn } from '@/lib/utils';
 import { POST_STATUS_LABEL, STATUS_TONE_CLASS, TARGET_STATUS_LABEL } from '../post-labels';
+import { CollabBadge, postCollaborators } from '../collab';
 import { SeriesIcon } from '../series-icon';
 import { formatDateTimeIn, formatTimeIn } from './calendar-format';
 import { CELL_ITEM_ATTR } from './use-calendar-grid';
@@ -147,6 +148,7 @@ export function PostCard({
             )}
             {isNativePost(item) && <NativeBadge compact />}
             <ApprovalBadge status={item.approvalStatus} size="compact" className="truncate" />
+            <CollabBadge collaborators={postCollaborators(item.targets)} compact />
             {item.seriesId && <SeriesIcon className="size-3 text-muted-foreground" />}
             {item.queueId && <QueuePostIcon className="size-3 text-muted-foreground" />}
             <TargetDots targets={item.targets} accounts={accounts} />
@@ -259,6 +261,7 @@ function PostPreview({
   const extra = item.mediaCount - 1;
   const native = isNativePost(item);
   const permalink = native ? nativePermalink(item.targets) : null;
+  const collaborators = postCollaborators(item.targets);
   return (
     <div className="space-y-3 text-sm">
       {native && (
@@ -283,6 +286,14 @@ function PostPreview({
           {status.label}
         </span>
       </div>
+      {collaborators.length > 0 && (
+        <p className="flex flex-wrap items-center gap-1.5 text-xs">
+          <CollabBadge collaborators={collaborators} />
+          <span className="text-muted-foreground">
+            {collaborators.map((handle) => `@${handle}`).join(', ')}
+          </span>
+        </p>
+      )}
       {item.approvalStatus && item.approvalStatus !== 'NONE' && (
         <p className="flex items-center gap-1.5 text-xs">
           <span className="text-muted-foreground">Aprovação:</span>

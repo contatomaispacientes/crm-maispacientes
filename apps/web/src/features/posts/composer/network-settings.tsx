@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Info, TriangleAlert } from 'lucide-react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import {
+  COLLAB_MESSAGES,
   COMMENT_RULES,
   PLATFORM_LABELS,
   POST_RULES,
   suggestFormat,
+  supportsCollaborators,
   type PostFormat,
   type SocialPlatform,
 } from '@crmsociais/shared';
@@ -17,6 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PlatformIcon } from '@/features/connections/platform-icon';
 import { FORMAT_LABEL } from '../previews/parts';
 import { captionLimits, commentLimits, effectiveFormat, type ComposerValues } from './composer-form';
+import { CollaboratorsField } from './collaborators-field';
 import { CharCounter, FieldIssues, TextArea } from './fields';
 import { messagesAt, type TargetIssues } from './issues';
 
@@ -55,15 +59,41 @@ export function NetworkSettings({
   platforms,
   issues,
   readOnly,
+  instagramUsernames = [],
 }: {
   platforms: readonly SocialPlatform[];
   issues: readonly TargetIssues[];
   readOnly: boolean;
+  /** `@` das contas do Instagram escolhidas: não podem ser colaboradoras (COL-01.2). */
+  instagramUsernames?: readonly string[];
 }) {
   const { control, setValue, getValues } = useFormContext<ComposerValues>();
-  const customize = useWatch({ control, name: 'customize' });
+  const [customize, media, instagram] = useWatch({
+    control,
+    name: ['customize', 'media', 'networks.INSTAGRAM'],
+  });
   const [confirmOff, setConfirmOff] = useState(false);
   const [chosen, setChosen] = useState<SocialPlatform | null>(null);
+  const [collabRemoved, setCollabRemoved] = useState(false);
+
+  // Formato sem colaboração (COL-01.3): os colaboradores saem e o aviso explica. Vale também quando
+  // o formato muda sozinho, pela mídia (formato sugerido).
+  const instagramFormat = effectiveFormat('INSTAGRAM', {
+    media,
+    networks: { INSTAGRAM: instagram } as ComposerValues['networks'],
+  });
+  const hasCollaborators = instagram.collaborators.length > 0;
+  const collabSupported = supportsCollaborators('INSTAGRAM', instagramFormat);
+  useEffect(() => {
+    if (collabSupported) {
+      // Voltando a um formato com colaboração, o aviso sai.
+      setCollabRemoved(false);
+      return;
+    }
+    if (readOnly || !hasCollaborators) return;
+    setValue('networks.INSTAGRAM.collaborators', [], { shouldDirty: true });
+    setCollabRemoved(true);
+  }, [readOnly, hasCollaborators, collabSupported, setValue]);
   const ordered = ORDER.filter((platform) => platforms.includes(platform));
   if (ordered.length === 0) return null;
   const active = chosen && ordered.includes(chosen) ? chosen : ordered[0]!;
@@ -123,7 +153,14 @@ export function NetworkSettings({
           <TabsContent key={platform} value={platform}>
             <fieldset disabled={readOnly} className="space-y-4">
               <legend className="sr-only">Ajustes do {PLATFORM_LABELS[platform]}</legend>
-              <NetworkPanel platform={platform} customize={customize} issues={issues} />
+              <NetworkPanel
+                platform={platform}
+                customize={customize}
+                issues={issues}
+                instagramUsernames={instagramUsernames}
+                collabRemoved={collabRemoved}
+                instagramCollab={platforms.includes('INSTAGRAM') && hasCollaborators}
+              />
             </fieldset>
           </TabsContent>
         ))}
@@ -152,10 +189,18 @@ function NetworkPanel({
   platform,
   customize,
   issues,
+  instagramUsernames,
+  collabRemoved,
+  instagramCollab,
 }: {
   platform: SocialPlatform;
   customize: boolean;
   issues: readonly TargetIssues[];
+  instagramUsernames: readonly string[];
+  /** Os colaboradores saíram porque o formato não aceita (COL-01.3). */
+  collabRemoved: boolean;
+  /** O post tem destino Instagram com colaboradores (nota do Facebook, COL-05.3). */
+  instagramCollab: boolean;
 }) {
   const { control, register } = useFormContext<ComposerValues>();
   const [caption, media, networks] = useWatch({ control, name: ['caption', 'media', 'networks'] });
@@ -174,6 +219,7 @@ function NetworkPanel({
   const base = `rede-${platform.toLowerCase()}`;
   const formatIssues = messagesAt(issues, 'format', mine);
   const optionIssues = messagesAt(issues, 'options', mine);
+  const collabIssues = messagesAt(issues, 'collaborators', mine);
   const captionIssues = ownCaption ? messagesAt(issues, 'caption', mine) : [];
   const commentIssues = ownComment ? messagesAt(issues, 'firstComment', mine) : [];
 
@@ -240,6 +286,32 @@ function NetworkPanel({
           />
           <FieldIssues id={`${base}-comentario-erro`} messages={commentIssues} />
         </div>
+      )}
+
+      {platform === 'INSTAGRAM' &&
+        (supportsCollaborators(platform, format) ? (
+          <CollaboratorsField ownUsernames={instagramUsernames} issues={collabIssues} />
+        ) : (
+          <>
+            {collabRemoved && (
+              <p role="status" className="flex gap-1.5 text-sm text-warning">
+                <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+                {COLLAB_MESSAGES.FORMAT_CHANGED}
+              </p>
+            )}
+            <FieldIssues id={`${base}-colab-erro`} messages={collabIssues} />
+          </>
+        ))}
+
+      {platform === 'FACEBOOK' && (
+        // Sem colaboração no Facebook por integração nos formatos atuais (COL-05.3, tarefa 5).
+        <p className="flex gap-1.5 text-sm text-muted-foreground">
+          <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span>
+            {COLLAB_MESSAGES.FACEBOOK_NOTE}
+            {instagramCollab && ` ${COLLAB_MESSAGES.FACEBOOK_NOTE_WITH_INSTAGRAM}`}
+          </span>
+        </p>
       )}
 
       {platform === 'FACEBOOK' && (
