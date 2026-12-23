@@ -413,6 +413,7 @@ describe('InstagramPublisher: colaboradores (spec 16)', () => {
 
   it.each([
     ['210/2207066 (User not visible)', { code: 210, error_subcode: 2207066, message: 'User not visible' }],
+    ['110/2207018 (Invalid user id)', { code: 110, error_subcode: 2207018 }],
     [
       '#100 citando collaborators',
       { code: 100, message: 'Invalid parameter', error_user_title: 'Invalid collaborators' },

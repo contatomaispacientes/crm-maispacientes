@@ -140,12 +140,14 @@ const citesCollaborators = (error: MetaError) =>
   );
 
 /**
- * COL-02.2: a Meta recusou um colaborador (código 210/2207066, ou erro de parâmetro `#100` que cita
- * `collaborators`). Só vale quando o destino tem colaboradores: falha definitiva, sem nova tentativa.
+ * COL-02.2: a Meta recusou um colaborador (código 210/2207066; 110 "Invalid user id", visto no
+ * primeiro teste real como 110/2207018; ou erro de parâmetro `#100` que cita `collaborators`). Só
+ * vale quando o destino tem colaboradores: falha definitiva, sem nova tentativa.
  */
 export function collaboratorErrorMap(error: MetaError): Error | undefined {
   const rejected =
     (error.code === 210 && error.error_subcode === COLLABORATOR_REJECTED_SUBCODE) ||
+    error.code === 110 ||
     (error.code === 100 && citesCollaborators(error));
   return rejected ? new ProviderRejectedError('CONTENT', 'COLLABORATOR_REJECTED') : undefined;
 }
