@@ -1,5 +1,12 @@
 import { APPROVAL_FILTERS, type ApprovalMode, type ApprovalStatus } from '../approval.js';
 import {
+  COLLAB_MAX,
+  COLLAB_MESSAGES,
+  type CollabInvite,
+  INSTAGRAM_HANDLE_REGEX,
+  normalizeInstagramHandle,
+} from '../collab.js';
+import {
   BULK_MAX_POSTS,
   type BulkFailureCode,
   POST_FAILURE_REASONS,
@@ -53,11 +60,28 @@ export const YouTubeOptions = z.strictObject({
   madeForKids: z.boolean().optional(),
   tags: z.array(z.string().max(100)).max(30).optional(),
 });
-export const InstagramOptions = z.strictObject({});
+/** `@` do Instagram (COL-01.2): tira o `@` inicial, põe em minúsculas e valida o nome. */
+export const InstagramHandle = z
+  .string()
+  .max(64)
+  .transform(normalizeInstagramHandle)
+  .pipe(z.string().regex(INSTAGRAM_HANDLE_REGEX, { error: COLLAB_MESSAGES.HANDLE_INVALID }));
+
+/** Até 3 colaboradores, sem repetição (COL-01.2). A conta e o formato são de `collaboratorIssues`. */
+export const InstagramCollaborators = z
+  .array(InstagramHandle)
+  .max(COLLAB_MAX, { error: COLLAB_MESSAGES.TOO_MANY })
+  .refine((values) => new Set(values).size === values.length, { error: COLLAB_MESSAGES.REPEATED });
+
+export const InstagramOptions = z.strictObject({
+  /** Colaboradores do post (spec 16, COL-01.6): entram na versão do post como qualquer opção. */
+  collaborators: InstagramCollaborators.default([]),
+});
 
 export type FacebookOptionsInput = z.infer<typeof FacebookOptions>;
 export type TikTokOptionsInput = z.infer<typeof TikTokOptions>;
 export type YouTubeOptionsInput = z.infer<typeof YouTubeOptions>;
+export type InstagramOptionsInput = z.infer<typeof InstagramOptions>;
 
 /** Schema de opções de cada rede: o service resolve a união pela plataforma da conta. */
 export const POST_OPTIONS_SCHEMAS = {
@@ -228,6 +252,11 @@ export interface PostTargetView {
   firstCommentOverride: string | null;
   /** Primeiro comentário depois da publicação (CMP-11.4, CMP-11.6); `null` sem comentário. */
   comment: { status: PostCommentStatus; permalink: string | null; failureMessage: string | null } | null;
+  /**
+   * Colaboradores do destino Instagram (spec 16), lidos de `options.collaborators`; `[]` sem collab.
+   * Opcional até o servidor preencher (tarefa 3 da spec 16).
+   */
+  collaborators?: string[];
 }
 
 /** Primeira mídia do post, para a miniatura da Lista e do calendário (CMP-01.5). */
@@ -249,7 +278,7 @@ export interface PostSummary {
   mediaCount: number;
   /** `permalink`: link do post na rede ("Ver na rede" do nativo, HIS-02.9); o servidor sempre preenche. */
   targets: (Pick<PostTargetView, 'id' | 'accountId' | 'platform' | 'status'> &
-    Partial<Pick<PostTargetView, 'permalink'>>)[];
+    Partial<Pick<PostTargetView, 'permalink' | 'collaborators'>>)[];
   createdBy: { id: string; name: string };
   updatedAt: string;
   /** Série de repetição do post (LOP-02.6); `null` fora de série. */
@@ -290,6 +319,11 @@ export interface PostDetail extends Omit<PostSummary, 'targets' | 'captionPrevie
   queue: { id: string; name: string } | null;
   /** Modo de aprovação da sub-conta, para a faixa do composer (APR-02.4). */
   approvalMode: ApprovalMode;
+  /**
+   * Convites de colaboração lidos depois da publicação (COL-03.2), por destino Instagram.
+   * Opcional até o servidor preencher (tarefa 3 da spec 16).
+   */
+  collabInvites?: CollabInvite[];
 }
 
 /** Detalhe do 422 `POST_VALIDATION_FAILED` (AGE-02.2). */
@@ -345,7 +379,7 @@ export interface CalendarItem {
   targets: Array<
     Pick<PostTargetView, 'id' | 'accountId' | 'platform' | 'status' | 'holdReason' | 'failureReason'> &
       /** Link do post na rede ("Ver na rede" do nativo, HIS-02.9); o servidor sempre preenche. */
-      Partial<Pick<PostTargetView, 'permalink'>>
+      Partial<Pick<PostTargetView, 'permalink' | 'collaborators'>>
   >;
   /** Algum destino a menos de `POST_CONFLICT_WINDOW_MIN` de outro da mesma conta (CMP-02.5). */
   conflict: boolean;

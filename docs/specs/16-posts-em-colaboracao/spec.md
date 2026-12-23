@@ -111,7 +111,7 @@ Hoje um post sai só no perfil da sub-conta. Em clínicas é comum publicar **em
 > Regras do modo entrega: cada tarefa cabe num agente, com testes e `graphify update .`, commit `feat(colaboracao): <resumo> [IDs]`. A **onda 1** roda em paralelo; a **onda 2**, depois da 1; a **onda 3** fecha.
 
 ### Onda 1 (em paralelo)
-- [ ] 1. **Shared e MCP:** `InstagramHandle`, `collaborators` nas opções, `COLLAB_FORMATS`, a validação cruzada, `CollabInviteStatus`, mensagens, campos nas respostas, `colaboradores` no MCP e em `regras_das_redes`. _COL-01.2, COL-01.3, COL-01.5, COL-01.6, COL-06.1_
+- [x] 1. **Shared e MCP:** `InstagramHandle`, `collaborators` nas opções, `COLLAB_FORMATS`, a validação cruzada, `CollabInviteStatus`, mensagens, campos nas respostas, `colaboradores` no MCP e em `regras_das_redes`. _COL-01.2, COL-01.3, COL-01.5, COL-01.6, COL-06.1_
 - [ ] 2. **Dados:** migration `…_colaboracao` (3.2), `data-model.md`. _COL-03.1, COL-06.3_
 - [ ] 5. **Verificação do Facebook:** documentação oficial da Meta sobre `video_reels` com colaborador, e um roteiro curto para o dono testar com a Pagina Teste em modo de desenvolvimento. Resultado e decisão no Changelog. _COL-05.1_
 
@@ -152,3 +152,4 @@ Hoje um post sai só no perfil da sub-conta. Em clínicas é comum publicar **em
 | --- | --- |
 | 23/12/2026 | Versão inicial em modo entrega (collab no Instagram; Facebook condicionado a uma verificação da API oficial). |
 | 23/12/2026 | Aprovada pelo dono, com as cinco decisões da seção 5. |
+| 23/12/2026 | Tarefa 1 (Shared e MCP): `collab.ts` no shared (`COLLAB_MAX`, `COLLAB_FORMATS`, `INSTAGRAM_HANDLE_REGEX`, `normalizeInstagramHandle`, `supportsCollaborators`, `COLLAB_INVITE_STATUSES` e rótulos, `CollabInvite`, `COLLAB_MESSAGES` com os textos de COL-01.4, COL-02.2, COL-03.2 e COL-05.3, e `collaboratorIssues`); `InstagramHandle`, `InstagramCollaborators` e `InstagramOptions.collaborators` (padrão `[]`); `AccountConstraints.username` para recusar o próprio @; `colaboradores` em `McpConta`, mapeado para `options.collaborators`, e a regra em `regras_das_redes` e nas instruções do projeto. Desvios: a validação cruzada fica em `collaboratorIssues`, chamada por `validateTarget` (não existe `validateTargetOptions`); colaboradores em rede sem collab recebem a mensagem "Colaboradores só valem no Instagram."; `collaborators` nas respostas (`PostTargetView`, alvos de `PostSummary` e `CalendarItem`, `MetricsPostItem`) e `PostDetail.collabInvites` ficam opcionais até a tarefa 3 preencher, e cada convite leva também o `targetId` (um post pode ter mais de uma conta do Instagram); a recusa do próprio @ depende do servidor passar `account.username` à validação (tarefa 3). |

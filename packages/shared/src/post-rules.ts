@@ -2,6 +2,7 @@
  * Regras de cada rede e formato (design da spec 02, "Regras por rede"; AGE-02.1, AGE-02.3).
  * A mesma configuração e a mesma função de validação rodam no servidor e no front.
  */
+import { collaboratorIssues } from './collab.js';
 import type { AssetKind } from './enums.js';
 import { MB, MEDIA_RULES } from './media-limits.js';
 import type { PostFormat, PostIssue, PostIssueCode } from './posts.js';
@@ -171,6 +172,8 @@ export interface MediaForValidation {
 export interface AccountConstraints {
   privacyOptions?: readonly string[];
   maxVideoDurationSec?: number;
+  /** `@` da conta (`social_accounts.username`): a conta não pode ser colaboradora de si mesma (COL-01.2). */
+  username?: string | null;
 }
 
 export interface TargetForValidation {
@@ -374,11 +377,27 @@ function mediaTypeMessage(items: readonly MediaItemRule[], network: string): str
 }
 
 function checkOptions(input: TargetForValidation, network: string, issues: PostIssue[]) {
+  const raw = (input.options ?? {}) as Record<string, unknown>;
+  // Colaboradores em rede sem collab (COL-01.3): a mensagem da spec 16, não a genérica.
+  if (input.platform !== 'INSTAGRAM' && Array.isArray(raw.collaborators)) {
+    issues.push(
+      ...collaboratorIssues({
+        platform: input.platform,
+        format: input.format,
+        collaborators: raw.collaborators as string[],
+      }),
+    );
+    const { collaborators: _ignored, ...rest } = raw;
+    return checkOptions({ ...input, options: rest }, network, issues);
+  }
   const parsed = POST_OPTIONS_SCHEMAS[input.platform].safeParse(input.options ?? {});
   if (!parsed.success) {
     for (const problem of parsed.error.issues) {
       const path = problem.path.length ? `options.${problem.path.join('.')}` : 'options';
-      issues.push(issue('FIELD_INVALID', path, `Opção inválida para o ${network}`));
+      // Os erros dos colaboradores já vêm em pt-BR do schema (COL-01.2).
+      const message =
+        problem.path[0] === 'collaborators' ? problem.message : `Opção inválida para o ${network}`;
+      issues.push(issue('FIELD_INVALID', path, message));
     }
     return;
   }
@@ -446,6 +465,14 @@ function checkOptions(input: TargetForValidation, network: string, issues: PostI
       break;
     }
     case 'INSTAGRAM':
+      issues.push(
+        ...collaboratorIssues({
+          platform: input.platform,
+          format: input.format,
+          collaborators: (options.collaborators as string[] | undefined) ?? [],
+          accountUsername: input.account?.username,
+        }),
+      );
       break;
   }
 }
