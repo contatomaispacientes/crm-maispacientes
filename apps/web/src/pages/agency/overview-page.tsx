@@ -62,6 +62,7 @@ export function statisticsLink(item: Pick<AgencyOverviewItem, 'locationId' | 'ti
     platforms: [],
     categoryIds: [],
     tagIds: [],
+    collab: null,
     origins: [],
     sort: 'publishedAt',
     order: 'desc',

@@ -27,6 +27,7 @@ const full: CalendarState = {
   accountIds: [ACCOUNT_1, ACCOUNT_2],
   platform: 'INSTAGRAM',
   approval: 'PENDING',
+  collab: 'yes',
   q: 'dica de saúde',
   categoryIds: [CATEGORY_1, 'NONE'],
   tagIds: [TAG_1],
@@ -35,7 +36,7 @@ const full: CalendarState = {
 };
 
 describe('calendar-url', () => {
-  it('[CMP-03.3][CAT-04.2] estado → URL → estado devolve o mesmo estado', () => {
+  it('[CMP-03.3][CAT-04.2][COL-04.2] estado → URL → estado devolve o mesmo estado', () => {
     const search = calendarSearch(full);
     expect(Object.fromEntries(search)).toEqual({
       visao: 'semana',
@@ -44,6 +45,7 @@ describe('calendar-url', () => {
       contas: `${ACCOUNT_1},${ACCOUNT_2}`,
       rede: 'INSTAGRAM',
       aprovacao: 'PENDING',
+      colab: 'sim',
       q: 'dica de saúde',
       categorias: `${CATEGORY_1},NONE`,
       tags: TAG_1,
@@ -59,7 +61,7 @@ describe('calendar-url', () => {
 
   it('[CMP-03.4] filtro inválido e visão desconhecida caem no padrão do campo, sem erro', () => {
     const state = read(
-      'visao=ano&data=2026-13-45&status=SCHEDULED,QUALQUER&contas=nao-e-uuid&rede=ORKUT&aprovacao=TALVEZ&q=ab&pagina=-3&extra=1',
+      'visao=ano&data=2026-13-45&status=SCHEDULED,QUALQUER&contas=nao-e-uuid&rede=ORKUT&aprovacao=TALVEZ&colab=talvez&q=ab&pagina=-3&extra=1',
     );
     expect(state).toEqual({
       view: 'mes',
@@ -68,6 +70,7 @@ describe('calendar-url', () => {
       accountIds: [],
       platform: null,
       approval: null,
+      collab: null,
       q: null,
       categoryIds: [],
       tagIds: [],
@@ -125,6 +128,7 @@ describe('calendar-url', () => {
       accountIds: [],
       platform: null,
       approval: null,
+      collab: null,
       q: null,
       categoryIds: [],
       tagIds: [],

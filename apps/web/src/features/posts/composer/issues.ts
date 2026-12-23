@@ -20,13 +20,16 @@ export interface TargetIssues {
 }
 
 /** Onde cada problema aparece no formulário. */
-export type IssueSpot = 'caption' | 'firstComment' | 'media' | 'format' | 'options' | 'other';
+export type IssueSpot =
+  'caption' | 'firstComment' | 'media' | 'format' | 'collaborators' | 'options' | 'other';
 
 export function spotOf(field: string): IssueSpot {
   if (field === 'caption') return 'caption';
   if (field === 'firstComment') return 'firstComment';
   if (field === 'media' || field.startsWith('media[')) return 'media';
   if (field === 'format') return 'format';
+  // Colaboradores (COL-01.2): os erros aparecem ao lado do campo, não no fim da aba.
+  if (field.startsWith('options.collaborators')) return 'collaborators';
   if (field.startsWith('options')) return 'options';
   return 'other';
 }
@@ -59,6 +62,8 @@ export function liveIssues(
       caption: target.captionOverride ?? base.caption,
       media,
       options: target.options,
+      // O próprio @ da conta não pode ser colaborador (COL-01.2).
+      account: { username: account?.username ?? null },
     });
     const comment = effectiveComment(
       target.platform,

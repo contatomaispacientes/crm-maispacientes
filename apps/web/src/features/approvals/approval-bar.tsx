@@ -24,6 +24,7 @@ import { formatDateTimeIn } from '@/features/posts/calendar/calendar-format';
 import { postErrorMessage } from '@/features/posts/post-errors';
 import { postsKeys } from '@/features/posts/posts-api';
 import { TextArea } from '@/features/posts/composer/fields';
+import { CollabBadge, postCollaborators } from '@/features/posts/collab';
 import { ApprovalBadge } from './approval-badge';
 import { approvalsApi, approvalsKeys } from './approvals-api';
 
@@ -109,6 +110,8 @@ export function ApprovalBar({ locationId, post }: { locationId: string; post: Po
             <ApprovalBadge status={status} />
           )}
           <span className="text-sm text-muted-foreground">Modo: {APPROVAL_MODE_LABELS[mode]}</span>
+          {/* O aprovador vê que o post sai em colaboração (COL-04.1). */}
+          <CollabBadge collaborators={postCollaborators(post.targets)} />
         </div>
         {actions.length > 0 && !asking && (
           <div className="flex flex-wrap gap-2">

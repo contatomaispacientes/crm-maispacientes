@@ -99,6 +99,7 @@ export function StatisticsPage() {
     ...(labels.categoryIds.length > 0 && { categoryIds: labels.categoryIds }),
     ...(labels.tagIds.length > 0 && { tagIds: labels.tagIds }),
     ...(state.origins.length > 0 && { origins: state.origins }),
+    ...(state.collab && { collab: state.collab }),
   };
   const postsFilters: MetricsPostsFilters = {
     ...filters,
